@@ -31,7 +31,17 @@ def _model(overrides: dict[str, object], seed: int = 42) -> FamilyModel:
 
 def test_step_zero_income_matches_trace() -> None:
     model = _model(TRACE)
+    pot_account = AccountId(AccountKind.HOUSEHOLD_POT, "h0000")
+    after_pooling: list[Decimal] = []
+    model.ledger.subscribe(
+        lambda e: (
+            after_pooling.append(model.ledger.balance(pot_account))
+            if e.category is FlowCategory.POOLING
+            else None
+        )
+    )
     model.step()
+    pot_after_pooling = after_pooling[-1:]
     entries = [e for e in model.ledger.entries(0) if e.category in INCOME_CATEGORIES]
     father, mother = "h0000-p0", "h0000-p1"
     assert [(e.category, e.initiator, e.amount) for e in entries] == [
@@ -41,8 +51,7 @@ def test_step_zero_income_matches_trace() -> None:
         (FlowCategory.POOLING, father, Decimal("225000.00")),
         (FlowCategory.POOLING, mother, Decimal("96000.00")),
     ]
-    pot = model.ledger.balance(AccountId(AccountKind.HOUSEHOLD_POT, "h0000"))
-    assert pot == Decimal("371000.00")  # 50 000 + 225 000 + 96 000
+    assert pot_after_pooling == [Decimal("371000.00")]  # pot avant l'allocation
     assert model.ledger.balance(AccountId(AccountKind.PERSON_WALLET, mother)) == Decimal("24000.00")
     assert model.households[0].member(mother).econ.wallet_cached == Decimal("24000.00")
 

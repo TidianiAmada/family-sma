@@ -170,3 +170,38 @@ def test_initial_spending_and_security_level_match_trace(trace_config: Simulatio
             assert level == pytest.approx(expected)
         else:
             assert level is None
+
+
+def test_school_satisfaction_by_status() -> None:
+    from family_abm.core.types import SchoolStatus
+    from family_abm.economy.actions import school_satisfaction
+
+    assert school_satisfaction(SchoolStatus.ENROLLED, fees_paid=True) == 1.0
+    assert school_satisfaction(SchoolStatus.ENROLLED, fees_paid=False) == 0.0
+    assert school_satisfaction(SchoolStatus.DROPPED_OUT, fees_paid=True) == 0.0
+    assert school_satisfaction(SchoolStatus.NOT_SCHOOL_AGE, fees_paid=False) == 1.0
+    assert school_satisfaction(SchoolStatus.COMPLETED, fees_paid=False) == 1.0
+
+
+def test_satisfactions_exclude_episode_from_routine(baseline_config: SimulationConfig) -> None:
+    from family_abm.core.types import SchoolStatus
+    from family_abm.economy.actions import satisfactions
+
+    values = satisfactions(
+        spent={NeedKind.FOOD: Decimal(17500), NeedKind.HEALTH: Decimal(41500)},
+        paid_episode=Decimal(40000),
+        required={NeedKind.FOOD: Decimal(35000), NeedKind.HEALTH: Decimal(3000)},
+        housing_due=Decimal(100),
+        school_status=SchoolStatus.COMPLETED,
+        sick=True,
+        cared=False,
+        labor_supply=1.0,
+        fatigue=0.0,
+        security=0.4,
+        needs=baseline_config.needs,
+    )
+    factor = baseline_config.needs.health.sat_untreated_factor
+    assert values[NeedKind.FOOD] == 0.5
+    assert values[NeedKind.HEALTH] == pytest.approx(factor * 0.5)  # routine 1 500 / 3 000
+    assert values[NeedKind.HOUSING] == 0.0 and values[NeedKind.SECURITY] == 0.4
+    assert values[NeedKind.EDUCATION] == 1.0

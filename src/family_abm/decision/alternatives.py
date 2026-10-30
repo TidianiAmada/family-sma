@@ -55,8 +55,7 @@ class Basket:
 
 
 def spec_of(needs: Needs, need: NeedKind) -> NeedSpec:
-    spec: NeedSpec = getattr(needs, need.value)
-    return spec
+    return needs.spec(need)
 
 
 def attended_needs(percept: Percept, base: CognitiveProfile) -> list[NeedKind]:

@@ -1,9 +1,10 @@
 """``HouseholdAgent`` — le foyer : membres, état, règles, arbitrage (02 §1, §4.6).
 
-Le foyer agit une seule fois par pas, au Temps 2, entre les deux phases des personnes
-(01 §4). Il tient ses caches d'état à jour en s'abonnant au ``Ledger`` (seule source de
-vérité, règle 4) et dispose de ses propres flux aléatoires (``streams``), dérivés de son indice : il
-produit la même trajectoire qu'il soit simulé seul ou dans une population (01 §7).
+Le foyer arbitre une fois par pas, au Temps 2, entre les deux phases des personnes
+(01 §4), puis exécute au Temps 3 les dépenses accordées au nom de chaque membre. Il tient
+ses caches d'état à jour en s'abonnant au ``Ledger`` (seule source de vérité, règle 4) et
+dispose de ses propres flux aléatoires (``streams``), dérivés de son indice : il produit la
+même trajectoire qu'il soit simulé seul ou dans une population (01 §7).
 """
 
 from collections import deque
@@ -17,13 +18,15 @@ import mesa
 from family_abm.agents.allocation import AllocationInput, AllocationResult, allocate
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import EconomicState, HouseholdState
-from family_abm.config.schemas import EconomicParams, HouseholdRules
-from family_abm.core.errors import ConfigError
+from family_abm.config.schemas import EconomicParams, HouseholdRules, Needs
+from family_abm.core.errors import ConfigError, LedgerError
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
+    ActionKind,
     AllocationMode,
     Capability,
+    DemandStatus,
     EmploymentStatus,
     HouseholdId,
     Money,
@@ -31,13 +34,16 @@ from family_abm.core.types import (
     PersonId,
     SchoolStatus,
     Step,
+    Tier,
     q,
 )
-from family_abm.decision.engine import Allocation, DemandSet
-from family_abm.economy import actions, credit, labor, prices
+from family_abm.decision.engine import Allocation, Demand, DemandSet
+from family_abm.economy import actions, credit, labor, prices, public
 from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.economy.ledger import Ledger, LedgerEntry
 from family_abm.health import health
+
+HOUSING_REF = "housing"  # ref des écritures de logement (engagement du foyer)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +65,7 @@ class MemberEvent:
         "recovered",
         "school_enrolled",
         "school_completed",
+        "school_dropout",
     ]  # types endogènes de 04 §2.7
     detail: Mapping[str, str] = field(default_factory=dict)
 
@@ -74,6 +81,7 @@ class HouseholdAgent(mesa.Agent):
         index: int,
         rules: HouseholdRules,
         economic: EconomicParams,
+        needs: Needs,
         state: HouseholdState,
         streams: RngStreams,
         ledger: Ledger,
@@ -83,12 +91,15 @@ class HouseholdAgent(mesa.Agent):
         self.index = index
         self.rules = rules
         self.economic = economic
+        self.needs_config = needs
         self._price_index: dict[Step, Decimal] = {}  # P_t par pas (cache)
         self._reference_spending: Money | None = None  # dépense du pas 0 (10 §4)
         # income_total des 12 derniers pas (plafond de crédit, 10 §8.1)
         self.income_history: deque[Money] = deque(maxlen=MONTHS_PER_YEAR)
         # résultat de l'allocation : housing_paid et montants accordés, exécutés au Temps 3
         self.last_result: AllocationResult | None = None
+        # consommation privée du foyer des 12 derniers pas (spend_avg_12m, 10 §4)
+        self.consumption_history: deque[Money] = deque(maxlen=MONTHS_PER_YEAR)
         self.state = state
         self.streams = streams
         self.ledger = ledger
@@ -119,6 +130,12 @@ class HouseholdAgent(mesa.Agent):
         """Vide les demandes et allocations du pas précédent."""
         self.demand_sets = {}
         self.allocations = {}
+
+    def price_ratio(self, step: Step) -> Decimal:
+        """``P_t / P_t−1`` (1 au pas 0) : ramène aux prix du mois un montant du mois passé."""
+        if step == 0:
+            return Decimal(1)
+        return self.price_index(step) / self.price_index(step - 1)
 
     def price_index(self, step: Step) -> Decimal:
         """``P_t`` du pas, calculé une fois (chocs de prix : T-015)."""
@@ -219,14 +236,18 @@ class HouseholdAgent(mesa.Agent):
         self._reference_spending = total
         return total
 
-    def savings_target(self) -> Money:
-        """Cible d'épargne du foyer : ``target_buffer_months × dépense de référence``.
+    def spend_avg(self) -> Money:
+        """``spend_avg_12m`` : moyenne des consommations privées du foyer sur les 12 derniers
+        pas disponibles ; avant le premier Temps 3, la dépense initiale (10 §4)."""
+        history = self.consumption_history
+        if not history:
+            return self.initial_spending()
+        return q(sum(history, Decimal(0)) / len(history))
 
-        La dépense de référence est la dépense initiale (10 §4) ; la moyenne glissante sur
-        12 mois des consommations privées la remplace avec T-011.
-        """
+    def savings_target(self) -> Money:
+        """Cible d'épargne du foyer : ``target_buffer_months × spend_avg_12m``."""
         months = Decimal(repr(self.rules.savings.target_buffer_months))
-        return q(months * self.initial_spending())
+        return q(months * self.spend_avg())
 
     def security_level(self) -> float | None:
         """Niveau courant du besoin SECURITY, commun au foyer (None si aucun membre ne l'a)."""
@@ -422,6 +443,189 @@ class HouseholdAgent(mesa.Agent):
             ),
             Decimal(0),
         )
+
+    # --- Temps 3 (10 §9)
+
+    def run_time3(self, step: Step) -> list[MemberEvent]:
+        """Exécution : consommations payées par le pot (demandes accordées, logement),
+        compléments depuis les portefeuilles, consommation publique en nature ; puis
+        satisfactions, niveaux, soin d'épisode et scolarité dérivés des écritures du pas.
+
+        L'argent de poche (``ALLOCATION_CASH``) n'est pas émis en V1 (10 §9).
+        """
+        demands = {d.demand_id: d for ds in self.demand_sets.values() for d in ds.demands}
+        result = self.last_result
+        if result is not None:
+            self._pay_from_pot(step, demands, result)
+            self._pay_complements(step, demands, result)
+        self._pay_inkind(step)
+        entries = self.ledger.entries(step, self.household_id)
+        self.consumption_history.append(
+            sum(
+                (e.amount for e in entries if e.category is FlowCategory.PRIVATE_CONSUMPTION),
+                Decimal(0),
+            )
+        )
+        return self._update_needs(step, demands, result)
+
+    def _pay_from_pot(
+        self, step: Step, demands: Mapping[str, Demand], result: AllocationResult
+    ) -> None:
+        """Montants accordés (ordre ``demand_id``, épargne exclue : déjà déposée) puis
+        logement effectivement payé, au bénéfice nominatif de chaque membre."""
+        for allocation in result.allocations:
+            demand = demands[allocation.demand_id]
+            if demand.tier is Tier.SAVING or demand.need is None:
+                continue
+            actions.post_consumption(
+                self.ledger,
+                step,
+                self.household_id,
+                payer=None,
+                beneficiary=demand.person_id,
+                need=demand.need,
+                amount=allocation.granted,
+                ref=demand.demand_id,
+            )
+        for person_id, paid in result.housing_paid.items():
+            actions.post_consumption(
+                self.ledger,
+                step,
+                self.household_id,
+                payer=None,
+                beneficiary=person_id,
+                need=NeedKind.HOUSING,
+                amount=paid,
+                ref=HOUSING_REF,
+            )
+
+    def _pay_complements(
+        self, step: Step, demands: Mapping[str, Demand], result: AllocationResult
+    ) -> None:
+        """Demandes partielles ou refusées (hors épargne) complétées depuis le portefeuille
+        de la personne, par priorité croissante (10 §9)."""
+        unmet: list[tuple[Demand, NeedKind, Money]] = []
+        for allocation in result.allocations:
+            demand = demands[allocation.demand_id]
+            if allocation.status is not DemandStatus.GRANTED and demand.need is not None:
+                unmet.append((demand, demand.need, allocation.granted))
+        unmet.sort(key=lambda item: (item[0].person_id, item[0].priority, item[0].demand_id))
+        for demand, need, granted in unmet:
+            wallet = AccountId(AccountKind.PERSON_WALLET, demand.person_id)
+            amount = actions.personal_complement(
+                requested=demand.amount_requested,
+                granted=granted,
+                divisible=demand.divisible,
+                wallet=self.ledger.balance(wallet),
+            )
+            actions.post_consumption(
+                self.ledger,
+                step,
+                self.household_id,
+                payer=demand.person_id,
+                beneficiary=demand.person_id,
+                need=need,
+                amount=amount,
+                ref=demand.demand_id,
+            )
+
+    def _pay_inkind(self, step: Step) -> None:
+        """Cg : éducation des inscrits, soins de routine de tous (``inkind_by_age × P_t``)."""
+        p_t = self.price_index(step)
+        for person in self.members:
+            amounts = public.inkind_amounts(
+                person.age_years,
+                enrolled=person.school_status is SchoolStatus.ENROLLED,
+                inkind=self.economic.public.inkind_by_age,
+                price_index=p_t,
+            )
+            public.post_inkind(self.ledger, step, self.household_id, person.person_id, amounts)
+
+    def _update_needs(
+        self, step: Step, demands: Mapping[str, Demand], result: AllocationResult | None
+    ) -> list[MemberEvent]:
+        """Dépenses privées du pas par personne et par besoin (lues au Ledger), puis
+        satisfactions et niveaux lissés (10 §4), soin d'épisode et frais de scolarité."""
+        spent: dict[PersonId, dict[NeedKind, Money]] = {p.person_id: {} for p in self.members}
+        episode: dict[PersonId, Money] = {}
+        for entry in self.ledger.entries(step, self.household_id):
+            if entry.category is not FlowCategory.PRIVATE_CONSUMPTION:
+                continue
+            if entry.beneficiary is None or entry.need is None:  # refusé par le Ledger
+                raise LedgerError(f"consommation sans bénéficiaire ni besoin : {entry}")
+            by_need = spent[entry.beneficiary]
+            by_need[entry.need] = by_need.get(entry.need, Decimal(0)) + entry.amount
+            demand = demands.get(entry.ref or "")
+            if demand is not None and demand.action is ActionKind.SEEK_CARE:
+                episode[entry.beneficiary] = (
+                    episode.get(entry.beneficiary, Decimal(0)) + entry.amount
+                )
+        housing_due = self.housing_shares(step)
+        security = actions.security_satisfaction(
+            self.ledger.balance(self.account(AccountKind.HOUSEHOLD_SAVINGS)),
+            self.spend_avg(),
+            self.rules.savings.target_buffer_months,
+        )
+        events: list[MemberEvent] = []
+        for person in self.members:
+            pid = person.person_id
+            person.econ.spent_by_need = spent[pid]
+            paid_episode = episode.get(pid, Decimal(0))
+            if person.phys.sick and paid_episode > 0 and paid_episode >= person.phys.care_need:
+                person.phys.cared = True
+            required = self._all_requirements(person, step)
+            events.extend(self._school_fees(person, spent[pid], required))
+            values = actions.satisfactions(
+                spent=spent[pid],
+                paid_episode=paid_episode,
+                required=required,
+                housing_due=housing_due[pid],
+                school_status=person.school_status,
+                sick=person.phys.sick,
+                cared=person.phys.cared,
+                labor_supply=person.econ.labor_supply,
+                fatigue=person.phys.fatigue,
+                security=security,
+                needs=self.needs_config,
+            )
+            sat = {need: values[need] for need in person.needs.active}
+            person.needs.satisfaction = sat
+            for need, value in sat.items():
+                rho = self.needs_config.spec(need).persistence
+                person.needs.level[need] = actions.smooth_level(
+                    person.needs.level[need], value, rho
+                )
+        return events
+
+    def _school_fees(
+        self,
+        person: PersonAgent,
+        spent: Mapping[NeedKind, Money],
+        required: Mapping[NeedKind, Money],
+    ) -> list[MemberEvent]:
+        """Seuls les refus comptent (J21) : frais demandés et payés en entier (pot ou
+        portefeuille) ⇒ compteur à 0 ; demandés et non payés ⇒ +1 ; non demandés ⇒
+        inchangé. Abandon après ``drop_after_refused_months`` refus consécutifs (10 §6)."""
+        if person.school_status is not SchoolStatus.ENROLLED:
+            return []
+        fee = required.get(NeedKind.EDUCATION, Decimal(0))
+        demand_set = self.demand_sets.get(person.person_id)
+        demanded = demand_set is not None and any(
+            d.need is NeedKind.EDUCATION for d in demand_set.demands
+        )
+        paid = spent.get(NeedKind.EDUCATION, Decimal(0)) >= fee if demanded else None
+        status, months = actions.school_status_after_fees(
+            person.school_status,
+            person.refused_edu_months,
+            paid=paid,
+            schooling=self.economic.schooling,
+        )
+        person.school_status, person.refused_edu_months = status, months
+        if status is SchoolStatus.DROPPED_OUT:
+            return [
+                MemberEvent(person.person_id, "school_dropout", {"refused_months": str(months)})
+            ]
+        return []
 
     # --- caches du Ledger
 

@@ -29,6 +29,7 @@ from family_abm.core.types import (
     Role,
     SchoolStatus,
     Step,
+    q,
 )
 from family_abm.decision.engine import (
     Allocation,
@@ -99,13 +100,15 @@ class PersonAgent(mesa.Agent):
         requirements: Mapping[NeedKind, Money],
         savings: Money,
         savings_target: Money,
+        price_ratio: Decimal,
     ) -> Percept:
         """Perception du Temps 1 (10 §7.1), à partir de l'état de la personne et du contexte
         fourni par le foyer (exigences r_k·P_t, épargne et cible d'épargne).
 
         Les montants minimaux sont calculés par le moteur (10 §7.3). L'habitude, le ratio
-        accordé passé et l'enveloppe (accordé au pas précédent + portefeuille) viennent de la
-        dernière allocation ; au pas 0 : aucune habitude, ratio 1, pas d'enveloppe.
+        accordé passé et l'enveloppe (accordé au pas précédent + portefeuille, ramenés aux
+        prix du mois) viennent de la dernière allocation ; au pas 0 : aucune habitude,
+        ratio 1, pas d'enveloppe.
         """
         first_sick_month = self.phys.sick and self.phys.episode_months == 0
         habitual: dict[NeedKind, Money] | None = None
@@ -114,7 +117,8 @@ class PersonAgent(mesa.Agent):
         if self.last_demand_set is not None:
             past = feedback(self.last_demand_set.demands, self.last_allocations)
             habitual, grant_ratio = past.habitual, past.grant_ratio
-            envelope = past.granted_total + self.econ.wallet_cached
+            # enveloppe aux prix du mois : × P_t / P_t−1 (décision J22)
+            envelope = q((past.granted_total + self.econ.wallet_cached) * price_ratio)
         return Percept(
             step=step,
             person_id=self.person_id,
@@ -153,5 +157,6 @@ class PersonAgent(mesa.Agent):
         return self.last_demand_set
 
     def act(self, allocations: Sequence[Allocation]) -> None:
-        """Temps 3. Squelette T-006 : l'exécution des actions en écritures est livrée par T-011."""
+        """Temps 3 : la personne retient ses allocations (perception du pas suivant) ; le
+        foyer exécute les dépenses en son nom (10 §9)."""
         self.last_allocations = tuple(allocations)

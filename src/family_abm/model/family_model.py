@@ -88,6 +88,7 @@ class FamilyModel(mesa.Model):
             index=index,
             rules=rules,
             economic=self.config.economic_params,
+            needs=self.config.needs,
             state=state,
             streams=self.streams.for_household(index),
             ledger=self.ledger,
@@ -188,7 +189,7 @@ class FamilyModel(mesa.Model):
             self.events.extend(scheduler.time2(household, step))
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
-            scheduler.time3(household, step)
+            self.events.extend(scheduler.time3(household, step))
         self._phase(Phase.MEASURE)  # NTA, invariants, collecte : T-012 à T-014
         for household in self.households:
             self._phase(Phase.AGE, household.household_id)

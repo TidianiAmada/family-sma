@@ -46,6 +46,10 @@ def test_dropout_after_consecutive_refusals(schooling: SchoolingParams) -> None:
     assert (status, refused) == (DROPPED_OUT, m_drop)
 
 
+def test_month_without_demand_leaves_the_counter(schooling: SchoolingParams) -> None:
+    assert school_status_after_fees(ENROLLED, 2, paid=None, schooling=schooling) == (ENROLLED, 2)
+
+
 def test_paid_fees_reset_the_counter(schooling: SchoolingParams) -> None:
     status, refused = school_status_after_fees(ENROLLED, 2, paid=True, schooling=schooling)
     assert (status, refused) == (ENROLLED, 0)

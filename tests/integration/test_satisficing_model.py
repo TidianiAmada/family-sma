@@ -38,13 +38,21 @@ def test_baby_decides_reactively(baseline_config: SimulationConfig) -> None:
     assert set(rules) == {"reactive"}
 
 
-def test_savings_target_is_fixed_at_step_zero(baseline_config: SimulationConfig) -> None:
+def test_savings_target_follows_twelve_month_spending(baseline_config: SimulationConfig) -> None:
+    from decimal import Decimal
+
     model = FamilyModel(baseline_config, SatisficingEngine(baseline_config.needs))
     household = model.households[0]
-    initial = household.savings_target()
-    for _ in range(120):
+    months = Decimal(repr(baseline_config.household_rules.savings.target_buffer_months))
+    assert household.savings_target() == (months * household.initial_spending()).quantize(
+        Decimal("0.01")
+    )  # avant le premier Temps 3
+    for _ in range(30):
         model.step()
-    assert household.savings_target() == initial
+    history = list(household.consumption_history)
+    assert len(history) == 12
+    average = (sum(history, Decimal(0)) / 12).quantize(Decimal("0.01"))
+    assert household.savings_target() == (months * average).quantize(Decimal("0.01"))
 
 
 def test_same_seed_same_decisions(baseline_config: SimulationConfig) -> None:

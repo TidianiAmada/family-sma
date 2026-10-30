@@ -6,7 +6,7 @@ import pytest
 
 from family_abm.agents.allocation import AllocationInput, AllocationResult, allocate, feedback
 from family_abm.core.errors import AllocationError, NotInV1Error
-from family_abm.core.types import ActionKind, AllocationMode, DemandStatus, NeedKind, Tier
+from family_abm.core.types import ActionKind, AllocationMode, DemandStatus, NeedKind, Tier, q
 from family_abm.decision.engine import Demand
 
 D = Decimal
@@ -38,8 +38,8 @@ def demand(
         person_id=person,
         need=need,
         tier=tier,
-        amount_requested=D(amount),
-        amount_min=D(amount_min),
+        amount_requested=q(amount),
+        amount_min=q(amount_min),
         priority=priority,
         divisible=divisible,
         action=ActionKind.CONSUME,

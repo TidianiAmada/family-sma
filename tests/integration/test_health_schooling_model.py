@@ -22,7 +22,9 @@ def _run(
 
 
 def test_baby_enrols_and_young_adult_completes_at_step_60() -> None:
-    model = _run(NO_EPISODES, 61)
+    # transitions liées à l'âge seules : le moteur scripté ne paie aucun frais, l'abandon
+    # pour frais impayés est neutralisé
+    model = _run({**NO_EPISODES, "economic_params.schooling.drop_after_refused_months": 1000}, 61)
     household = model.households[0]
     baby, young_adult = household.member("h0000-p5"), household.member("h0000-p2")
     assert baby.school_status is SchoolStatus.ENROLLED

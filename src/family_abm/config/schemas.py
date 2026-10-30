@@ -478,6 +478,11 @@ class Needs(ConfigModel):
     rest: RestNeed
     security: SecurityNeed
 
+    def spec(self, kind: NeedKind) -> NeedSpec:
+        """Spécification du besoin ``kind`` (les champs portent les valeurs de NeedKind)."""
+        spec: NeedSpec = getattr(self, kind.value)
+        return spec
+
 
 # --- economic_params.yaml (03 §6)
 

@@ -71,6 +71,7 @@ def time1(household: HouseholdAgent, step: Step) -> list[ModelEvent]:
             requirements=household.requirements(person, step),
             savings=savings,
             savings_target=target,
+            price_ratio=household.price_ratio(step),
         )
         household.submit(person.decide(percept))
     return _logged(household, step, events)
@@ -81,10 +82,12 @@ def time2(household: HouseholdAgent, step: Step) -> list[ModelEvent]:
     return _logged(household, step, household.run_time2(step))
 
 
-def time3(household: HouseholdAgent, step: Step) -> None:
-    """Temps 3 : chaque membre exécute ses allocations."""
+def time3(household: HouseholdAgent, step: Step) -> list[ModelEvent]:
+    """Temps 3 : chaque membre prend acte de ses allocations ; le foyer exécute les dépenses
+    en son nom et met à jour besoins, soins et scolarité (10 §9)."""
     for person in household.members:
         person.act(household.allocations.get(person.person_id, ()))
+    return _logged(household, step, household.run_time3(step))
 
 
 def age(

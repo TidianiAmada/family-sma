@@ -5,8 +5,9 @@
   ≤ 0).
 - T-008 : exigences monétaires des besoins, satisfactions et niveaux lissés, échelle
   d'équivalence et parts du logement, machine à états de la scolarité. Fonctions pures,
-  appliquées par le foyer ; les écritures de consommation du Temps 3 et la mise à jour des
-  niveaux à partir des dépenses sont livrées par T-011.
+  appliquées par le foyer.
+- T-011 : écritures de consommation privée du Temps 3, payées par le pot ou par le
+  portefeuille, toujours au bénéfice nominatif d'une personne (10 §9).
 """
 
 from collections.abc import Mapping
@@ -15,6 +16,7 @@ from decimal import Decimal
 from family_abm.config.schemas import (
     ConsumptionRequirements,
     EquivalenceWeights,
+    Needs,
     RestNeed,
     SchoolingParams,
     lookup_by_age,
@@ -87,6 +89,50 @@ def post_pooling(
         )
 
 
+def post_consumption(
+    ledger: Ledger,
+    step: Step,
+    household_id: HouseholdId,
+    *,
+    payer: PersonId | None,
+    beneficiary: PersonId,
+    need: NeedKind,
+    amount: Money,
+    ref: str | None = None,
+) -> None:
+    """``PRIVATE_CONSUMPTION`` vers le marché, payée par le pot (``payer`` None) ou par le
+    portefeuille de ``payer`` ; un montant nul n'est pas écrit."""
+    if amount <= 0:
+        return
+    src = AccountId(AccountKind.HOUSEHOLD_POT, household_id) if payer is None else _wallet(payer)
+    ledger.post(
+        step,
+        household_id,
+        src,
+        AccountId(AccountKind.MARKET, None),
+        amount,
+        FlowCategory.PRIVATE_CONSUMPTION,
+        need=need,
+        beneficiary=beneficiary,
+        initiator=payer or household_id,
+        ref=ref,
+    )
+
+
+def personal_complement(
+    *, requested: Money, granted: Money, divisible: bool, wallet: Money
+) -> Money:
+    """Complément payé depuis le portefeuille pour une demande partielle ou refusée (10 §9) :
+    un indivisible n'est complété que si le manque est payable en entier ; un divisible
+    l'est à hauteur du portefeuille."""
+    missing = requested - granted
+    if missing <= 0 or wallet <= 0:
+        return Decimal(0)
+    if not divisible:
+        return missing if wallet >= missing else Decimal(0)
+    return min(missing, wallet)
+
+
 # --- besoins (10 §4)
 
 
@@ -155,6 +201,53 @@ def security_satisfaction(savings: Money, spend_avg: Money, target_buffer_months
     return min(1.0, max(0.0, float(savings / target)))
 
 
+def school_satisfaction(status: SchoolStatus, *, fees_paid: bool) -> float:
+    """Éducation (10 §4, J21) : inscrit ⇒ 1 si les frais du mois sont payés en entier, 0
+    sinon ; abandon ⇒ 0 ; avant l'âge scolaire ou après la fin d'études ⇒ 1."""
+    if status is SchoolStatus.ENROLLED:
+        return education_satisfaction(fees_paid)
+    return 0.0 if status is SchoolStatus.DROPPED_OUT else 1.0
+
+
+def satisfactions(
+    *,
+    spent: Mapping[NeedKind, Money],
+    paid_episode: Money,
+    required: Mapping[NeedKind, Money],
+    housing_due: Money,
+    school_status: SchoolStatus,
+    sick: bool,
+    cared: bool,
+    labor_supply: float,
+    fatigue: float,
+    security: float,
+    needs: Needs,
+) -> dict[NeedKind, float]:
+    """sat_k du pas pour chaque besoin (10 §4), à partir des dépenses privées du pas (la
+    consommation publique en nature n'y entre pas) ; la routine de santé exclut le soin
+    d'épisode ; SECURITY est la valeur commune du foyer."""
+    zero = Decimal(0)
+    routine = spent.get(NeedKind.HEALTH, zero) - paid_episode
+    fee = required.get(NeedKind.EDUCATION, zero)
+    return {
+        NeedKind.FOOD: ratio_satisfaction(
+            spent.get(NeedKind.FOOD, zero), required.get(NeedKind.FOOD, zero)
+        ),
+        NeedKind.HEALTH: health_satisfaction(
+            sick=sick,
+            cared=cared,
+            routine_ratio=ratio_satisfaction(routine, required.get(NeedKind.HEALTH, zero)),
+            untreated_factor=needs.health.sat_untreated_factor,
+        ),
+        NeedKind.EDUCATION: school_satisfaction(
+            school_status, fees_paid=spent.get(NeedKind.EDUCATION, zero) >= fee
+        ),
+        NeedKind.HOUSING: ratio_satisfaction(spent.get(NeedKind.HOUSING, zero), housing_due),
+        NeedKind.REST: rest_satisfaction(labor_supply, fatigue, needs.rest),
+        NeedKind.SECURITY: security,
+    }
+
+
 def equivalence_weights(
     ages: Mapping[PersonId, float], head_id: PersonId, weights: EquivalenceWeights
 ) -> dict[PersonId, float]:
@@ -205,11 +298,13 @@ def school_status_by_age(
 
 
 def school_status_after_fees(
-    status: SchoolStatus, refused_months: int, *, paid: bool, schooling: SchoolingParams
+    status: SchoolStatus, refused_months: int, *, paid: bool | None, schooling: SchoolingParams
 ) -> tuple[SchoolStatus, int]:
-    """Après l'allocation du mois : refus consécutifs comptés, remis à 0 si les frais sont
-    payés ; abandon à ``drop_after_refused_months`` refus consécutifs."""
-    if status is not SchoolStatus.ENROLLED:
+    """Après l'exécution du mois : une demande de frais refusée (non payée) compte, une
+    demande payée remet le compteur à 0, un mois sans demande (``paid`` None) le laisse
+    inchangé (10 §6, décision J21) ; abandon à ``drop_after_refused_months`` refus
+    consécutifs."""
+    if status is not SchoolStatus.ENROLLED or paid is None:
         return status, refused_months
     months = 0 if paid else refused_months + 1
     if months >= schooling.drop_after_refused_months:

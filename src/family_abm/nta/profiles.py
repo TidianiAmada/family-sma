@@ -1,0 +1,98 @@
+"""Profils NTA par âge et matrice annuelle des transferts (10 §11.4, 04 §2.9–2.10).
+
+Agrégation par âge entier : moyennes **annuelles** par tête, ``Σ mensuel × 12 / mois-personnes``.
+Les colonnes normalisées divisent chaque valeur par la moyenne de ``yl`` des âges 30–49,
+moyenne simple des âges présents dans la table ; sans référence (aucun de ces âges, ou
+revenu nul), elles sont nulles.
+"""
+
+import math
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+from types import MappingProxyType
+
+from family_abm.core.types import MONTHS_PER_YEAR, HouseholdId, PersonId, Step
+from family_abm.nta.accounts import NTAStepRecord
+from family_abm.nta.attribution import TransferMatrix
+
+NORMALIZATION_AGES = (30, 49)
+"""Tranche d'âge de référence, bornes incluses (04 §2.10) : convention de mesure NTA."""
+
+_COLUMNS: Mapping[str, Callable[[NTAStepRecord], Decimal]] = MappingProxyType(
+    {
+        "c": lambda r: r.c,
+        "cf": lambda r: r.cf,
+        "cg": lambda r: r.cg,
+        "yl": lambda r: r.yl,
+        "lcd": lambda r: r.lcd,
+        "tau_net_intra": lambda r: r.tau_in_intra - r.tau_out_intra,
+        "tau_net_pub": lambda r: r.tau_in_pub - r.tau_out_pub,
+        "tau_net_inter": lambda r: r.tau_in_inter - r.tau_out_inter,
+        "ya_minus_s": lambda r: r.ya - r.s,
+        "tau_net_imputed": lambda r: r.tau_net_imputed,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AgeProfileRow:
+    """Une ligne de ``nta_age_profile`` ; ``normalized`` porte les colonnes ``*_norm``."""
+
+    age: int
+    person_years: float
+    values: Mapping[str, float]
+    normalized: Mapping[str, float | None]
+
+
+@dataclass(frozen=True, slots=True)
+class AnnualTransfer:
+    """Une ligne de ``nta_transfer_matrix`` : montant annuel d'un donneur vers un receveur."""
+
+    year: int
+    household_id: HouseholdId
+    src_person: PersonId
+    dst_person: PersonId
+    amount: float
+
+
+def nta_age_profile(records: Iterable[NTAStepRecord]) -> list[AgeProfileRow]:
+    """Profil par âge entier, trié par âge, à partir des lignes mensuelles."""
+    totals: dict[int, dict[str, Decimal]] = {}
+    months: dict[int, int] = {}
+    for record in records:
+        age = math.floor(record.age_years)
+        total = totals.setdefault(age, dict.fromkeys(_COLUMNS, Decimal(0)))
+        for name, value in _COLUMNS.items():
+            total[name] += value(record)
+        months[age] = months.get(age, 0) + 1
+    means = {
+        age: {name: float(x * MONTHS_PER_YEAR / months[age]) for name, x in total.items()}
+        for age, total in totals.items()
+    }
+    low, high = NORMALIZATION_AGES
+    reference_ages = [means[age]["yl"] for age in means if low <= age <= high]
+    reference = math.fsum(reference_ages) / len(reference_ages) if reference_ages else 0.0
+    return [
+        AgeProfileRow(
+            age=age,
+            person_years=months[age] / MONTHS_PER_YEAR,
+            values=means[age],
+            normalized={
+                name: value / reference if reference else None for name, value in means[age].items()
+            },
+        )
+        for age in sorted(means)
+    ]
+
+
+def annual_transfer_matrix(
+    monthly: Iterable[tuple[Step, HouseholdId, TransferMatrix]],
+) -> list[AnnualTransfer]:
+    """Somme les matrices mensuelles par année simulée, triée par année, foyer et personnes."""
+    totals: dict[tuple[int, HouseholdId, PersonId, PersonId], Decimal] = {}
+    for step, household_id, matrix in monthly:
+        for (giver, receiver), amount in matrix.items():
+            key = (step // MONTHS_PER_YEAR, household_id, giver, receiver)
+            totals[key] = totals.get(key, Decimal(0)) + amount
+    return [AnnualTransfer(*key, amount=float(totals[key])) for key in sorted(totals)]

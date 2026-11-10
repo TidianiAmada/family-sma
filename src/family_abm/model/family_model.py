@@ -42,6 +42,8 @@ from family_abm.economy.ledger import Ledger
 from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
+from family_abm.nta.accounts import NTACalculator, NTAStepRecord
+from family_abm.nta.imputation import impute
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, temps, foyer ou None pour un temps global)."""
@@ -69,6 +71,9 @@ class FamilyModel(mesa.Model):
         self._on_phase = on_phase
         # V1 : un seul foyer ; population.n_households arrive avec population.yaml (V3).
         self.households: list[HouseholdAgent] = [self._build_household(0)]
+        # Créé après les écritures d'ouverture : ses soldes de départ les incluent (10 §13).
+        self.nta = NTACalculator(self.ledger, self.households, impute)
+        self.last_nta: list[NTAStepRecord] = []
 
     # --- initialisation (10 §13)
 
@@ -190,7 +195,8 @@ class FamilyModel(mesa.Model):
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
             self.events.extend(scheduler.time3(household, step))
-        self._phase(Phase.MEASURE)  # NTA, invariants, collecte : T-012 à T-014
+        self._phase(Phase.MEASURE)  # invariants et collecte : T-013, T-014
+        self.last_nta = self.nta.compute(step)
         for household in self.households:
             self._phase(Phase.AGE, household.household_id)
             self.events.extend(

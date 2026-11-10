@@ -174,6 +174,10 @@ Taux mensuels issus des taux annuels (épargne 3 %, dette 18 %). `debt_t = debt_
 Par personne et par pas, depuis le Ledger : Yl, Cf, Cg, impôts, transferts publics, transferts intra-ménage, revenus d'actifs Ya, épargne S. Les transferts intra-ménage découlent de la **règle d'attribution du pot commun** : le pot, l'épargne et la dette appartiennent aux propriétaires selon ω ; une mise en commun par k transfère `x·ω_j` à chaque autre propriétaire j ; une dépense du pot au bénéfice de b est un transfert `x·ω_j` de chaque propriétaire j ≠ b vers b ; Ya et S du foyer sont attribués selon ω. Identité vérifiée :
 `C_i − Yl_i = (τ⁺_i − τ⁻_i) + (Ya_i − S_i)`, avec `C = Cf + Cg`, `S_i = Δwallet_i + ω_i·Δ(pot + épargne − dette)`.
 
+La mesure a lieu en fin de Temps 3, avant le vieillissement ; elle n'écrit rien. Les variations de soldes comparent la fin du pas à la fin du pas précédent ; au pas 0, la référence inclut les soldes d'ouverture, exclus du calcul. Les montants restent exacts, sans arrondi intermédiaire.
+
+Les lignes mensuelles sont agrégées par âge entier en moyennes annuelles par tête, puis normalisées par la moyenne simple, sur les âges 30 à 49 présents, du revenu du travail moyen de chaque âge ; sans référence, les colonnes normalisées sont nulles. Les transferts intra-ménage sont sommés par année simulée.
+
 ### 7.11 Imputation ONU (comparaison)
 Le chef de ménage détient tous les actifs du foyer. Pour chaque non-chef : `τ_imp_i = Cf_i + Δwallet_i − (Yl_i − impôt_i + transferts publics en espèces_i)` ; le chef finance la somme : `τ_imp_head = −Σ τ_imp_i`. L'écart `τ_behav − τ_imp` est enregistré (résultat étudié au Chap. 8). Les deux calculs sont indépendants.
 

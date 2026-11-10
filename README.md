@@ -17,7 +17,7 @@ Le développement suit trois versions, séparées par des portes de validation
 
 | Version | Contenu | État |
 |---|---|---|
-| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing | **en cours** : tickets T-001 à T-010 livrés sur T-019 |
+| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing | **en cours** : tickets T-001 à T-012 livrés sur T-019 |
 | V2 — cognitive | croyances, mémoire, plans, aspiration adaptative | non commencée (après la porte V1) |
 | V3 — affective, population | émotions, modulation, population de foyers | non commencée |
 
@@ -28,11 +28,12 @@ Livré à ce jour :
 - revenus, emploi, impôts et mise en commun ;
 - besoins, santé et scolarité ;
 - moteur de décision satisficing ;
-- allocation du foyer, crédit et épargne.
+- allocation du foyer, crédit et épargne ;
+- exécution des consommations (Temps 3) ;
+- couche NTA (mesure comportementale, imputation ONU, profils par âge).
 
 Restent pour la V1 :
-- exécution des consommations (Temps 3) ;
-- couche NTA et invariants ;
+- invariants (échec dur) ;
 - collecte Parquet ;
 - scénarios ;
 - interface en ligne de commande (CLI) ;

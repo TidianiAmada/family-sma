@@ -96,12 +96,12 @@ Pour chaque pas t :
 4. transitions d'emploi, versement du revenu du travail, impôt à la source (7.2–7.3) ;
 5. transferts publics en espèces ; intérêts sur l'épargne et la dette ; mise en commun (7.3) ; mise à jour du plafond de crédit (7.9) ;
 6. engagements (logement, échéance) puis allocation par paliers (7.8) ; écritures de retrait, d'emprunt, de remboursement, de dépôt ;
-7. notification des allocations.
+7. notification des allocations ; vérification de l'équation de la dette et de la cohérence des allocations (7.12).
 
 **Temps 3 — action et comptabilité** :
 8. consommation financée par le pot (au bénéfice nominatif de chaque membre), complément depuis les portefeuilles, consommation publique en nature (7.6) ;
 9. mise à jour des satisfactions et niveaux de besoins, et de la scolarité selon le paiement des frais (abandon) ;
-10. calcul NTA depuis le Ledger (7.10–7.11), vérification des invariants (7.12) — une violation arrête le run ;
+10. vérification de la structure du Ledger, calcul NTA depuis le Ledger (7.10–7.11), vérification des identités NTA (7.12) — une violation arrête le run ;
 11. observation (collecte) ; **puis** vieillissement d'un mois et transitions de profil (7.1).
 
 ## 4. Design concepts
@@ -114,7 +114,7 @@ Pour chaque pas t :
 - **Prediction** : projection naïve sur H mois à taux d'allocation constant ; pas d'actualisation.
 - **Sensing** : propres états, allocations passées, épargne du foyer ; pas les demandes des autres.
 - **Interaction** : via le budget commun (rationnement) et la mise en commun.
-- **Stochasticity** : emploi (perte, retour), revenu informel log-normal d'espérance 1, épisodes de santé et gravité, impulsivité, ordre de perception. Sous-flux nommés seedés.
+- **Stochasticity** : emploi (perte, retour), revenu informel log-normal d'espérance 1, épisodes de santé et gravité, impulsivité, ordre de perception ; un tirage par run décide de l'échantillonnage des invariants, sans effet sur les trajectoires. Sous-flux nommés seedés.
 - **Collectives** : le foyer.
 - **Observation** : tables Parquet par pas ; indicateurs ; profils par âge.
 
@@ -182,4 +182,4 @@ Les lignes mensuelles sont agrégées par âge entier en moyennes annuelles par 
 Le chef de ménage détient tous les actifs du foyer. Pour chaque non-chef : `τ_imp_i = Cf_i + Δwallet_i − (Yl_i − impôt_i + transferts publics en espèces_i)` ; le chef finance la somme : `τ_imp_head = −Σ τ_imp_i`. L'écart `τ_behav − τ_imp` est enregistré (résultat étudié au Chap. 8). Les deux calculs sont indépendants.
 
 ### 7.12 Invariants (échec dur)
-Double entrée (somme des soldes nulle) ; variation de chaque compte = entrées − sorties ; non-négativité des actifs ; identité NTA individuelle (ε = 0,01 FCFA) ; somme nulle des transferts intra-ménage ; équation de désépargne du foyer `ΣYl + ΣYa + transferts publics en espèces nets d'impôts − ΣCf = ΣS` ; équation de la dette ; cohérence des allocations ; Σω = Σw = 1 ; somme nulle des transferts imputés.
+Double entrée (somme des soldes nulle) ; variation de chaque compte = entrées − sorties ; non-négativité des actifs ; identité NTA individuelle (ε = 0,01 FCFA) ; somme nulle des transferts intra-ménage ; équation de désépargne du foyer `ΣYl + ΣYa + transferts publics en espèces nets d'impôts + transferts inter-ménages nets − ΣCf = ΣS` ; équation de la dette ; toute consommation a un besoin et un bénéficiaire membre du foyer ; cohérence des allocations ; Σω = Σw = 1 et ω ≥ 0 ; somme nulle des transferts imputés ; concordance entre la collecte et le Ledger (branchée avec la collecte). L'équation de la dette et la cohérence des allocations sont vérifiées en fin de Temps 2, la structure du Ledger en fin de Temps 3, les identités NTA après la mesure. Une violation arrête le run. Les invariants sont vérifiés à chaque pas ; après la porte V1, une campagne peut ne vérifier à chaque pas qu'une fraction `checks.invariant_run_sample_rate` des runs, les autres l'étant tous les `checks.invariant_period_unsampled` pas et à leur dernier pas.

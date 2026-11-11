@@ -44,6 +44,7 @@ from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
 from family_abm.nta.accounts import NTACalculator, NTAStepRecord
 from family_abm.nta.imputation import impute
+from family_abm.nta.invariants import InvariantChecker
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, temps, foyer ou None pour un temps global)."""
@@ -74,6 +75,15 @@ class FamilyModel(mesa.Model):
         # Créé après les écritures d'ouverture : ses soldes de départ les incluent (10 §13).
         self.nta = NTACalculator(self.ledger, self.households, impute)
         self.last_nta: list[NTAStepRecord] = []
+        checks = config.checks
+        self.invariants = InvariantChecker(
+            self.ledger,
+            self.households,
+            every_step=self.streams["invariant_sampling"].random()
+            < checks.invariant_run_sample_rate,
+            period=checks.invariant_period_unsampled,
+            last_step=config.horizon_months - 1,
+        )
 
     # --- initialisation (10 §13)
 
@@ -192,11 +202,14 @@ class FamilyModel(mesa.Model):
         for household in self.households:
             self._phase(Phase.TIME2, household.household_id)
             self.events.extend(scheduler.time2(household, step))
+        self.invariants.after_time2(step)
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
             self.events.extend(scheduler.time3(household, step))
-        self._phase(Phase.MEASURE)  # invariants et collecte : T-013, T-014
+        self._phase(Phase.MEASURE)  # collecte : T-014
+        self.invariants.after_time3(step)
         self.last_nta = self.nta.compute(step)
+        self.invariants.after_measure(step, self.last_nta)
         for household in self.households:
             self._phase(Phase.AGE, household.household_id)
             self.events.extend(

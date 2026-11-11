@@ -25,6 +25,7 @@ class RngStreams:
         "population",
         "decision_ties",
         "tontine",  # mois de la cagnotte tiré (V3, 30 §7)
+        "invariant_sampling",  # run vérifié à chaque pas ou périodiquement (01 §4, J28)
     )
 
     def __init__(self, seed: int) -> None:

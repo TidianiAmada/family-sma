@@ -127,9 +127,10 @@ class HouseholdAgent(mesa.Agent):
     # --- Temps 1 → Temps 2
 
     def start_step(self) -> None:
-        """Vide les demandes et allocations du pas précédent."""
+        """Vide les demandes, les allocations et le résultat du pas précédent."""
         self.demand_sets = {}
         self.allocations = {}
+        self.last_result = None
 
     def price_ratio(self, step: Step) -> Decimal:
         """``P_t / P_t−1`` (1 au pas 0) : ramène aux prix du mois un montant du mois passé."""

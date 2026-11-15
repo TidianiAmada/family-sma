@@ -17,7 +17,7 @@ Le développement suit trois versions, séparées par des portes de validation
 
 | Version | Contenu | État |
 |---|---|---|
-| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing | **en cours** : tickets T-001 à T-013 livrés sur T-019 |
+| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing | **en cours** : tickets T-001 à T-014 livrés sur T-019 |
 | V2 — cognitive | croyances, mémoire, plans, aspiration adaptative | non commencée (après la porte V1) |
 | V3 — affective, population | émotions, modulation, population de foyers | non commencée |
 
@@ -31,10 +31,10 @@ Livré à ce jour :
 - allocation du foyer, crédit et épargne ;
 - exécution des consommations (Temps 3) ;
 - couche NTA (mesure comportementale, imputation ONU, profils par âge) ;
-- invariants comptables en échec dur.
+- invariants comptables en échec dur ;
+- collecte Parquet, `run.json` et catalogue DuckDB.
 
 Restent pour la V1 :
-- collecte Parquet ;
 - scénarios ;
 - interface en ligne de commande (CLI) ;
 - expérience E1 et porte V1.

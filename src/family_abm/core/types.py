@@ -6,6 +6,8 @@ n'est jamais testée dans la logique du modèle (D1).
 """
 
 import math
+import os
+import time
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from enum import IntEnum, StrEnum
 
@@ -54,6 +56,29 @@ def q(value: Decimal | int | float | str) -> Decimal:
         return amount.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_EVEN)
     except InvalidOperation as exc:
         raise ValueError(f"montant illisible ou hors précision : {value!r}") from exc
+
+
+_CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+_ULID_TIME_BITS = 48
+_ULID_RANDOM_BYTES = 10
+_ULID_LENGTH = 26
+_ULID_SYMBOL_BITS = 5
+
+
+def make_run_id(timestamp_ms: int | None = None, entropy: bytes | None = None) -> RunId:
+    """ULID (26 caractères, base 32 de Crockford) : 48 bits d'horodatage en millisecondes
+    puis 80 bits d'aléa système. L'identifiant d'un run n'est pas une grandeur du modèle :
+    son aléa ne passe pas par ``RngStreams`` et ne touche aucune trajectoire."""
+    now = time.time_ns() // 1_000_000 if timestamp_ms is None else timestamp_ms
+    noise = os.urandom(_ULID_RANDOM_BYTES) if entropy is None else entropy
+    if not 0 <= now < 1 << _ULID_TIME_BITS or len(noise) != _ULID_RANDOM_BYTES:
+        raise ValueError(f"horodatage ou aléa invalide pour un ULID : {now}, {len(noise)} octets")
+    value = (now << (8 * _ULID_RANDOM_BYTES)) | int.from_bytes(noise, "big")
+    symbols = []
+    for _ in range(_ULID_LENGTH):
+        symbols.append(_CROCKFORD[value & ((1 << _ULID_SYMBOL_BITS) - 1)])
+        value >>= _ULID_SYMBOL_BITS
+    return "".join(reversed(symbols))
 
 
 def make_household_id(index: int) -> HouseholdId:

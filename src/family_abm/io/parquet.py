@@ -1,0 +1,351 @@
+"""Schémas Arrow des tables de sortie et écriture Parquet par blocs (04 §1–2).
+
+Seul point d'écriture des résultats (CLAUDE.md : jamais de CSV). Une table par fichier ; les
+lignes s'accumulent en colonnes (listes Python) et partent en un groupe de lignes Parquet à
+chaque ``flush`` (un bloc de 12 pas, 04 §1). Une ligne dont les clés diffèrent du schéma est
+refusée (``OutputError``) : aucune colonne ne devient nulle par mégarde. Un fichier s'écrit
+sous ``<table>.parquet.partial`` et ne prend son nom définitif qu'une fois fermé : le
+catalogue ne voit jamais de fichier inachevé, même pendant une campagne en parallèle.
+``json`` = chaîne contenant du JSON ; ``cat`` = dictionnaire Arrow.
+"""
+
+import json
+import os
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from family_abm.core.errors import OutputError
+from family_abm.core.types import Emotion, NeedKind, RunId
+
+STR = pa.string()
+JSON = pa.string()
+I32 = pa.int32()
+I64 = pa.int64()
+F64 = pa.float64()
+BOOL = pa.bool_()
+CAT = pa.dictionary(pa.int32(), pa.string())
+
+_NEEDS = tuple(kind.value for kind in NeedKind)
+_EMOTIONS = tuple(emotion.value for emotion in Emotion)
+NTA_STEP_COLUMNS = (
+    "age_years",
+    "c",
+    "cf",
+    "cg",
+    "yl",
+    "lcd",
+    "tau_in_intra",
+    "tau_out_intra",
+    "tau_in_pub",
+    "tau_out_pub",
+    "tau_in_inter",
+    "tau_out_inter",
+    "ya",
+    "s",
+    "residual",
+    "tau_net_behav",
+    "tau_net_imputed",
+    "tau_gap",
+)
+"""Colonnes de mesure de ``nta_person_steps`` (04 §2.8), champs de ``NTAStepRecord``."""
+NTA_PROFILE_COLUMNS = (
+    "c",
+    "cf",
+    "cg",
+    "yl",
+    "lcd",
+    "tau_net_intra",
+    "tau_net_pub",
+    "tau_net_inter",
+    "ya_minus_s",
+    "tau_net_imputed",
+)
+"""Colonnes de valeurs de ``nta_age_profile`` (04 §2.10), suivies de leurs ``*_norm``."""
+
+
+def _schema(*fields: tuple[str, pa.DataType]) -> pa.Schema:
+    return pa.schema([pa.field(name, kind) for name, kind in fields])
+
+
+SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
+    {
+        "person_steps": _schema(  # 04 §2.2
+            ("run_id", STR),
+            ("step", I32),
+            ("household_id", STR),
+            ("person_id", STR),
+            ("role", CAT),
+            ("profile_key", CAT),
+            ("age_years", F64),
+            ("employment", CAT),
+            ("school_status", CAT),
+            ("labor_supply", F64),
+            ("yl", F64),
+            ("cf", F64),
+            ("cg", F64),
+            ("wallet", F64),
+            ("health", F64),
+            ("sick", BOOL),
+            ("labor_capacity", F64),
+            *((f"need_level_{k}", F64) for k in _NEEDS),
+            *((f"need_sat_{k}", F64) for k in _NEEDS),
+            *((f"aspiration_{k}", F64) for k in _NEEDS),
+            ("intention_goal", STR),
+            ("plan_id", STR),
+            ("n_beliefs_active", I32),
+            ("memory_size", I32),
+            ("stress", F64),
+            ("mood", F64),
+            *((f"emo_{e}", F64) for e in _EMOTIONS),
+            ("horizon_eff", I32),
+            ("alternatives_eff", I32),
+            ("beta_eff", F64),
+            ("fatigue", F64),
+            ("in_household", BOOL),
+        ),
+        "household_steps": _schema(  # 04 §2.3
+            ("run_id", STR),
+            ("step", I32),
+            ("household_id", STR),
+            ("regime", CAT),
+            ("n_members", I32),
+            ("pot", F64),
+            ("savings", F64),
+            ("debt", F64),
+            ("net_worth", F64),
+            ("income_labor", F64),
+            ("income_total", F64),
+            ("consumption_private", F64),
+            ("consumption_public", F64),
+            ("commitments", F64),
+            ("borrowing", F64),
+            ("repayment", F64),
+            ("interest_paid", F64),
+            ("credit_limit", F64),
+            ("arrears_months", I32),
+            ("demands_n", I32),
+            ("demands_partial_n", I32),
+            ("demands_refused_n", I32),
+            ("essential_unmet", F64),
+            ("debt_to_income", F64),
+            ("savings_rate_12m", F64),
+            ("rav_per_eq", F64),
+            ("eq_size", F64),
+            ("parent_stress_mean", F64),
+        ),
+        "ledger": _schema(  # 04 §2.4
+            ("run_id", STR),
+            ("entry_id", I64),
+            ("step", I32),
+            ("household_id", STR),
+            ("src_kind", CAT),
+            ("src_owner", STR),
+            ("dst_kind", CAT),
+            ("dst_owner", STR),
+            ("amount", F64),
+            ("category", CAT),
+            ("need", CAT),
+            ("beneficiary", STR),
+            ("initiator", STR),
+            ("ref", STR),
+        ),
+        "demands": _schema(  # 04 §2.5
+            ("run_id", STR),
+            ("step", I32),
+            ("household_id", STR),
+            ("demand_id", STR),
+            ("person_id", STR),
+            ("need", CAT),
+            ("tier", I32),
+            ("action", CAT),
+            ("requested", F64),
+            ("amount_min", F64),
+            ("priority", I32),
+            ("divisible", BOOL),
+            ("plan_id", STR),
+            ("granted", F64),
+            ("status", CAT),
+            ("reason", CAT),
+        ),
+        "decisions": _schema(  # 04 §2.6
+            ("run_id", STR),
+            ("step", I32),
+            ("person_id", STR),
+            ("rule", CAT),
+            ("chosen_id", STR),
+            ("chosen_description", STR),
+            ("n_considered", I32),
+            ("considered", JSON),
+            ("aspiration", JSON),
+            ("profile_eff", JSON),
+            ("intention_goal", STR),
+            ("plan_id", STR),
+            ("cpt", JSON),
+        ),
+        "events": _schema(  # 04 §2.7
+            ("run_id", STR),
+            ("step", I32),
+            ("household_id", STR),
+            ("person_id", STR),
+            ("type", CAT),
+            ("origin", CAT),
+            ("payload", JSON),
+        ),
+        "nta_person_steps": _schema(  # 04 §2.8
+            ("run_id", STR),
+            ("step", I32),
+            ("household_id", STR),
+            ("person_id", STR),
+            *((name, F64) for name in NTA_STEP_COLUMNS),
+        ),
+        "nta_transfer_matrix": _schema(  # 04 §2.9
+            ("run_id", STR),
+            ("year", I32),
+            ("household_id", STR),
+            ("src_person", STR),
+            ("dst_person", STR),
+            ("amount", F64),
+        ),
+        "nta_age_profile": _schema(  # 04 §2.10
+            ("run_id", STR),
+            ("age", I32),
+            ("person_years", F64),
+            *((name, F64) for name in NTA_PROFILE_COLUMNS),
+            *((f"{name}_norm", F64) for name in NTA_PROFILE_COLUMNS),
+        ),
+        "metrics": _schema(  # 04 §2.11
+            ("run_id", STR),
+            ("scope", CAT),
+            ("household_id", STR),
+            ("metric", CAT),
+            ("value", F64),
+        ),
+    }
+)
+"""Schéma exact de chaque table de run (04 §2.2–2.11)."""
+
+RUN_JSON = "run.json"
+RESOLVED_CONFIG = "config.resolved.yaml"
+RUNS_DIR = "runs"
+PARTIAL_SUFFIX = ".partial"
+_RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+
+type Row = Mapping[str, Any]
+
+
+def run_dir(results_dir: Path, run_id: RunId) -> Path:
+    """Répertoire d'un run : ``<results>/runs/run_id=<ULID>`` (04 §1). Refuse un identifiant
+    qui n'est pas un ULID, qui pourrait sortir de ``runs/``."""
+    if not _RUN_ID.fullmatch(run_id):
+        raise OutputError(f"identifiant de run invalide (ULID attendu) : {run_id!r}")
+    return results_dir / RUNS_DIR / f"run_id={run_id}"
+
+
+class TableWriter:
+    """Un fichier Parquet, écrit groupe de lignes par groupe de lignes."""
+
+    def __init__(self, path: Path, schema: pa.Schema) -> None:
+        self.path = path
+        self.schema = schema
+        self._partial = path.with_name(path.name + PARTIAL_SUFFIX)
+        self._names: tuple[str, ...] = tuple(schema.names)
+        self._keys = frozenset(self._names)
+        self._columns: dict[str, list[Any]] = {name: [] for name in self._names}
+        self._pending = 0
+        self._writer: pq.ParquetWriter | None = None
+        self.rows_written = 0
+
+    def check(self, row: Row) -> None:
+        """Lève ``OutputError`` si les clés de ``row`` diffèrent des colonnes du schéma."""
+        if row.keys() != self._keys:
+            missing = sorted(self._keys - row.keys())
+            unknown = sorted(row.keys() - self._keys)
+            raise OutputError(
+                f"{self.path.name} : ligne non conforme (manquantes {missing}, inconnues {unknown})"
+            )
+
+    def add(self, row: Row) -> None:
+        self.check(row)
+        for name in self._names:
+            self._columns[name].append(row[name])
+        self._pending += 1
+
+    def extend(self, rows: Iterable[Row]) -> None:
+        for row in rows:
+            self.add(row)
+
+    def flush(self) -> None:
+        """Écrit les lignes accumulées en un groupe de lignes (rien si aucune ligne). En cas
+        d'échec, le bloc est abandonné : il ne sera pas réécrit à la fermeture."""
+        if not self._pending:
+            return
+        columns, pending = self._columns, self._pending
+        self._columns = {name: [] for name in self._names}
+        self._pending = 0
+        table = pa.Table.from_pydict(columns, schema=self.schema)
+        self._open().write_table(table)
+        self.rows_written += pending
+
+    def close(self) -> None:
+        """Dernier bloc puis fermeture ; le fichier prend son nom définitif même si le
+        dernier bloc échoue, avec les blocs déjà écrits."""
+        try:
+            self.flush()
+        finally:
+            self._open().close()
+            os.replace(self._partial, self.path)
+
+    def _open(self) -> pq.ParquetWriter:
+        if self._writer is None:
+            self._writer = pq.ParquetWriter(self._partial, self.schema)
+        return self._writer
+
+
+class RunWriter:
+    """Les fichiers d'un run, sous ``run_dir`` (04 §1), qui doit être neuf ou vide."""
+
+    def __init__(self, run_dir: Path, tables: Sequence[str]) -> None:
+        unknown = set(tables) - set(SCHEMAS)
+        if unknown:
+            raise ValueError(f"tables inconnues : {sorted(unknown)}")
+        if run_dir.exists() and any(run_dir.iterdir()):
+            raise OutputError(f"répertoire de run déjà utilisé : {run_dir}")
+        run_dir.mkdir(parents=True, exist_ok=True)
+        self.run_dir = run_dir
+        self.tables = {
+            name: TableWriter(run_dir / f"{name}.parquet", SCHEMAS[name]) for name in tables
+        }
+
+    def __contains__(self, table: str) -> bool:
+        return table in self.tables
+
+    def table(self, name: str) -> TableWriter:
+        return self.tables[name]
+
+    def flush(self) -> None:
+        for writer in self.tables.values():
+            writer.flush()
+
+    def close(self) -> None:
+        """Ferme chaque table, même si l'une échoue ; relève la première erreur."""
+        errors: list[Exception] = []
+        for writer in self.tables.values():
+            try:
+                writer.close()
+            except Exception as error:  # toutes les tables doivent être fermées
+                errors.append(error)
+        if errors:
+            raise errors[0]
+
+    def write_config(self, text: str) -> None:
+        (self.run_dir / RESOLVED_CONFIG).write_text(text, encoding="utf-8")
+
+    def write_run_json(self, metadata: Mapping[str, Any]) -> None:
+        text = json.dumps(metadata, ensure_ascii=False, indent=2)
+        (self.run_dir / RUN_JSON).write_text(text + "\n", encoding="utf-8")

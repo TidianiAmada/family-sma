@@ -7,8 +7,9 @@ dispose de ses propres flux aléatoires (``streams``), dérivés de son indice :
 même trajectoire qu'il soit simulé seul ou dans une population (01 §7).
 """
 
+import math
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal
@@ -98,6 +99,8 @@ class HouseholdAgent(mesa.Agent):
         self.income_history: deque[Money] = deque(maxlen=MONTHS_PER_YEAR)
         # résultat de l'allocation : housing_paid et montants accordés, exécutés au Temps 3
         self.last_result: AllocationResult | None = None
+        # entrée de l'allocation du pas (engagements dus : logement, échéance minimale)
+        self.last_input: AllocationInput | None = None
         # consommation privée du foyer des 12 derniers pas (spend_avg_12m, 10 §4)
         self.consumption_history: deque[Money] = deque(maxlen=MONTHS_PER_YEAR)
         self.state = state
@@ -131,6 +134,7 @@ class HouseholdAgent(mesa.Agent):
         self.demand_sets = {}
         self.allocations = {}
         self.last_result = None
+        self.last_input = None
 
     def price_ratio(self, step: Step) -> Decimal:
         """``P_t / P_t−1`` (1 au pas 0) : ramène aux prix du mois un montant du mois passé."""
@@ -212,6 +216,15 @@ class HouseholdAgent(mesa.Agent):
             requirements=self.economic.consumption_requirements,
         )
 
+    def equivalence_size(self) -> float:
+        """Taille du foyer en équivalents-adultes, échelle OCDE modifiée (10 §4)."""
+        weights = actions.equivalence_weights(
+            {p.person_id: p.age_years for p in self.members},
+            self.state.head_id,
+            self.economic.housing.equivalence_weights,
+        )
+        return math.fsum(weights.values())
+
     def housing_shares(self, step: Step) -> dict[PersonId, Money]:
         """Parts du coût du logement × P_t selon l'échelle OCDE modifiée (10 §4, §9)."""
         housing = self.economic.housing
@@ -283,7 +296,7 @@ class HouseholdAgent(mesa.Agent):
         accrued = self.accrue_interest(step)
         self.pool_income(step, net_income)
         events.extend(self.arbitrate(step, accrued))
-        self.income_history.append(self._income_total(step))
+        self.income_history.append(self.income_total(step))
         return events
 
     def pay_labor_income(self, step: Step) -> tuple[dict[PersonId, Money], list[MemberEvent]]:
@@ -350,7 +363,8 @@ class HouseholdAgent(mesa.Agent):
 
     def arbitrate(self, step: Step, accrued: Money) -> list[MemberEvent]:
         """Étapes 4 à 8 : plafond, engagements, ``allocate()``, financement, notification."""
-        result = allocate(self._allocation_input(step, accrued))
+        self.last_input = self._allocation_input(step, accrued)
+        result = allocate(self.last_input)
         credit.post_financing(
             self.ledger,
             step,
@@ -427,8 +441,14 @@ class HouseholdAgent(mesa.Agent):
             events.append(MemberEvent(None, "credit_limit_hit"))
         return events
 
-    def _income_total(self, step: Step) -> Money:
-        """``income_total`` du pas (04 §2) : Yl + Ya⁺ + transferts reçus, lus au Ledger."""
+    def income_total(self, step: Step, entries: Sequence[LedgerEntry] | None = None) -> Money:
+        """``income_total`` du pas (04 §2) : Yl + Ya⁺ + transferts reçus, lus au Ledger.
+
+        ``entries`` : écritures du pas déjà filtrées sur ce foyer, pour éviter un nouveau
+        parcours du journal (collecte en population).
+        """
+        if entries is None:
+            entries = self.ledger.entries(step, self.household_id)
         received = {
             FlowCategory.LABOR_INCOME,
             FlowCategory.ASSET_INCOME,
@@ -438,7 +458,7 @@ class HouseholdAgent(mesa.Agent):
         return sum(
             (
                 e.amount
-                for e in self.ledger.entries(step, self.household_id)
+                for e in entries
                 if e.category in received
                 or (e.category is FlowCategory.INTER_HOUSEHOLD_TRANSFER and e.dst.kind in inflows)
             ),

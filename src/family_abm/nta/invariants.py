@@ -511,6 +511,8 @@ class InvariantChecker:
         self._period = period
         self._last_step = last_step
         self._opening = ledger.balances_snapshot()
+        # vérifications passées : un appel de check_inv_xx réussi, global ou par foyer
+        self.checks_passed = 0
 
     def is_checked(self, step: Step) -> bool:
         return self.every_step or step == self._last_step or (step + 1) % self._period == 0
@@ -545,6 +547,7 @@ class InvariantChecker:
                 entries,
                 balances,
             )
+            self.checks_passed += 2
 
     def after_time3(self, step: Step) -> None:
         """Fin de Temps 3, avant la mesure : structure du ``Ledger`` et parts."""
@@ -565,6 +568,8 @@ class InvariantChecker:
                 check_inv_02(step, household, entries, self._opening, closing)
                 check_inv_03(step, household_id, members, closing)
                 check_inv_10(step, household_id, household.state.ownership, household.state.weights)
+                self.checks_passed += 4
+            self.checks_passed += 1
         self._opening = closing
 
     def after_measure(self, step: Step, records: Sequence[NTAStepRecord]) -> None:
@@ -579,3 +584,21 @@ class InvariantChecker:
             check_inv_05(step, household_id, rows)
             check_inv_06(step, household_id, rows)
             check_inv_11(step, household_id, rows)
+            self.checks_passed += 3
+        self.checks_passed += 1
+
+    def after_collection(
+        self,
+        step: Step,
+        household: HouseholdAgent,
+        entries: Sequence[LedgerEntry],
+        collected: Mapping[PersonId, tuple[Decimal, Decimal]],
+    ) -> None:
+        """Collecte d'un foyer : ``(cf, yl)`` des lignes de ``person_steps`` contre ses
+        écritures du pas (INV-12). Appelé seulement quand ``person_steps`` est collecté."""
+        if not self.is_checked(step):
+            return
+        household_id = household.household_id
+        members = [p.person_id for p in household.members]
+        check_inv_12(step, household_id, entries, members, collected)
+        self.checks_passed += 1

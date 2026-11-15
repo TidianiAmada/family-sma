@@ -57,6 +57,11 @@ mypy_path = "src"
 module = ["mesa", "mesa.*"]
 ignore_missing_imports = true
 
+# pyarrow n'est pas typé non plus ; il n'est importé que par io/parquet.py.
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
 [[tool.mypy.overrides]]
 module = [
     "family_abm.agents.person",

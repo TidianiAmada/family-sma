@@ -27,6 +27,10 @@ class NTAError(FamilyAbmError):
     """Entrée incohérente pour la mesure NTA (écriture mal formée, foyer ou membre inconnu)."""
 
 
+class OutputError(FamilyAbmError):
+    """Sortie refusée : ligne non conforme au schéma, répertoire de run déjà utilisé."""
+
+
 class NotInV1Error(FamilyAbmError):
     """Fonctionnalité demandée qui n'existe pas dans la version de modèle active."""
 

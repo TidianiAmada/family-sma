@@ -3,10 +3,17 @@
 Toute l'aléa passe par ``RngStreams`` (règle 8) : le générateur propre de Mesa est
 initialisé avec la seed mais aucune logique n'y tire. Les soldes initiaux sont posés au
 Ledger par des écritures ``OPENING_BALANCE`` au pas −1, exclues des NTA (10 §13).
+
+``run`` rend un ``RunResult`` ; avec un répertoire de sortie, il écrit les tables du run et
+``run.json``, même quand une ``InvariantViolation`` l'arrête (10 §13).
 """
 
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any, Literal
 
 import mesa
 
@@ -21,7 +28,7 @@ from family_abm.agents.states import (
     PhysicalState,
 )
 from family_abm.config.schemas import Member, SimulationConfig
-from family_abm.core.errors import ConfigError
+from family_abm.core.errors import ConfigError, InvariantViolation
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
@@ -33,13 +40,16 @@ from family_abm.core.types import (
     Step,
     make_household_id,
     make_person_id,
+    make_run_id,
     q,
 )
 from family_abm.decision.engine import DecisionEngine
 from family_abm.economy.accounts import OPENING_STEP, AccountId, AccountKind, FlowCategory
 from family_abm.economy.labor import EMPLOYED
 from family_abm.economy.ledger import Ledger
+from family_abm.io.parquet import RunWriter, run_dir
 from family_abm.model import scheduler
+from family_abm.model.collectors import Collector, tables_for
 from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
 from family_abm.nta.accounts import NTACalculator, NTAStepRecord
@@ -48,6 +58,18 @@ from family_abm.nta.invariants import InvariantChecker
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, temps, foyer ou None pour un temps global)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    """Issue d'un run (10 §13) ; ``failure`` décrit l'invariant violé."""
+
+    run_id: str
+    status: Literal["completed", "failed"]
+    failure: Mapping[str, Any] | None
+    duration_s: float
+    n_steps: int
+    run_dir: Path | None = field(default=None)
 
 
 class FamilyModel(mesa.Model):
@@ -60,10 +82,14 @@ class FamilyModel(mesa.Model):
         *,
         run_id: str = "",
         on_phase: PhaseObserver | None = None,
+        output_dir: Path | None = None,
+        scenario_id: str | None = None,  # T-015 : fourni par le scénario
+        experiment_id: str | None = None,
+        factor_values: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(rng=config.seed)
         self.config = config
-        self.run_id = run_id
+        self.run_id = run_id or make_run_id()
         self.streams = RngStreams(config.seed)  # « rng » est réservé par Mesa
         self.ledger = Ledger()
         self.engine = engine
@@ -84,6 +110,18 @@ class FamilyModel(mesa.Model):
             period=checks.invariant_period_unsampled,
             last_step=config.horizon_months - 1,
         )
+        self.collector: Collector | None = None
+        if output_dir is not None:
+            self.collector = Collector(
+                config,
+                self.run_id,
+                RunWriter(run_dir(output_dir, self.run_id), tables_for(config)),
+                self.ledger,
+                self.invariants,
+                scenario_id=scenario_id,
+                experiment_id=experiment_id,
+                factor_values=factor_values or {},
+            )
 
     # --- initialisation (10 §13)
 
@@ -206,10 +244,14 @@ class FamilyModel(mesa.Model):
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
             self.events.extend(scheduler.time3(household, step))
-        self._phase(Phase.MEASURE)  # collecte : T-014
+        self._phase(Phase.MEASURE)
         self.invariants.after_time3(step)
         self.last_nta = self.nta.compute(step)
         self.invariants.after_measure(step, self.last_nta)
+        if self.collector is not None:
+            self.collector.collect(
+                step, self.households, self.last_nta, self.nta.last_transfers, self.events
+            )
         for household in self.households:
             self._phase(Phase.AGE, household.household_id)
             self.events.extend(
@@ -222,7 +264,55 @@ class FamilyModel(mesa.Model):
             )
         self.step_index += 1
 
-    def run(self) -> None:
-        """Exécute ``horizon_months`` pas. ``RunResult`` et ``run.json`` : T-014."""
-        for _ in range(self.config.horizon_months):
-            self.step()
+    def run(self) -> RunResult:
+        """Exécute ``horizon_months`` pas ; une ``InvariantViolation`` arrête le run, qui est
+        alors ``failed`` avec les tables écrites jusqu'au dernier pas complet et les écritures
+        du pas fautif (J34). Toute autre erreur est un défaut du moteur : ``run.json`` la
+        consigne, puis elle est relancée."""
+        start = time.perf_counter()
+        status: Literal["completed", "failed"] = "completed"
+        failure: dict[str, Any] | None = None
+        unexpected: BaseException | None = None
+        try:
+            for _ in range(self.config.horizon_months):
+                self.step()
+        except InvariantViolation as violation:
+            status = "failed"
+            failure = {
+                "type": type(violation).__name__,
+                "message": str(violation),
+                "inv_id": violation.inv_id,
+                "step": violation.step,
+                "household_id": violation.household_id,
+                "detail": violation.detail,
+            }
+        except BaseException as error:  # y compris l'interruption : run.json est écrit
+            status, unexpected = "failed", error
+            failure = {
+                "type": type(error).__name__,
+                "message": str(error),
+                "inv_id": None,
+                "step": self.step_index,
+                "household_id": None,
+                "detail": str(error),
+            }
+        duration = time.perf_counter() - start
+        collected_dir = None
+        if self.collector is not None:
+            try:
+                self.collector.finish(
+                    self.events,
+                    status=status,
+                    failure=failure,
+                    duration_s=duration,
+                    n_households=len(self.households),
+                    failed_step=self.step_index if failure is not None else None,
+                )
+            except BaseException as finish_error:
+                if unexpected is None:
+                    raise
+                unexpected.add_note(f"échec de l'écriture du run : {finish_error!r}")
+            collected_dir = self.collector.run_dir
+        if unexpected is not None:
+            raise unexpected
+        return RunResult(self.run_id, status, failure, duration, self.step_index, collected_dir)

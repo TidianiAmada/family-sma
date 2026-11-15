@@ -56,34 +56,50 @@ class AnnualTransfer:
     amount: float
 
 
+class AgeProfileAccumulator:
+    """Profil par âge construit au fil du run, sans retenir les lignes mensuelles."""
+
+    def __init__(self) -> None:
+        self._totals: dict[int, dict[str, Decimal]] = {}
+        self._months: dict[int, int] = {}
+
+    def add(self, records: Iterable[NTAStepRecord]) -> None:
+        for record in records:
+            age = math.floor(record.age_years)
+            total = self._totals.setdefault(age, dict.fromkeys(_COLUMNS, Decimal(0)))
+            for name, value in _COLUMNS.items():
+                total[name] += value(record)
+            self._months[age] = self._months.get(age, 0) + 1
+
+    def rows(self) -> list[AgeProfileRow]:
+        """Profil par âge entier, trié par âge."""
+        months = self._months
+        means = {
+            age: {name: float(x * MONTHS_PER_YEAR / months[age]) for name, x in total.items()}
+            for age, total in self._totals.items()
+        }
+        low, high = NORMALIZATION_AGES
+        reference_ages = [means[age]["yl"] for age in means if low <= age <= high]
+        reference = math.fsum(reference_ages) / len(reference_ages) if reference_ages else 0.0
+        return [
+            AgeProfileRow(
+                age=age,
+                person_years=months[age] / MONTHS_PER_YEAR,
+                values=means[age],
+                normalized={
+                    name: value / reference if reference else None
+                    for name, value in means[age].items()
+                },
+            )
+            for age in sorted(means)
+        ]
+
+
 def nta_age_profile(records: Iterable[NTAStepRecord]) -> list[AgeProfileRow]:
     """Profil par âge entier, trié par âge, à partir des lignes mensuelles."""
-    totals: dict[int, dict[str, Decimal]] = {}
-    months: dict[int, int] = {}
-    for record in records:
-        age = math.floor(record.age_years)
-        total = totals.setdefault(age, dict.fromkeys(_COLUMNS, Decimal(0)))
-        for name, value in _COLUMNS.items():
-            total[name] += value(record)
-        months[age] = months.get(age, 0) + 1
-    means = {
-        age: {name: float(x * MONTHS_PER_YEAR / months[age]) for name, x in total.items()}
-        for age, total in totals.items()
-    }
-    low, high = NORMALIZATION_AGES
-    reference_ages = [means[age]["yl"] for age in means if low <= age <= high]
-    reference = math.fsum(reference_ages) / len(reference_ages) if reference_ages else 0.0
-    return [
-        AgeProfileRow(
-            age=age,
-            person_years=months[age] / MONTHS_PER_YEAR,
-            values=means[age],
-            normalized={
-                name: value / reference if reference else None for name, value in means[age].items()
-            },
-        )
-        for age in sorted(means)
-    ]
+    accumulator = AgeProfileAccumulator()
+    accumulator.add(records)
+    return accumulator.rows()
 
 
 def annual_transfer_matrix(

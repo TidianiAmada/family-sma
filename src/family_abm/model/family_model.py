@@ -4,21 +4,22 @@ Toute l'aléa passe par ``RngStreams`` (règle 8) : le générateur propre de Me
 initialisé avec la seed mais aucune logique n'y tire. La population existe dès la V1
 (N ≥ 1, Annexe C) ; le foyer stylisé du §5.1 en est le cas N = 1.
 
-Lots L1–L2 : construction du foyer stylisé et de ses stocks initiaux (écritures
-d'ouverture au pas −1), étape 0.1 (vieillissement et maturation), étape 0.3 (encaissement
-des revenus acquis au pas précédent), invariants I1, I2, I6, I7 à la clôture. Les autres
-étapes sont annoncées à l'observateur dans l'ordre normatif et remplies par les lots L3 à
-L5 (``docs/PLAN_ALIGNEMENT_ODD.md``) ; la collecte et ``run.json`` reviennent en L5.
+Lots L1–L3 : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieillissement et
+maturation, chocs d'emploi et de santé, encaissements, pensions, transferts reçus) ;
+TEMPS 1 (perception, santé) ; travail au TEMPS 3 ; invariants I1, I2, I6, I7 à la clôture.
+La décision, l'allocation du chef et la consommation viennent au lot L4, la mesure NTA et la
+collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
 """
 
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Literal
 
 import mesa
 
-from family_abm.agents.household import HouseholdAgent
+from family_abm.agents.household import WORKING, HouseholdAgent, MemberEvent
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import (
     AffectiveState,
@@ -35,15 +36,18 @@ from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
     HouseholdId,
+    Money,
     NeedKind,
     PersonId,
+    Sector,
     Status,
     Step,
     make_household_id,
     make_person_id,
     make_run_id,
+    q,
 )
-from family_abm.economy import finance
+from family_abm.economy import environment, finance, health, needs
 from family_abm.economy.ledger import Ledger
 from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
@@ -129,16 +133,34 @@ class FamilyModel(mesa.Model):
     def _post_opening_balances(
         self, household: HouseholdAgent, stylized: StylizedHousehold, ids: Mapping[str, PersonId]
     ) -> None:
-        """Stocks à t = 0 (ODD §5.1), au pas −1. La trésorerie initiale vaut ``cash_months``
-        mois de dépenses de référence, connues avec les besoins (SM4, lot L3) : nulle d'ici là."""
+        """Stocks à t = 0 (ODD §5.1), au pas −1 : trésorerie = ``cash_months`` mois de
+        dépenses de référence, actifs, dette, dettes d'études."""
         stocks = stylized.initial_stocks
+        cash = q(self.reference_spending(household) * Decimal(repr(stocks.cash_months)))
         finance.post_opening_household(
-            self.ledger, household.household_id, cash=0.0, assets=stocks.assets, debt=stocks.debt
+            self.ledger,
+            household.household_id,
+            cash=cash,
+            assets=q(stocks.assets),
+            debt=q(stocks.debt),
         )
         for member in stylized.members:
             finance.post_opening_personal_debt(
                 self.ledger, household.household_id, ids[member.key], member.personal_debt
             )
+
+    def reference_spending(self, household: HouseholdAgent) -> Money:
+        """Dépense mensuelle de référence du foyer aux prix de base (SM4, J50 (9))."""
+        params = self.config.economic_params
+        price = environment.price_index(params)
+        return needs.reference_spending(
+            params.housing_cost,
+            (
+                household.requirements_of(person, self.config.needs, params, price)
+                for person in household.members
+            ),
+            price,
+        )
 
     def _build_person(
         self,
@@ -169,12 +191,28 @@ class FamilyModel(mesa.Model):
                 educ_years=member.educ_years,
                 enrolled=member.status in STUDYING,
                 hours=member.hours,
+                last_wage=self._initial_wage(member, age_months / MONTHS_PER_YEAR),
             ),
-            phys=PhysicalState(),  # h₀ = h*(âge) et wc : SM3, lot L3 ; personne malade
+            phys=self._initial_health(age_months / MONTHS_PER_YEAR),  # personne malade
             needs=NeedsState(),
             cog=CognitiveState(aspiration=dict.fromkeys(NeedKind, aspiration)),  # A_k = A₀(âge)
             aff=AffectiveState(),
         )
+
+    def _initial_wage(self, member: MemberSpec, age: float) -> Money:
+        """Dernier salaire ``w × heures`` d'un membre occupé à t = 0, base de sa pension s'il
+        part à la retraite avant d'avoir travaillé dans la simulation (J50) ; 0 sinon."""
+        if member.status not in WORKING or member.sector is Sector.NONE:
+            return q(0)
+        params = self.config.economic_params
+        wage = environment.monthly_wage(age, member.educ_years, member.sex, member.sector, params)
+        return environment.labour_income(wage, member.hours, 1.0)
+
+    def _initial_health(self, age: float) -> PhysicalState:
+        """``h₀ = h*(âge)`` et ``wc = h × g(a)`` (§5.1, SM3)."""
+        params = self.config.economic_params.health
+        level = health.reference_health(age, params)
+        return PhysicalState(health=level, work_capacity=health.work_capacity(level, age, params))
 
     # --- ordonnancement (ODD §3.1)
 
@@ -184,22 +222,47 @@ class FamilyModel(mesa.Model):
 
     def step(self) -> None:
         """Un pas mensuel : étape 0 → TEMPS 1 → TEMPS 2 → TEMPS 3 → clôture → mesure → collecte."""
+        step = self.step_index
+        config = self.config
+        params = config.economic_params
+        price = environment.price_index(params)  # partie globale de l'étape 0 (prix, scénarios)
         for household in self.households:
             self._phase(Phase.ENVIRONMENT, household.household_id)
-            scheduler.grow_older(household)  # 0.1 ; chocs (0.2) : lot L3
-            household.encash_receivables(self.step_index)  # 0.3
+            scheduler.grow_older(household)  # 0.1
+            self._log(household, household.draw_shocks(params))  # 0.2
+            household.encash_receivables(step)  # 0.3
+            self._log(household, household.receive_transfers(step, params))
         for household in self.households:
-            self._phase(Phase.TIME1, household.household_id)  # perception et demande : L3, L4
+            self._phase(Phase.TIME1, household.household_id)
+            household.perceive(
+                step, params, config.needs, config.profile_schedule.perception, price
+            )
+            # 1.2 : dépenses du pas précédent, à ses prix ; constants jusqu'aux scénarios (L6)
+            self._log(household, household.update_health(params, config.needs, price))
+            # 1.5 décision : lot L4
         for household in self.households:
             self._phase(Phase.TIME2, household.household_id)  # décision du chef : L4
         for household in self.households:
-            self._phase(Phase.TIME3, household.household_id)  # actions : L4
+            self._phase(Phase.TIME3, household.household_id)
+            household.work(step, params)  # 3.1–3.2 ; consommer, se soigner, étudier : L4
         for household in self.households:
             self._phase(Phase.CLOSE, household.household_id)  # finance du foyer : L4
         self.invariants.after_close(self.step_index)  # 3.6 : I1, I2, I6, I7
         self._phase(Phase.MEASURE)  # couche NTA, I3–I5 : L5
         self._phase(Phase.COLLECT)  # observation : L5
         self.step_index += 1
+
+    def _log(self, household: HouseholdAgent, events: list[MemberEvent]) -> None:
+        self.events.extend(
+            ModelEvent(
+                step=self.step_index,
+                type=event.type,
+                household_id=household.household_id,
+                person_id=event.person_id,
+                detail=event.detail,
+            )
+            for event in events
+        )
 
     def run(self) -> RunResult:
         """Exécute ``horizon_months`` pas."""

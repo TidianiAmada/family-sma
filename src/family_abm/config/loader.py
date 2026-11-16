@@ -31,14 +31,14 @@ NAMESPACE_FILES: Mapping[str, str] = MappingProxyType(
     {
         "profile_schedule": "profile_schedule.yaml",
         "household": "household.yaml",
+        "economic_params": "economic_params.yaml",
+        "needs": "needs.yaml",
     }
 )
-"""Espaces de noms chargés (ODD Annexe C). ``economic_params``, ``needs``, ``plans``,
-``affect``, ``population`` et ``patterns`` sont ajoutés par les lots qui les introduisent."""
+"""Espaces de noms chargés (ODD Annexe C). ``plans``, ``affect``, ``population`` et
+``patterns`` sont ajoutés par les lots qui les introduisent."""
 
-RESERVED_NAMESPACES = frozenset(
-    {*NAMESPACE_FILES, "economic_params", "needs", "plans", "affect", "population", "patterns"}
-)
+RESERVED_NAMESPACES = frozenset({*NAMESPACE_FILES, "plans", "affect", "population", "patterns"})
 MISSING_DATA_MARKER = "TODO_EHCVM"
 """Valeur attendue des microdonnées EHCVM et pas encore renseignée : refusée au chargement
 (ODD §5.1, J36). Une valeur provisoire s'écrit en clair et se marque ``PLACEHOLDER``."""

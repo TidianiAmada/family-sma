@@ -234,6 +234,10 @@ def test_placeholder_values_make_the_config_illustrative() -> None:
 def test_config_without_placeholder_is_not_illustrative() -> None:
     direct = {
         "profile_schedule.*.provenance": "FIX_LIT",
+        "economic_params.provenance": "DIRECT",
+        "economic_params.provenance_by_path": {},
+        "needs.provenance": "DIRECT",
+        "needs.provenance_by_path": {},
         "household.provenance_by_path": {},
     }
     assert not is_illustrative(load_config(CONFIG_DIR, direct))
@@ -243,6 +247,10 @@ def test_a_single_value_placeholder_makes_the_config_illustrative() -> None:
     entry = {"provenance": "PLACEHOLDER", "source": "x"}
     overrides = {
         "profile_schedule.*.provenance": "FIX_LIT",
+        "economic_params.provenance": "DIRECT",
+        "economic_params.provenance_by_path": {},
+        "needs.provenance": "DIRECT",
+        "needs.provenance_by_path": {},
         "household.provenance_by_path": {"stylized.initial_stocks.debt": entry},
     }
     assert is_illustrative(load_config(CONFIG_DIR, overrides))
@@ -328,3 +336,32 @@ def test_registry_scale_bounds_give_valid_configurations(
         for factor in spec.scale_bounds:
             scaled = [[age, value * factor] for age, value in anchors]
             load_config(CONFIG_DIR, {spec.path: scaled})
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "fragment"),
+    [
+        ("economic_params.labour.p_loss", {"formal": 0.004}, "informal"),
+        ("economic_params.labour.groups.1.age", [16, 25], "âge"),  # tranches d'âge différentes
+        ("economic_params.labour.groups.1.educ_years", [7, 21], "trou"),
+        ("economic_params.labour.groups.0.age", [16, 25], "âge"),
+        ("economic_params.health.severity.low", 0.0, "low"),
+        ("economic_params.remittances.amounts", [[0, 1.0]], "montant"),
+        ("needs.old_age", 10, "old_age"),
+    ],
+)
+def test_l3_parameters_are_checked_at_load(path: str, value: object, fragment: str) -> None:
+    """J50, J51 : groupes d'emploi qui couvrent la population en âge de travailler, taux de
+    perte par secteur complets, gravité > 0, montants de transfert > 0, échelle continue."""
+    with pytest.raises(ConfigError, match=fragment):
+        load_config(CONFIG_DIR, {path: value})
+
+
+def test_retired_member_is_refused_at_start() -> None:
+    """J51 : pension initiale inconnue avant la V3."""
+    overrides = {
+        "household.stylized.members.0.status": "retired",
+        "household.stylized.members.0.hours": 0.0,
+    }
+    with pytest.raises(ConfigError, match="refusé à t = 0"):
+        load_config(CONFIG_DIR, overrides)

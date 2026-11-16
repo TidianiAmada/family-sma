@@ -19,7 +19,6 @@ l'expérience ; recréation d'un agent à chaque stade.
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from itertools import pairwise
 from types import MappingProxyType
 
 import numpy as np
@@ -30,20 +29,13 @@ from family_abm.config.schemas import (
     ProfileScheduleSettings,
     ScheduledParameter,
 )
+from family_abm.core.curves import piecewise_linear
 from family_abm.core.types import MONTHS_PER_YEAR
 
 
 def interpolate(parameter: ScheduledParameter, age_years: float) -> float | None:
     """Valeur réelle du paramètre à ``age_years`` ; ``None`` avant la première ancre."""
-    anchors = parameter.anchors
-    first_age, first_value = anchors[0]
-    if age_years < first_age:
-        return None
-    for (low_age, low_value), (high_age, high_value) in pairwise(anchors):
-        if age_years <= high_age:
-            share = (age_years - low_age) / (high_age - low_age)
-            return low_value + (high_value - low_value) * share
-    return anchors[-1][1]
+    return piecewise_linear(parameter.anchors, age_years)
 
 
 def stochastic_round(value: float, rng: np.random.Generator) -> int:

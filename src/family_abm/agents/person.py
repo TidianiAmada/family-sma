@@ -6,6 +6,9 @@ l'initialisation et l'observation seulement. Les capacités cognitives suivent l
 calendrier de maturation (SM1) ; l'agent orchestre son pas sans logique métier propre.
 """
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 import mesa
 
 from family_abm.agents.states import (
@@ -16,8 +19,10 @@ from family_abm.agents.states import (
     PhysicalState,
 )
 from family_abm.cognition.maturation import ProfileSchedule, ProfileValues, age_years
+from family_abm.config.schemas import PerceptionAges
 from family_abm.core.rng import RngStreams
-from family_abm.core.types import HouseholdId, PersonId, RoleLabel, Sex
+from family_abm.core.types import HouseholdId, Money, NeedKind, PersonId, RoleLabel, Sex, Step
+from family_abm.decision.perception import HouseholdView, Percept, household_signals
 
 
 class PersonAgent(mesa.Agent):
@@ -54,6 +59,7 @@ class PersonAgent(mesa.Agent):
         self.aff = aff
         self._schedule = schedule
         self.profile: ProfileValues = schedule.at(self.age_years)
+        self.percept: Percept | None = None  # perception du TEMPS 1.1 du pas courant
 
     @property
     def age_years(self) -> float:
@@ -64,3 +70,40 @@ class PersonAgent(mesa.Agent):
         (aspirations, croyances, mémoire, intention) n'est pas touché."""
         self.age_months += 1
         self.profile = self._schedule.at(self.age_years)
+
+    def perceive(
+        self,
+        step: Step,
+        view: HouseholdView,
+        *,
+        requirements: Mapping[NeedKind, Money],
+        price_index: float,
+        ages: PerceptionAges,
+    ) -> Percept:
+        """TEMPS 1.1 : perception bornée de SM5, conservée pour la décision du pas."""
+        is_head = self.person_id == view.head_id
+        budget, tight, debt = household_signals(self.age_years, is_head, view, ages)
+        econ, phys = self.econ, self.phys
+        self.percept = Percept(
+            step=step,
+            person_id=self.person_id,
+            age_years=self.age_years,
+            is_head=is_head,
+            status=econ.status,
+            sector=econ.sector,
+            educ_years=econ.educ_years,
+            enrolled=econ.enrolled,
+            health=phys.health,
+            sick=phys.sick,
+            severity=phys.severity,
+            work_capacity=phys.work_capacity,
+            purse=econ.purse_cached,
+            personal_debt=econ.personal_debt_cached,
+            ration_ratio=self.needs.ration_ratio,
+            requirements=MappingProxyType(dict(requirements)),
+            price_index=price_index,
+            budget=budget,
+            budget_tight=tight,
+            household_debt=debt,
+        )
+        return self.percept

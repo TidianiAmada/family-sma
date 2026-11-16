@@ -189,7 +189,8 @@ Indice des prix `P_t` (baseline : prix constants, simulation en termes réels FC
 ÉTAPE 0 — ENVIRONNEMENT ET HORLOGE                                    (modèle)
   0.1  vieillissement : age_m += 1 pour tous ; recalcul du profil par maturation (SM1)
   0.2  tirage des chocs : emploi (SM2), santé (SM2), scénarios programmés au pas t
-  0.3  versement au foyer des revenus acquis au pas t−1 (salaires, transferts entrants)
+  0.3  encaissement des salaires acquis au pas t−1 ; pensions et transferts entrants du pas t,
+       versés à la trésorerie (Amendement J50)
 
 TEMPS 1 — PERCEPTION ET DEMANDE                     (chaque PersonAgent, synchrone)
   1.1  perception bornée (SM5)
@@ -271,7 +272,7 @@ Un jury pourrait qualifier l'aspiration adaptative d'apprentissage individuel au
 
 **Interaction.** Indirecte, par messages : demandes (TEMPS 1) → décision du chef (TEMPS 2) → allocations. Les transferts intra-ménage naissent de la mise en commun des revenus et de la décision du chef. [V2] Les poids de négociation font entrer les autres adultes dans les critères du chef. Aucune interaction entre foyers dans aucune version.
 
-**Stochasticity.** Chocs d'emploi, chocs de santé et leur sévérité, arrondi stochastique de K, M et R (SM1), ordre d'évaluation des alternatives sous impulsivité (SM6), tirage de la population initiale [V3]. Une graine maître ; des flux aléatoires séparés par composant (initialisation, travail, santé, cognition, scénarios) et par foyer, dérivés par `numpy.random.SeedSequence.spawn`. Ajouter un composant ne modifie donc pas les tirages des autres, et une population donne les mêmes résultats quel que soit l'ordre des foyers. Deux flux techniques s'y ajoutent, sans effet sur les trajectoires : l'ordre du TEMPS 3 (`scheduling`) et l'échantillonnage des invariants (`invariant_sampling`) *(Amendement J42)*.
+**Stochasticity.** Chocs d'emploi, chocs de santé et leur sévérité, arrondi stochastique de K, M et R (SM1), ordre d'évaluation des alternatives sous impulsivité (SM6), tirage de la population initiale [V3]. Une graine maître ; des flux aléatoires séparés par composant (initialisation, travail, santé, transferts reçus, cognition, scénarios) et par foyer, dérivés par `numpy.random.SeedSequence.spawn` *(Amendement J50 : flux `transfers` du foyer)*. Chaque composant tire à chaque pas un nombre fixe d'uniformes, qu'un événement survienne ou non : les scénarios comparés partagent ainsi les mêmes nombres aléatoires *(Amendement J50)*. Ajouter un composant ne modifie donc pas les tirages des autres, et une population donne les mêmes résultats quel que soit l'ordre des foyers. Deux flux techniques s'y ajoutent, sans effet sur les trajectoires : l'ordre du TEMPS 3 (`scheduling`) et l'échantillonnage des invariants (`invariant_sampling`) *(Amendement J42)*.
 
 **Collectives.** Le `HouseholdAgent` est un **collectif imposé, non émergent** (fermé).
 
@@ -310,7 +311,7 @@ Le foyer est **stylisé, pas modal**, pour deux raisons distinctes :
 **Règles d'initialisation**
 - `age_m = 12 × âge` exactement (déterministe pour le foyer stylisé).
 - **Revenus :** salaire mensuel équivalent temps plein prédit par l'équation de gains (SM2) aux caractéristiques du membre. Heures : père 1,0 ; mère selon statut.
-- **Stocks du foyer :** `cash₀` = un mois de dépenses de référence ; `assets₀` et `debt₀` = médianes EHCVM des ménages de composition comparable (couple et 3 à 5 enfants dont au moins un de moins de 5 ans).
+- **Stocks du foyer :** `cash₀` = un mois de dépenses de référence, soit `F_house` plus les exigences `r_k` des membres aux prix de base (SM4) *(Amendement J50)* ; `assets₀` et `debt₀` = médianes EHCVM des ménages de composition comparable (couple et 3 à 5 enfants dont au moins un de moins de 5 ans).
 - **Santé :** `h₀ = h*(âge)`, personne malade.
 - **Cognition :** profil = `ProfileSchedule(âge)` ; `aspiration[k] = A₀(âge)` à t = 0, puis fixe en V1 *(Amendement J41)* ; [V2] croyances initialisées sur l'état observé à t = 0, mémoire vide, aucune intention ; [V3] émotions à 0, humeur à 0.
 - **Mise en commun :** `pooling` père = 1,0 ; mère = π_m ; aîné = π_a (CALIBRÉ).
@@ -385,13 +386,13 @@ Revenu acquis au pas t : `yl = w × hours × wc` si occupé, sinon 0.
 - chômeur en recherche → occupé avec `p_find(groupe)`, dérivé de la relation de flux stationnaire `p_find = p_loss·e/(1 − e)`, où e est le taux d'emploi observé du groupe (âge × sexe × éducation, EHCVM). Le secteur à l'embauche est tiré selon la part informelle du groupe ;
 - **emploi informel de subsistance** toujours accessible à partir de 15 ans si `wc > 0,3` : salaire `w_sub = ω_sub × w_inf` (plan PL2).
 
-**Retraite.** Secteur formel : passage au statut « retraité » à l'âge légal a_ret, avec pension `= τ_pens × dernier salaire` (transfert public). Secteur informel : pas de retraite forcée ; l'offre de travail décroît via `wc` (SM3).
+**Retraite.** Secteur formel : passage au statut « retraité » à l'âge légal a_ret, avec pension `= τ_pens × dernier salaire` (transfert public). Le dernier salaire est `w × hours` du dernier mois travaillé, sans la capacité de travail ; pour un actif présent à t = 0, c'est le salaire de l'équation de gains à l'âge initial. La pension est versée chaque mois à la trésorerie, à l'étape 0.3, et attribuée au retraité *(Amendement J50)*. Secteur informel : pas de retraite forcée ; l'offre de travail décroît via `wc` (SM3).
 
 **Travail des enfants.** Exclu avant 15 ans. ⚑ *Alternative laissée ouverte :* travail informel des enfants non scolarisés, empiriquement présent au Sénégal.
 
 **Chocs de santé** (flux `health`) : `sick ← Bernoulli(p_sick(a))` (DIRECT), `severity ~ U(ξ_min, ξ_max)`.
 
-**Transferts entre ménages** (DIRECT, EHCVM) : entrée mensuelle versée au chef avec probabilité `p_rem`, montant tiré dans la distribution observée. Ils sont enregistrés comme transferts privés inter-ménages reçus.
+**Transferts entre ménages** (DIRECT, EHCVM, flux `transfers` du foyer) : entrée mensuelle versée au chef avec probabilité `p_rem`, montant tiré dans la distribution observée, payée à la trésorerie à l'étape 0.3 du pas où elle survient *(Amendement J50)*. Ils sont enregistrés comme transferts privés inter-ménages reçus.
 
 **Prix.** Constants en baseline (FCFA 2021). Les scénarios peuvent appliquer un choc multiplicatif au pas t_s.
 
@@ -403,10 +404,11 @@ Revenu acquis au pas t : `yl = w × hours × wc` si occupé, sinon 0.
 
 - Santé de référence : `h*(a) = 1 − η_old·max(0, a − 50)`.
 - Si non malade : `h ← h + ρ_h·(h*(a) − h)`.
-- Si malade et soigné (dépense de soins ≥ `c_care·severity`) : guérison avec probabilité `p_rec_T`, et `h ← h + γ_care·(h* − h)`.
+- Si malade et soigné (dépense de soins ≥ `c_care·severity`) : guérison avec probabilité `p_rec_T`, et `h ← h + γ_care·(h* − h)`. La dépense de soins est la dépense de santé au-delà de la routine, comparée aux prix du pas de la dépense : soigné si `x_SANTÉ − r_routine(a)·P ≥ c_care·severity·P` *(Amendement J51)*.
 - Si malade et non soigné : `h ← h − κ_U·severity` ; guérison spontanée avec probabilité `p_rec_U < p_rec_T`.
 - Malnutrition : si `s_ALIM < φ_sub`, `h ← h − κ_F·(φ_sub − s_ALIM)`.
 - `h` est borné à [0, 1].
+- La mise à jour du TEMPS 1.2 lit les dépenses du pas précédent, l'allocation du pas venant ensuite. Un épisode survenu à l'étape 0.2 du pas n'est ni soigné ni non soigné ce mois-ci : le foyer n'a pas encore pu payer de soins *(Amendement J50)*.
 - Capacité de travail : `wc = h × g(a)`, avec `g = 0` avant 15 ans, montée linéaire de 0,5 à 1 entre 15 et 18 ans, 1 de 18 à 55 ans, puis décroissance linéaire jusqu'à 0,3 à 75 ans.
 
 **Paramètres :** η_old, ρ_h, γ_care, κ_U, κ_F, p_rec_T, p_rec_U (FIXÉ ou DIRECT) ; c_care (DIRECT, coût moyen d'un épisode de soins).
@@ -440,6 +442,8 @@ Construit un objet `Percept` en lecture seule :
 - budget du foyer : rien avant 12 ans ; signal binaire « serré / normal » de 12 à 17 ans (« serré » si la couverture moyenne du pas précédent est < 0,9) ; valeur exacte à partir de 18 ans ;
 - dette du foyer : à partir de 18 ans ;
 - **chef de ménage** : budget, dette, créances et **toutes les demandes** du pas, exactement.
+
+La perception (1.1) précède la mise à jour de la santé (1.2) : le `Percept` porte l'état de santé d'avant celle-ci *(Amendement J50)*.
 
 [V2] Les croyances (SM7) lissent ces observations. [V3] Aucune distorsion perceptive par l'affect : l'affect agit sur la décision, pas sur la perception (correction n° 1 de la roadmap).
 
@@ -850,13 +854,15 @@ family_abm/
 │   ├── nta_targets/senegal_2011.yaml
 │   └── scenarios/*.yaml
 ├── src/family_abm/
-│   ├── rng.py                       SeedSequence → flux nommés (init, labour, health, cognition, scenario ; techniques : scheduling, invariant_sampling — J42)
+│   ├── rng.py                       SeedSequence → flux nommés (init, labour, health, transfers, cognition, scenario ; techniques : scheduling, invariant_sampling — J42, J50)
+│   ├── curves.py                    interpolation entre ancres et valeurs par paliers (SM1, SM3, SM4) — J50
 │   ├── config.py                    chargement + validation (pydantic, objets immuables)
 │   ├── agents/
 │   │   ├── person.py                PersonAgent : orchestre son pas, aucune logique métier
 │   │   ├── household.py             HouseholdAgent : stocks, gabarits, exécution de l'allocation
 │   │   └── states.py                Economic · Physical · Needs · Cognitive [V2] · Affective [V3]
 │   ├── decision/
+│   │   ├── perception.py            SM5 : Percept en lecture seule — J50
 │   │   ├── engine.py                interface decide(...) — SEUL point polymorphe (niveau V1/V2/V3)
 │   │   ├── satisficing.py           SM6
 │   │   ├── domains.py               générateurs de candidats et critères : temps, demande, soins, allocation

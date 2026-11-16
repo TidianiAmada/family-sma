@@ -14,7 +14,7 @@ LENDERS = AccountId(AccountKind.LENDERS, None)
 
 
 def post_opening_household(
-    ledger: Ledger, household_id: HouseholdId, *, cash: float, assets: float, debt: float
+    ledger: Ledger, household_id: HouseholdId, *, cash: Money, assets: Money, debt: Money
 ) -> None:
     """Trésorerie, actifs et dette du foyer à t = 0 (écritures ``OPENING_BALANCE``)."""
     for kind, amount in ((AccountKind.CASH, cash), (AccountKind.ASSETS, assets)):
@@ -24,7 +24,7 @@ def post_opening_household(
                 household_id,
                 FINANCE,
                 AccountId(kind, household_id),
-                q(amount),
+                amount,
                 FlowCategory.OPENING_BALANCE,
             )
     if debt > 0:
@@ -33,7 +33,7 @@ def post_opening_household(
             household_id,
             AccountId(AccountKind.DEBT, household_id),
             LENDERS,
-            q(debt),
+            debt,
             FlowCategory.OPENING_BALANCE,
         )
 

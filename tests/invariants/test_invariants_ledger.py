@@ -156,8 +156,9 @@ def test_i6_debt_changed_by_a_non_debt_category(account: AccountId) -> None:
 )
 def test_i7_negative_cash_or_purse_by_one_cent(account: AccountId, category: FlowCategory) -> None:
     def inject(model: FamilyModel) -> None:
+        overdraft = model.ledger.balance(account) + CENT  # solde final : −0,01
         _unchecked(model).post(
-            0, H, account, MARKET, CENT, category, need=NeedKind.FOOD, beneficiary=MOTHER
+            0, H, account, MARKET, overdraft, category, need=NeedKind.FOOD, beneficiary=MOTHER
         )
 
     violation = _run_with(inject)
@@ -233,11 +234,16 @@ def test_income_accrued_at_t_is_encashed_at_t_plus_one() -> None:
     model = _model(on_phase)
     holder.append(model)
     model.step()
-    assert model.ledger.balance(AccountId(K.RECEIVABLE, MOTHER)) == q(1000)
+    wage = model.households[0].member(MOTHER).econ.yl  # salaire acquis au TEMPS 3 du pas 0
+    mother_wage_pooled = (wage * Decimal("0.8")).quantize(CENT)
+    mother_wage_kept = wage - mother_wage_pooled
+    assert model.ledger.balance(AccountId(K.RECEIVABLE, MOTHER)) == q(1000) + wage
     model.step()
-    household = model.households[0]
-    assert household.state.cash_cached == q(800)  # π_m = 0,8
-    assert household.member(MOTHER).econ.purse_cached == q(200)
+    encashed = [e for e in model.ledger.entries(1) if e.src == AccountId(K.RECEIVABLE, MOTHER)]
+    assert {(e.dst.kind, e.amount) for e in encashed} == {  # π_m = 0,8 ; plus son salaire du pas 0
+        (K.CASH, q(800) + mother_wage_pooled),
+        (K.PURSE, q(200) + mother_wage_kept),
+    }
 
 
 def test_opening_stocks_are_posted_and_cached() -> None:
@@ -348,7 +354,11 @@ def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path
     gates.write_text("gate_v1: passed\n", encoding="utf-8")
     config = load_config(
         CONFIG_DIR,
-        {"checks.invariant_run_sample_rate": 1e-9, "horizon_months": 14},
+        {
+            "checks.invariant_run_sample_rate": 1e-9,
+            "horizon_months": 14,
+            "household.stylized.members.1.hours": 0.0,  # sans salaire : flux injectés seuls
+        },
         gates_path=gates,
     )
     holder: list[FamilyModel] = []
@@ -360,5 +370,5 @@ def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path
     model = FamilyModel(config, on_phase=on_phase)
     holder.append(model)
     assert not model.invariants.every_step
-    model.run()
+    model.run()  # aucune fausse alerte malgré des flux à chaque pas non vérifié
     assert model.households[0].member(MOTHER).econ.purse_cached == q(200 * 13)

@@ -67,9 +67,11 @@ make check                # lint + typage + contrats + tests rapides
 ## Lancer une simulation
 
 La commande de référence `uv run python -m family_abm run --scenario baseline --seed 42`
-arrive avec la CLI (lot L6). Pendant le réalignement, le squelette se lance depuis Python ;
-au lot L1, un pas fait vieillir les membres et recalcule leur profil cognitif, les autres
-étapes du pas sont remplies par les lots L2 à L5 :
+arrive avec la CLI (lot L6). Pendant le réalignement, le squelette se lance depuis Python.
+Après le lot L3, un pas fait vieillir les membres et recalcule leur profil cognitif, tire
+les chocs d'emploi et de santé, encaisse les revenus, verse pensions et transferts reçus,
+met à jour perception et santé, puis fait travailler les actifs ; la décision, l'allocation
+du chef et la consommation viennent au lot L4, la mesure NTA et la collecte au lot L5 :
 
 ```python
 from family_abm.config.loader import load_config
@@ -109,7 +111,7 @@ Le modèle est décrit, jusqu'à la formule et à l'ordre d'exécution, par
 | Chemin | Contenu |
 |---|---|
 | `src/family_abm/` | moteur : `core`, `config`, `agents`, `cognition`, `decision`, `economy`, `model`, `nta`, `io` |
-| `config/` | paramètres YAML (calendrier de maturation, foyer ; environnement, besoins et allocation aux lots L3–L4) |
+| `config/` | paramètres YAML (calendrier de maturation, foyer, environnement économique, besoins ; allocation du chef au lot L4) |
 | `tests/` | `unit`, `integration`, `invariants` (propriétés), puis `architecture`, `regression`, `performance` |
 | `odd/` | ODD consolidé, seule référence du modèle ; `odd/archive/` : les quatre ODD par version |
 | `specs/` | spécifications complémentaires de l'ODD, en lecture seule, amendées par bandeau (ordre de lecture : `CLAUDE.md`) |

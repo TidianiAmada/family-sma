@@ -1,0 +1,26 @@
+# Besoins, exigences par âge (ODD SM4) : r_k(a) = r_k^ref × e_k(a), avec
+# e_k(a) = e0_k + (1 − e0_k)·min(1, a/a_ad) avant old_age, puis 1 − e_old·(a − old_age).
+# e0_ALIM, e0_AUTRES, a_ad, e_old : CALIBRÉS sur P3 ; r_k^ref : DIRECT (consommation par
+# équivalent adulte, EHCVM). Le logement est une charge fixe du foyer (economic_params).
+provenance: PLACEHOLDER
+
+food:                            # ALIM, vital jusqu'au seuil de subsistance
+  reference: 35000               # r_ALIM^ref, FCFA/mois — DIRECT attendu ; provisoire
+  child_share: 0.43              # e0_ALIM
+other:                           # AUTRES : habillement, communication, loisirs
+  reference: 15000               # r_AUTRES^ref — DIRECT attendu ; provisoire
+  child_share: 0.3               # e0_AUTRES
+adult_age: 18                    # a_ad
+old_age: 60                      # l'ODD fixe la décroissance à partir de 60 ans
+old_age_decline: 0.01            # e_old
+health_routine_by_age: [[0, 3000], [5, 2000], [18, 3000], [50, 6000]]   # r_routine(a) — DIRECT attendu
+education_cost_by_years: [[0, 5045]]   # coût mensuel de scolarité selon les années accomplies
+subsistence_share: 0.6           # φ_sub : part vitale de r_ALIM
+
+provenance_by_path:
+  education_cost_by_years:
+    provenance: DIRECT
+    source: "ANSD (2021), Rapport final EHCVM Sénégal, données 2018/2019, Tableau V-8, p. 55 : dépense moyenne d'éducation par élève, 60 539 FCFA/an, mensualisée — aucune ventilation par niveau publiée : un montant unique"
+  old_age:
+    provenance: FIX_LIT
+    source: "ODD SM4 : décroissance de l'échelle après 60 ans"

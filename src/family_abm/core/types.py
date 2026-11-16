@@ -96,6 +96,17 @@ def make_person_id(household_id: HouseholdId, index: int) -> PersonId:
 # --------------------------------------------------------------------------- énumérations
 
 
+class MemberEventType(StrEnum):
+    """Événements endogènes d'un membre ou du foyer (étape 0 et TEMPS 1, lot L3)."""
+
+    JOB_LOSS = "job_loss"
+    JOB_FOUND = "job_found"
+    RETIREMENT = "retirement"
+    HEALTH_EPISODE = "health_episode"
+    RECOVERED = "recovered"
+    REMITTANCE = "remittance"
+
+
 class RoleLabel(StrEnum):
     """Étiquette d'initialisation (ODD §2.2) — jamais une clé de comportement (D-01)."""
 

@@ -1,0 +1,73 @@
+# Environnement économique (ODD SM2), santé (SM3), charge de logement (SM4).
+# Les valeurs que l'ODD tire des microdonnées EHCVM 2021-2022 (DIRECT) sont provisoires et
+# marquées PLACEHOLDER (J36) ; seules celles publiées par le rapport EHCVM 2018/2019 sont
+# DIRECT, avec leur source (provenance_by_path).
+provenance: PLACEHOLDER
+
+earnings:                        # ln w = b₀ + b_e·educ + b_x·exp + b_x2·exp² + b_F·[F] + b_inf·[informel]
+  intercept: 10.6                # b₀ — DIRECT attendu (équation de gains EHCVM) ; provisoire
+  education: 0.08                # b_e
+  experience: 0.04               # b_x
+  experience_squared: -0.0006    # b_x2
+  female: -0.4                   # b_F
+  informal: -0.5                 # b_inf
+  school_start_age: 6            # exp = max(0, a − educ − 6) (ODD SM2)
+
+labour:                          # transitions mensuelles, flux « labour »
+  min_work_age: 15               # travail exclu avant 15 ans (SM2, Q-G)
+  p_loss: { formal: 0.004, informal: 0.010 }   # EXPLORÉ ; ⚑ valeurs de littérature, provisoires
+  groups:                        # taux d'emploi e et part informelle par groupe — DIRECT attendu (EHCVM)
+    - { sex: M, age: [15, 25],  educ_years: [0, 6],  employment_rate: 0.45, informal_share: 0.95 }
+    - { sex: M, age: [15, 25],  educ_years: [6, 21], employment_rate: 0.35, informal_share: 0.85 }
+    - { sex: M, age: [25, 60],  educ_years: [0, 6],  employment_rate: 0.80, informal_share: 0.95 }
+    - { sex: M, age: [25, 60],  educ_years: [6, 21], employment_rate: 0.80, informal_share: 0.70 }
+    - { sex: M, age: [60, 121], educ_years: [0, 6],  employment_rate: 0.40, informal_share: 0.98 }
+    - { sex: M, age: [60, 121], educ_years: [6, 21], employment_rate: 0.30, informal_share: 0.90 }
+    - { sex: F, age: [15, 25],  educ_years: [0, 6],  employment_rate: 0.30, informal_share: 0.97 }
+    - { sex: F, age: [15, 25],  educ_years: [6, 21], employment_rate: 0.25, informal_share: 0.90 }
+    - { sex: F, age: [25, 60],  educ_years: [0, 6],  employment_rate: 0.50, informal_share: 0.97 }
+    - { sex: F, age: [25, 60],  educ_years: [6, 21], employment_rate: 0.55, informal_share: 0.80 }
+    - { sex: F, age: [60, 121], educ_years: [0, 6],  employment_rate: 0.25, informal_share: 0.99 }
+    - { sex: F, age: [60, 121], educ_years: [6, 21], employment_rate: 0.20, informal_share: 0.95 }
+
+retirement:
+  formal_age: 60                 # âge légal, régime général [À VÉRIFIER] (ODD §6)
+  pension_rate: 0.5              # τ_pens — DIRECT attendu ; provisoire
+
+health:
+  p_sick_by_age: [[0, 0.06], [5, 0.03], [18, 0.02], [50, 0.04]]   # DIRECT attendu (morbidité EHCVM) ; J38 (5)
+  severity: { low: 0.2, high: 0.8 }   # U(ξ_min, ξ_max)
+  old_age_decline: 0.01          # η_old : h*(a) = 1 − η_old·max(0, a − 50)
+  decline_from: 50
+  convergence: 0.1               # ρ_h
+  care_gain: 0.3                 # γ_care
+  untreated_loss: 0.05           # κ_U
+  malnutrition_loss: 0.1         # κ_F
+  recovery_treated: 0.7          # p_rec_T
+  recovery_untreated: 0.3        # p_rec_U < p_rec_T
+  care_cost: 40000               # c_care, FCFA par unité de gravité — DIRECT attendu ; provisoire
+  capacity_by_age: [[15, 0.5], [18, 1.0], [55, 1.0], [75, 0.3]]   # g(a) de l'ODD SM3 ; 0 avant 15 ans
+
+remittances:                     # transferts reçus d'autres ménages, versés au chef — DIRECT attendu
+  p_monthly: 0.3
+  amounts: [[10000, 0.5], [25000, 0.3], [50000, 0.2]]   # [montant FCFA, poids]
+
+prices:
+  base_index: 1.0                # prix constants en baseline (FCFA 2021) ; chocs : scénarios (L6)
+
+housing_cost: 69725              # F_house, logement et énergie, FCFA/mois
+poverty_line_per_capita_annual: 333440   # seuil national par tête (P6, J2)
+
+provenance_by_path:
+  housing_cost:
+    provenance: DIRECT
+    source: "ANSD (2021), Rapport final EHCVM Sénégal, données 2018/2019, Graphique VIII-3, p. 100 (loyer moyen des locataires, 53 616 FCFA/mois) ; Tableaux VIII-7 et VIII-8 (électricité 139 964 et eau 53 348 FCFA/an) — valeur dérivée, FCFA 2018/2019 non déflatés"
+  poverty_line_per_capita_annual:
+    provenance: DIRECT
+    source: "ANSD (2021), Rapport final EHCVM Sénégal, données 2018/2019, p. v : seuil de pauvreté national, 333 440 FCFA par an et par tête"
+  health.capacity_by_age:
+    provenance: FIX_LIT
+    source: "ODD SM3 : g = 0 avant 15 ans, de 0,5 à 1 entre 15 et 18 ans, 1 jusqu'à 55 ans, puis 0,3 à 75 ans"
+  earnings.school_start_age:
+    provenance: FIX_LIT
+    source: "ODD SM2 : exp = max(0, a − educ − 6)"

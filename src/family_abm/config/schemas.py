@@ -46,6 +46,7 @@ MODEL_VERSIONS: tuple[str, ...] = get_args(ModelVersion)
 Share = Annotated[float, Field(ge=0.0, le=1.0)]
 Amount = Annotated[float, Field(ge=0.0)]
 Age = Annotated[float, Field(ge=0.0)]
+MAX_EDUC_YEARS = 20.0  # années d'études accomplies, bornées à [0, 20] (ODD §2.2)
 
 
 def _unique[T](items: tuple[T, ...]) -> tuple[T, ...]:
@@ -124,6 +125,13 @@ class CollectSettings(ConfigModel):
 class OutputSettings(ConfigModel):
     dir: str
     collect: CollectSettings
+
+
+class ValueProvenance(ConfigModel):
+    """Provenance d'une valeur isolée d'un bloc (J3) : traitement et source citée."""
+
+    provenance: Provenance
+    source: str
 
 
 # --- profile_schedule.yaml (ODD §2.3, SM1)
@@ -252,7 +260,7 @@ class MemberSpec(ConfigModel):
     sex: Sex
     status: Status
     sector: Sector
-    educ_years: float = Field(ge=0.0, le=20.0)
+    educ_years: float = Field(ge=0.0, le=MAX_EDUC_YEARS)
     hours: Share  # offre de travail en fraction d'un temps plein
     pooling: Share  # part du revenu versée au pot commun
     personal_debt: Amount = 0.0  # dette d'études (aîné)
@@ -266,6 +274,8 @@ class MemberSpec(ConfigModel):
             raise ValueError(f"{self.key} : secteur {self.sector} pour le statut {self.status}")
         if self.status not in working and self.hours > 0:
             raise ValueError(f"{self.key} : {self.hours} temps plein pour le statut {self.status}")
+        if self.status is Status.RETIRED:  # pension initiale inconnue avant la V3 (J51)
+            raise ValueError(f"{self.key} : statut retired refusé à t = 0 (J51)")
         return self
 
 
@@ -291,16 +301,208 @@ class StylizedHousehold(ConfigModel):
         return self
 
 
-class ValueProvenance(ConfigModel):
-    """Provenance d'une valeur isolée d'un bloc (J3) : traitement et source citée."""
-
-    provenance: Provenance
-    source: str
-
-
 class HouseholdSettings(ConfigModel):
     stylized: StylizedHousehold
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
+
+
+# --- tables par âge (courbes partagées, core/curves.py)
+
+Table = tuple[tuple[float, float], ...]
+"""``[[abscisse, valeur], …]`` à abscisses strictement croissantes."""
+
+
+def _checked_table(
+    table: Table, name: str, *, low: float = 0.0, high: float | None = None
+) -> Table:
+    if not table:
+        raise ValueError(f"{name} : table vide")
+    xs = [x for x, _ in table]
+    if any(later <= earlier for earlier, later in pairwise(xs)):
+        raise ValueError(f"{name} : abscisses non strictement croissantes {xs}")
+    values = [y for _, y in table]
+    if any(y < low or (high is not None and y > high) for y in values):
+        raise ValueError(f"{name} : valeurs {values} hors de [{low}, {high}]")
+    return table
+
+
+# --- economic_params.yaml (ODD SM2, SM3, SM4 : F_house)
+
+
+class Earnings(ConfigModel):
+    """Équation de gains (SM2), salaire mensuel équivalent temps plein :
+    ``ln w = b₀ + b_e·educ + b_x·exp + b_x2·exp² + b_F·[F] + b_inf·[informel]``,
+    ``exp = max(0, a − educ − school_start_age)``."""
+
+    intercept: float  # b₀
+    education: float  # b_e
+    experience: float  # b_x
+    experience_squared: float  # b_x2
+    female: float  # b_F
+    informal: float  # b_inf
+    school_start_age: Age
+
+
+class EmploymentGroup(ConfigModel):
+    """Taux d'emploi e et part informelle d'un groupe âge × sexe × éducation (SM2, DIRECT)."""
+
+    sex: Sex
+    age: tuple[Age, Age]  # [min, max[
+    educ_years: tuple[float, float]  # [min, max[
+    employment_rate: float = Field(gt=0.0, lt=1.0)
+    informal_share: Share
+
+
+class LossRates(ConfigModel):
+    """Probabilité mensuelle de perte d'emploi par secteur (SM2, EXPLORÉ)."""
+
+    formal: Share
+    informal: Share
+
+
+class Labour(ConfigModel):
+    """Transitions d'emploi mensuelles (SM2, flux ``labour``)."""
+
+    p_loss: LossRates  # occupé → chômeur, par secteur
+    groups: tuple[EmploymentGroup, ...] = Field(min_length=1)
+    min_work_age: Age  # travail des enfants exclu avant cet âge (Q-G)
+
+    @model_validator(mode="after")
+    def _groups_tile_the_population(self) -> Self:
+        """Pour chaque sexe, les tranches d'âge se suivent sans trou ni chevauchement à
+        partir de ``min_work_age`` ; dans chaque tranche, les tranches d'études couvrent
+        [0, 20] ans de la même façon. Chaque personne en âge de travailler a ainsi un et un
+        seul groupe."""
+        for sex in Sex:
+            groups = [g for g in self.groups if g.sex is sex]
+            ages = sorted({g.age for g in groups})
+            if not ages or ages[0][0] > self.min_work_age:
+                raise ValueError(
+                    f"labour.groups : âges non couverts dès {self.min_work_age} ({sex})"
+                )
+            _contiguous(ages, f"labour.groups ({sex}) : âges")
+            for band in ages:
+                educ = sorted(g.educ_years for g in groups if g.age == band)
+                _contiguous(educ, f"labour.groups ({sex}, {band}) : années d'études")
+                if educ[0][0] > 0 or educ[-1][1] <= MAX_EDUC_YEARS:
+                    raise ValueError(
+                        f"labour.groups ({sex}, {band}) : années d'études {educ} ne couvrent "
+                        f"pas [0, {MAX_EDUC_YEARS}]"
+                    )
+        return self
+
+
+def _contiguous(bands: list[tuple[float, float]], name: str) -> None:
+    """Intervalles ``[min, max[`` non vides, triés, qui se suivent exactement."""
+    if any(low >= high for low, high in bands):
+        raise ValueError(f"{name} : intervalle vide dans {bands}")
+    if any(earlier[1] != later[0] for earlier, later in pairwise(bands)):
+        raise ValueError(f"{name} : trou ou chevauchement dans {bands}")
+
+
+class Retirement(ConfigModel):
+    formal_age: Age  # a_ret, âge légal (secteur formel)
+    pension_rate: Share  # τ_pens × dernier salaire
+
+
+class Severity(ConfigModel):
+    low: float = Field(gt=0.0, le=1.0)  # ξ_min > 0 : un épisode a toujours une gravité
+    high: Share  # ξ_max
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.low > self.high:
+            raise ValueError("severity : low > high")
+        return self
+
+
+class HealthParams(ConfigModel):
+    """Santé et capacité de travail (SM2 chocs, SM3 dynamique)."""
+
+    p_sick_by_age: Table  # Bernoulli mensuelle, par paliers d'âge
+    severity: Severity  # U(ξ_min, ξ_max)
+    old_age_decline: float = Field(ge=0.0)  # η_old : h*(a) = 1 − η_old·max(0, a − decline_from)
+    decline_from: Age
+    convergence: Share  # ρ_h
+    care_gain: Share  # γ_care
+    untreated_loss: Share  # κ_U
+    malnutrition_loss: Share  # κ_F
+    recovery_treated: Share  # p_rec_T
+    recovery_untreated: Share  # p_rec_U
+    care_cost: float = Field(gt=0.0)  # c_care, FCFA par unité de gravité
+    capacity_by_age: Table  # g(a), interpolée ; 0 avant la première ancre
+
+    @model_validator(mode="after")
+    def _tables(self) -> Self:
+        _checked_table(self.p_sick_by_age, "p_sick_by_age", high=1.0)
+        _checked_table(self.capacity_by_age, "capacity_by_age", high=1.0)
+        if self.recovery_untreated > self.recovery_treated:
+            raise ValueError("p_rec_U doit être < p_rec_T (SM3)")
+        return self
+
+
+class Remittances(ConfigModel):
+    """Transferts reçus d'autres ménages, versés au chef (SM2, DIRECT)."""
+
+    p_monthly: Share
+    amounts: Table  # [[montant, poids], …] : distribution observée
+
+    @model_validator(mode="after")
+    def _weights(self) -> Self:
+        _checked_table(self.amounts, "remittances.amounts")
+        if sum(w for _, w in self.amounts) <= 0:
+            raise ValueError("remittances.amounts : poids tous nuls")
+        if any(amount <= 0 for amount, _ in self.amounts):
+            raise ValueError("remittances.amounts : montant nul ou négatif")
+        return self
+
+
+class Prices(ConfigModel):
+    base_index: float = Field(gt=0.0)  # P_t en baseline (prix constants, FCFA 2021)
+
+
+class EconomicParams(ConfigModel):
+    earnings: Earnings
+    labour: Labour
+    retirement: Retirement
+    health: HealthParams
+    remittances: Remittances
+    prices: Prices
+    housing_cost: Amount  # F_house, charge fixe mensuelle du foyer (SM4)
+    poverty_line_per_capita_annual: Amount  # seuil national par tête (P6, J2)
+    provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
+
+
+# --- needs.yaml (ODD SM4)
+
+
+class ScaledNeed(ConfigModel):
+    """Besoin dont l'exigence suit l'échelle d'équivalence paramétrique (ALIM, AUTRES)."""
+
+    reference: Amount  # r_k^ref d'un adulte, FCFA/mois (DIRECT)
+    child_share: Share  # e0_k (CALIBRÉ sur P3)
+
+
+class Needs(ConfigModel):
+    """Exigences par âge ``r_k(a) = r_k^ref × e_k(a)`` (SM4)."""
+
+    food: ScaledNeed
+    other: ScaledNeed
+    adult_age: float = Field(gt=0.0)  # a_ad
+    old_age: Age  # début de la décroissance (60 ans dans l'ODD)
+    old_age_decline: float = Field(ge=0.0)  # e_old
+    health_routine_by_age: Table  # r_routine(a), FCFA/mois, par paliers
+    education_cost_by_years: Table  # coût de scolarité du niveau, par années d'études accomplies
+    subsistence_share: Share  # φ_sub : part vitale de r_ALIM
+    provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _tables(self) -> Self:
+        _checked_table(self.health_routine_by_age, "health_routine_by_age")
+        _checked_table(self.education_cost_by_years, "education_cost_by_years")
+        if self.old_age < self.adult_age:
+            raise ValueError("needs : old_age < adult_age (échelle d'équivalence discontinue)")
+        return self
 
 
 # --- arbre complet
@@ -320,6 +522,8 @@ class SimulationConfig(ConfigModel):
     output: OutputSettings
     profile_schedule: ProfileScheduleSettings
     household: HouseholdSettings
+    economic_params: EconomicParams
+    needs: Needs
 
 
 # --- registre des paramètres

@@ -48,15 +48,17 @@ class EconomicState:
     yl: Money = Decimal(0)  # revenu du travail acquis au pas t (encaissé en t+1)
     purse_cached: Money = Decimal(0)  # bourse personnelle (cache du Ledger)
     personal_debt_cached: Money = Decimal(0)  # dette d'études, montant dû (cache du Ledger)
+    last_wage: Money = Decimal(0)  # dernier salaire mensuel (w × heures), base de la pension
+    pension: Money = Decimal(0)  # pension mensuelle d'un retraité du formel (SM2)
 
 
 @dataclass(slots=True)
 class PhysicalState:
-    # h₀ = h*(âge) et wc = h × g(a) sont posés par SM3 (lot L3) : non définis d'ici là.
-    health: float | None = None  # h ∈ [0, 1]
+    health: float  # h ∈ [0, 1] ; h₀ = h*(âge) (§5.1)
+    work_capacity: float  # wc = h × g(a) ∈ [0, 1] (SM3)
     sick: bool = False
     severity: float = 0.0  # gravité de l'épisode en cours, [0, 1]
-    work_capacity: float | None = None  # wc ∈ [0, 1]
+    new_episode: bool = False  # épisode survenu à l'étape 0.2 du pas courant
 
 
 @dataclass(slots=True)

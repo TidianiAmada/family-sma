@@ -1,19 +1,52 @@
 """``HouseholdAgent`` — collectif imposé : budget commun, actifs, dette (ODD §2.1, §2.4).
 
+Il exécute pour ses membres les étapes de l'environnement (chocs d'emploi et de santé,
+encaissements, pension, transferts reçus), la perception et la santé du TEMPS 1, et le
+travail du TEMPS 3 ; les événements sont rendus à l'ordonnanceur (``MemberEvent``).
+
 Le foyer porte les stocks ; la décision d'allocation est prise par le chef de ménage avec
 son propre moteur de décision (SM10, lot L4). Le foyer dispose de ses propres flux
 aléatoires, dérivés de son indice : il produit la même trajectoire seul ou en population.
 """
 
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+
 import mesa
 
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import HouseholdState
+from family_abm.config.schemas import EconomicParams, Needs, PerceptionAges
 from family_abm.core.rng import RngStreams
-from family_abm.core.types import HouseholdId, PersonId, Step
-from family_abm.economy import actions, finance
-from family_abm.economy.accounts import AccountKind
+from family_abm.core.types import (
+    HouseholdId,
+    MemberEventType,
+    Money,
+    NeedKind,
+    PersonId,
+    Sector,
+    Status,
+    Step,
+)
+from family_abm.decision.perception import HouseholdView
+from family_abm.economy import actions, environment, finance, health, needs
+from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.economy.ledger import Ledger, LedgerEntry
+
+WORKING = frozenset({Status.EMPLOYED, Status.STUDENT_WORKER})
+ZERO = Decimal(0)
+PENSION_REF = "pension"  # repère d'écriture ; l'attribution NTA lit le bénéficiaire
+
+
+@dataclass(frozen=True, slots=True)
+class MemberEvent:
+    """Événement d'un membre (ou du foyer si ``person_id`` est None), daté par l'ordonnanceur ;
+    ``agents`` ne peut pas importer ``model`` (couches)."""
+
+    person_id: PersonId | None
+    type: MemberEventType
+    detail: Mapping[str, str] = field(default_factory=dict)
 
 
 class HouseholdAgent(mesa.Agent):
@@ -80,3 +113,189 @@ class HouseholdAgent(mesa.Agent):
                 self.member(account.owner).econ.purse_cached = balance
             elif kind is AccountKind.PERSONAL_DEBT and account.owner is not None:
                 self.member(account.owner).econ.personal_debt_cached = finance.owed(balance)
+
+    # --- étape 0 : environnement (ODD §3.1, SM2)
+
+    def draw_shocks(self, params: EconomicParams) -> list[MemberEvent]:
+        """0.2 : transitions d'emploi (flux ``labour``) et chocs de santé (flux ``health``).
+
+        Chaque membre tire à chaque pas deux uniformes de chaque flux, quel que soit son
+        statut (nombres aléatoires communs, J50 (5)).
+        """
+        events: list[MemberEvent] = []
+        for person in self.members:
+            events.extend(self._employment_shock(person, params))
+            events.extend(self._health_shock(person, params))
+        return events
+
+    def _employment_shock(self, person: PersonAgent, params: EconomicParams) -> list[MemberEvent]:
+        """Transition d'emploi du mois. Un chômeur est en recherche tant que la décision
+        d'usage du temps n'existe pas (SM6, lot L4 ; J50 (1))."""
+        econ = person.econ
+        draws = person.streams["labour"].random(2)
+        change = environment.next_employment(
+            econ.status,
+            econ.sector,
+            sex=person.sex,
+            age_years=person.age_years,
+            educ_years=econ.educ_years,
+            searching=econ.status is Status.UNEMPLOYED,
+            params=params,
+            draw=environment.EmploymentDraw(float(draws[0]), float(draws[1])),
+        )
+        if change.event is MemberEventType.RETIREMENT:
+            econ.pension = environment.pension(econ.last_wage, params)
+        econ.status, econ.sector = change.status, change.sector
+        return [] if change.event is None else [MemberEvent(person.person_id, change.event)]
+
+    def _health_shock(self, person: PersonAgent, params: EconomicParams) -> list[MemberEvent]:
+        """Survenue éventuelle d'un épisode de maladie et sa gravité."""
+        phys = person.phys
+        draws = person.streams["health"].random(2)
+        onset = health.draw_onset(
+            phys.sick, person.age_years, params.health, float(draws[0]), float(draws[1])
+        )
+        phys.new_episode = onset is not None
+        if onset is None:
+            return []
+        phys.sick, phys.severity = onset.sick, onset.severity
+        detail = {"severity": repr(onset.severity)}
+        return [MemberEvent(person.person_id, MemberEventType.HEALTH_EPISODE, detail)]
+
+    def receive_transfers(self, step: Step, params: EconomicParams) -> list[MemberEvent]:
+        """0.3 : pensions des retraités et transferts reçus d'autres ménages, versés à la
+        trésorerie au pas où ils surviennent et attribués au retraité ou au chef (SM2, J47,
+        J50 (7)). Un tirage du flux ``transfers`` du foyer par pas, versement ou non."""
+        cash = AccountId(AccountKind.CASH, self.household_id)
+        for person in self.members:
+            if person.econ.status is Status.RETIRED and person.econ.pension > 0:
+                self.ledger.post(
+                    step,
+                    self.household_id,
+                    AccountId(AccountKind.STATE, None),
+                    cash,
+                    person.econ.pension,
+                    FlowCategory.PUBLIC_CASH_TRANSFER,
+                    beneficiary=person.person_id,
+                    ref=PENSION_REF,
+                )
+        draws = self.streams["transfers"].random(2)
+        amount = environment.remittance(
+            params, environment.TransferDraw(float(draws[0]), float(draws[1]))
+        )
+        if amount <= 0:
+            return []
+        self.ledger.post(
+            step,
+            self.household_id,
+            AccountId(AccountKind.OTHER_HOUSEHOLDS, None),
+            cash,
+            amount,
+            FlowCategory.INTER_HOUSEHOLD_TRANSFER,
+            beneficiary=self.state.head_id,
+        )
+        detail = {"amount": str(amount)}
+        return [MemberEvent(self.state.head_id, MemberEventType.REMITTANCE, detail)]
+
+    # --- TEMPS 1 : perception (SM5), puis santé (SM3)
+
+    def requirements_of(
+        self, person: PersonAgent, needs_config: Needs, params: EconomicParams, price_index: float
+    ) -> dict[NeedKind, Money]:
+        """Exigences ``r_k`` de la personne aux prix du pas (SM4)."""
+        return needs.requirements(
+            person.age_years,
+            enrolled=person.econ.enrolled,
+            educ_years=person.econ.educ_years,
+            sick=person.phys.sick,
+            severity=person.phys.severity,
+            care_cost=params.health.care_cost,
+            needs=needs_config,
+            price_index=price_index,
+        )
+
+    def view(self) -> HouseholdView:
+        """État du foyer vu par ses membres au TEMPS 1 (figé à la fin du pas précédent)."""
+        coverage = [p.needs.ration_ratio for p in self.members]
+        return HouseholdView(
+            cash=self.state.cash_cached,
+            debt=self.state.debt_cached,
+            mean_coverage=sum(coverage) / len(coverage),
+            head_id=self.state.head_id,
+        )
+
+    def perceive(
+        self,
+        step: Step,
+        params: EconomicParams,
+        needs_config: Needs,
+        ages: PerceptionAges,
+        price_index: float,
+    ) -> None:
+        """1.1 : perception de chaque membre sur l'état figé (TEMPS 1 synchrone, §3.2). Le
+        ``Percept`` porte la santé d'avant la mise à jour 1.2."""
+        view = self.view()
+        for person in self.members:
+            person.perceive(
+                step,
+                view,
+                requirements=self.requirements_of(person, needs_config, params, price_index),
+                price_index=price_index,
+                ages=ages,
+            )
+
+    def update_health(
+        self, params: EconomicParams, needs_config: Needs, spending_price_index: float
+    ) -> list[MemberEvent]:
+        """1.2 : santé et capacité de travail d'après les dépenses du pas précédent (SM3,
+        J50 (3)). Soigné si la dépense de santé au-delà de la routine couvre
+        ``c_care·severity``, les deux aux prix du pas de la dépense (J51). Un tirage
+        ``health`` par membre et par pas."""
+        events: list[MemberEvent] = []
+        for person in self.members:
+            phys = person.phys
+            recovery = float(person.streams["health"].random())
+            treated = health.is_treated(
+                person.needs.consumption.get(NeedKind.HEALTH, ZERO),
+                routine=needs.routine_health(person.age_years, needs_config, spending_price_index),
+                severity=phys.severity,
+                care_cost=params.health.care_cost,
+                price_index=spending_price_index,
+            )
+            update = health.update_health(
+                phys.health,
+                sick=phys.sick,
+                severity=phys.severity,
+                new_episode=phys.new_episode,
+                age_years=person.age_years,
+                treated=treated,
+                food_satisfaction=person.needs.satisfaction.get(NeedKind.FOOD),
+                subsistence_share=needs_config.subsistence_share,
+                params=params.health,
+                recovery=recovery,
+            )
+            phys.health, phys.sick = update.health, update.sick
+            if update.recovered:
+                phys.severity = 0.0
+                events.append(MemberEvent(person.person_id, MemberEventType.RECOVERED))
+            phys.work_capacity = health.work_capacity(phys.health, person.age_years, params.health)
+        return events
+
+    # --- TEMPS 3 : travailler (SM11)
+
+    def work(self, step: Step, params: EconomicParams) -> None:
+        """3.1–3.2 : chaque membre occupé acquiert ``yl = w × heures × wc`` au pas t, encaissé
+        au pas t+1 (§3.3). Les heures viennent de la décision d'usage du temps (lot L4)."""
+        for person in self.members:
+            econ = person.econ
+            econ.yl = ZERO
+            if econ.status not in WORKING or econ.sector is Sector.NONE:
+                continue
+            wage = environment.monthly_wage(
+                person.age_years, econ.educ_years, person.sex, econ.sector, params
+            )
+            econ.last_wage = environment.labour_income(wage, econ.hours, 1.0)
+            econ.yl = environment.labour_income(wage, econ.hours, person.phys.work_capacity)
+            actions.accrue_labor_income(
+                self.ledger, step, self.household_id, person.person_id, econ.yl
+            )

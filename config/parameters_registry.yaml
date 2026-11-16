@@ -1,6 +1,8 @@
 # Registre des paramètres (traitement ODD §0 : FIXÉ · DIRECT · CALIBRÉ · EXPLORÉ).
-# Les paramètres des lots L3 et L4 (environnement, besoins, allocation du chef) s'ajoutent
-# avec leurs fichiers. Pour un calendrier de maturation, scale_bounds est un facteur
+# Les paramètres du lot L4 (allocation du chef, crédit) s'ajoutent avec leurs fichiers. Les
+# paramètres DIRECT (EHCVM) entrent au registre avec leur source et leur intervalle (J36) ;
+# les bornes des paramètres du lot L3 sont provisoires ⚑, à fixer avec le
+# plan E-SA. Pour un calendrier de maturation, scale_bounds est un facteur
 # appliqué aux VALEURS de toutes les ancres, jamais à leurs âges ; ses deux bornes doivent
 # donner une configuration valide (testé : tests/unit/test_config.py).
 parameters:
@@ -16,3 +18,19 @@ parameters:
   - { path: profile_schedule.aspiration_adaptation.step_up,   bounds: [0.0, 0.3],     treatment: CALIBRATE, sa: true }
   - { path: household.stylized.members.1.pooling,            bounds: [0.3, 1.0],       treatment: CALIBRATE, sa: true }
   - { path: household.stylized.members.2.pooling,            bounds: [0.0, 1.0],       treatment: CALIBRATE, sa: true }
+  # lot L3 — besoins (SM4) : échelle d'équivalence, CALIBRÉE sur P3
+  - { path: needs.food.child_share,                          bounds: [0.3, 0.8],       treatment: CALIBRATE, sa: true }
+  - { path: needs.other.child_share,                         bounds: [0.2, 0.8],       treatment: CALIBRATE, sa: true }
+  - { path: needs.adult_age,                                 bounds: [14.0, 21.0],     treatment: CALIBRATE, sa: true }
+  - { path: needs.old_age_decline,                           bounds: [0.0, 0.02],      treatment: CALIBRATE, sa: true }
+  # lot L3 — environnement (SM2) : pertes d'emploi, EXPLORÉES (valeurs de littérature)
+  - { path: economic_params.labour.p_loss.formal,            bounds: [0.001, 0.01],    treatment: EXPLORE,   sa: true }
+  - { path: economic_params.labour.p_loss.informal,          bounds: [0.004, 0.025],   treatment: EXPLORE,   sa: true }
+  # lot L3 — santé (SM3) : FIXÉS
+  - { path: economic_params.health.old_age_decline,          bounds: [0.005, 0.02],    treatment: FIX,       sa: true }
+  - { path: economic_params.health.convergence,              bounds: [0.05, 0.2],      treatment: FIX,       sa: true }
+  - { path: economic_params.health.care_gain,                bounds: [0.1, 0.5],       treatment: FIX,       sa: true }
+  - { path: economic_params.health.untreated_loss,           bounds: [0.02, 0.1],      treatment: FIX,       sa: true }
+  - { path: economic_params.health.malnutrition_loss,        bounds: [0.05, 0.2],      treatment: FIX,       sa: true }
+  - { path: economic_params.health.recovery_treated,         bounds: [0.5, 0.9],       treatment: FIX,       sa: true }
+  - { path: economic_params.health.recovery_untreated,       bounds: [0.1, 0.5],       treatment: FIX,       sa: true }

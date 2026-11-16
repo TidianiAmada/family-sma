@@ -1,0 +1,95 @@
+"""Besoins, exigences par âge et satisfaction (SM4)."""
+
+from decimal import Decimal
+
+import pytest
+
+from family_abm.config.schemas import Needs, SimulationConfig
+from family_abm.core.types import NeedKind
+from family_abm.economy import needs
+
+
+@pytest.fixture(scope="module")
+def config(baseline_config: SimulationConfig) -> Needs:
+    return baseline_config.needs
+
+
+@pytest.mark.parametrize(
+    ("age", "share"),
+    [(0, 0.43), (9, 0.43 + 0.57 * 0.5), (18, 1.0), (59.9, 1.0), (70, 0.9), (500, 0.0)],
+)
+def test_food_equivalence_scale(config: Needs, age: float, share: float) -> None:
+    assert needs.equivalence(age, config.food, config) == pytest.approx(share)
+
+
+def test_equivalence_is_continuous_at_old_age(config: Needs) -> None:
+    before = needs.equivalence(config.old_age - 1e-9, config.food, config)
+    assert before == pytest.approx(needs.equivalence(config.old_age, config.food, config))
+
+
+def _requirements(
+    config: Needs,
+    age: float,
+    *,
+    enrolled: bool = False,
+    educ_years: float = 0.0,
+    sick: bool = False,
+    severity: float = 0.0,
+    price_index: float = 1.0,
+) -> dict[NeedKind, Decimal]:
+    return needs.requirements(
+        age,
+        enrolled=enrolled,
+        educ_years=educ_years,
+        sick=sick,
+        severity=severity,
+        care_cost=40000.0,
+        needs=config,
+        price_index=price_index,
+    )
+
+
+def test_adult_requirements_without_schooling_or_illness(config: Needs) -> None:
+    assert _requirements(config, 30) == {
+        NeedKind.FOOD: Decimal("35000.00"),
+        NeedKind.OTHER: Decimal("15000.00"),
+        NeedKind.HEALTH: Decimal("3000.00"),
+    }
+
+
+def test_schooling_and_illness_add_requirements(config: Needs) -> None:
+    required = _requirements(config, 9, enrolled=True, educ_years=2, sick=True, severity=0.5)
+    assert required[NeedKind.EDUCATION] == Decimal("5045.00")
+    assert required[NeedKind.HEALTH] == Decimal("22000.00")  # 2 000 + 40 000 × 0,5
+
+
+def test_requirements_scale_with_prices(config: Needs) -> None:
+    assert _requirements(config, 30, price_index=1.1)[NeedKind.FOOD] == Decimal("38500.00")
+
+
+def test_routine_health_is_the_healthy_requirement(config: Needs) -> None:
+    for age in (1, 9, 30, 70):
+        assert (
+            needs.routine_health(age, config, 1.1)
+            == _requirements(config, age, price_index=1.1)[NeedKind.HEALTH]
+        )
+
+
+def test_reference_spending_adds_housing_and_requirements() -> None:
+    members = [
+        {NeedKind.FOOD: Decimal("100.00"), NeedKind.OTHER: Decimal("50.00")},
+        {NeedKind.FOOD: Decimal("40.00")},
+    ]
+    assert needs.reference_spending(1000.0, members, 1.1) == Decimal("1290.00")
+
+
+def test_subsistence_is_a_share_of_food(config: Needs) -> None:
+    assert needs.subsistence({NeedKind.FOOD: Decimal("35000.00")}, config) == Decimal("21000.00")
+
+
+@pytest.mark.parametrize(
+    ("consumed", "required", "share"),
+    [("0", "0", 1.0), ("500", "1000", 0.5), ("2000", "1000", 1.0), ("0", "1000", 0.0)],
+)
+def test_satisfaction_is_capped_ratio(consumed: str, required: str, share: float) -> None:
+    assert needs.satisfaction(Decimal(consumed), Decimal(required)) == share

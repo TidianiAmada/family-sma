@@ -1,5 +1,7 @@
 # 00 — Décisions d'architecture et de modélisation
 
+> **Amendement J52 (2026-11-16).** La répartition des patterns n'est plus figée ni protégée par empreinte (ODD §1.3) : `assignment_hash` et `test_patterns_frozen` ne sont plus exigés. Les patterns vont de P1 à P10 (P8 à P10 en validation), et la calibration retient un ensemble de paramétrages acceptables au lieu d'un point unique (ODD §1.4.3). La séparation demeure : aucun pattern de validation dans une fonction de perte.
+
 > **Statut :** référence normative, **subordonnée à l'ODD consolidé** (`odd/ODD_modele_famille_SMA.md`) depuis le 2026-11-16. Le registre du §0 fait foi ; les §1–§3 sont l'historique.
 > Une décision n'est rouverte que si une expérience la contredit ; dans ce cas, on la modifie ICI, dans le même commit que le code et l'ODD.
 >

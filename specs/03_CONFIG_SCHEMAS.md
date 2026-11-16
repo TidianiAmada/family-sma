@@ -1,5 +1,7 @@
 # 03 — Configuration : schémas et valeurs par défaut
 
+> **Amendement J52 (2026-11-16).** La répartition des patterns n'est plus figée ni protégée par empreinte (ODD §1.3) : `assignment_hash` et `test_patterns_frozen` ne sont plus exigés. Les patterns vont de P1 à P10 (P8 à P10 en validation), et la calibration retient un ensemble de paramétrages acceptables au lieu d'un point unique (ODD §1.4.3). La séparation demeure : aucun pattern de validation dans une fonction de perte.
+
 > **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les fichiers et clés du modèle V1 (`cognitive_profiles.yaml`, `household_rules.yaml`, `needs.yaml`, `economic_params.yaml` : remplacés par les fichiers de l'ODD Annexe C, dont `profile_schedule.yaml` et `household.yaml`) ; le marqueur `TODO_EHCVM`, refusé au chargement (ODD §5.1). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
 
 > **Règle :** aucun nombre du modèle n'est écrit dans le code (`src/`). Tout paramètre vit dans `config/*.yaml`, est validé par un modèle Pydantic v2 `frozen=True` (`config/schemas.py`) et porte une **provenance**.

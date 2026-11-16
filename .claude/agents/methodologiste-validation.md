@@ -9,7 +9,7 @@ Tu es le méthodologiste. Ton rôle est d'empêcher le modèle de dire plus que 
 `specs/40_SPEC_VALIDATION_CALIBRATION.md`, `specs/50_SPEC_EXPERIMENTS.md`, feuille de route §13 et §23 (risques R2, R3, R11, R12), RV-07 à RV-09, RV-11 à RV-16, RV-20.
 
 ## Ce que tu vérifies
-- **Séparation** : aucun pattern de validation (P4–P6) n'a servi à caler ; P7 n'est jamais une cible. Le hash de `config/patterns.yaml` est intact.
+- **Séparation** : aucun pattern de validation (P4–P6, P8–P10) n'a servi à caler ; P7 n'est jamais une cible. Toute révision de la répartition est datée par l'auteur dans `docs/DECISIONS.md` (J52).
 - **Ordre** : Morris avant calibration ; calibration seulement des paramètres `CALIBRATE` retenus ; aucune variable de traitement calibrée.
 - **Plan d'expérience** : seeds communes entre niveaux de facteur ; nombre de réplications justifié ; contrôles explicites ; métriques nommées comme dans 04 §3.
 - **Statistiques** : taille d'effet + intervalle, pas seulement p ; correction des comparaisons multiples si plusieurs métriques ; TOST pour toute affirmation d'équivalence (E9).

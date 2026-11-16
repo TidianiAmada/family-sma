@@ -35,7 +35,7 @@ Ordre de priorité : **ODD** > `00` > `04` > autres specs. Le journal `docs/DECI
 8. **Tout aléa passe par `RngStreams`** (sous-flux nommés). Même seed → trajectoire identique au bit près.
 9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans `odd/ODD_modele_famille_SMA.md`. Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit** (en le signalant à l'auteur, qui en est le seul arbitre).
 10. **Portes.** Ne commence pas une version tant que les critères de sortie de la précédente ne sont pas verts (`docs/GATES.md`, `make gate-v1` etc.). Pas de code API/frontend avant la porte V1 (schémas de sortie stables).
-11. **Calibration/validation séparées.** Ne jamais modifier `config/patterns.yaml` (rôles figés, hash vérifié). Ne jamais mettre un pattern de rôle `validation` dans une fonction de perte. Ne jamais calibrer une variable de traitement d'une expérience.
+11. **Calibration/validation séparées.** La répartition des patterns (ODD §1.3) n'est plus figée : seul l'auteur la révise, et chaque révision est datée dans `docs/DECISIONS.md` (J52). Ne jamais mettre un pattern de rôle `validation` dans une fonction de perte. Ne jamais calibrer une variable de traitement d'une expérience.
 12. **Ne pas prédire les résultats.** N'écris jamais dans la doc, les commentaires ou les messages un résultat attendu pour E4 ou toute expérience non exécutée. Rapporte les résultats négatifs tels quels.
 13. **Le moteur reste exécutable seul** : `uv run python -m family_abm run --scenario baseline --seed 42`, sans API, frontend ni base.
 14. **Pas d'affirmation d'originalité** dans la doc générée (« à notre connaissance », jamais « personne n'a fait »).

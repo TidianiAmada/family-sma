@@ -1,5 +1,7 @@
 # 01 — Architecture du système
 
+> **Amendement J52 (2026-11-16).** La répartition des patterns n'est plus figée ni protégée par empreinte (ODD §1.3) : `assignment_hash` et `test_patterns_frozen` ne sont plus exigés. Les patterns vont de P1 à P10 (P8 à P10 en validation), et la calibration retient un ensemble de paramétrages acceptables au lieu d'un point unique (ODD §1.4.3). La séparation demeure : aucun pattern de validation dans une fonction de perte.
+
 > **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : l'ordonnancement d'un pas (§4 : remplacé par ODD §3.1, âge et encaissements en étape 0, revenus acquis en t et encaissés en t+1) ; l'arborescence de `src/` (§2 : ODD Annexe C) ; les noms des flux aléatoires (§7 : `init`, `labour`, `health`, `cognition`, `scenario`) ; le polymorphisme (porte sur le niveau cognitif, SM20). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
 
 > Ce document fixe la structure du dépôt, les couches, les règles de dépendance, l'ordonnancement d'un pas de temps et les boucles de rétroaction. Les noms de modules, classes et fichiers définis ici sont **normatifs** : les autres specs les réutilisent tels quels.

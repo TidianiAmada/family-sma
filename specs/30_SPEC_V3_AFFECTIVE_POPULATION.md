@@ -1,5 +1,7 @@
 # 30 — Spécification V3 : cognitive-affective et population
 
+> **Amendement J52 (2026-11-16).** La répartition des patterns n'est plus figée ni protégée par empreinte (ODD §1.3) : `assignment_hash` et `test_patterns_frozen` ne sont plus exigés. Les patterns vont de P1 à P10 (P8 à P10 en validation), et la calibration retient un ensemble de paramétrages acceptables au lieu d'un point unique (ODD §1.4.3). La séparation demeure : aucun pattern de validation dans une fonction de perte.
+
 > **Prérequis bloquant :** porte V2 verte (`20_SPEC_V2_COGNITIVE.md` §critères de sortie, `docs/GATES.md`). Aucune ligne de ce document n'est implémentée tant qu'une case V1 ou V2 est rouge.
 > **Objectif scientifique (feuille de route §14) :** étudier la boucle **B3** — rétroaction entre contrainte économique, état affectif et capacité de décision — et produire un profil NTA agrégé comparable aux profils nationaux.
 > **Règle ODD :** chaque sous-modèle ci-dessous est d'abord décrit dans `odd/ODD_v3_affective_population.md`, puis codé, dans le même commit que sa mise à jour éventuelle.

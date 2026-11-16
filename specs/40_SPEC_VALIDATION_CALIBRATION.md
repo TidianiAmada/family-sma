@@ -1,5 +1,7 @@
 # 40 — Vérification, validation, sensibilité et calibration
 
+> **Amendement J52 (2026-11-16).** La répartition des patterns n'est plus figée ni protégée par empreinte (ODD §1.3) : `assignment_hash` et `test_patterns_frozen` ne sont plus exigés. Les patterns vont de P1 à P10 (P8 à P10 en validation), et la calibration retient un ensemble de paramétrages acceptables au lieu d'un point unique (ODD §1.4.3). La séparation demeure : aucun pattern de validation dans une fonction de perte.
+
 > **Statut :** normatif pour `analysis/patterns.py`, `analysis/sensitivity.py`, `analysis/calibration.py`, `population/sources.py`, `nta/invariants.py`, `data/` et les tests associés.
 > Sources : feuille de route §13 et §24, `00_DECISIONS.md` (D10, Q6, Q7), `02_DOMAIN_MODEL.md` §9, `03_CONFIG_SCHEMAS.md` §12–13, `04_DATA_MODEL.md`. Les sous-modèles sont spécifiés dans `10_SPEC_V1_ECONOMIC.md`, `20_SPEC_V2_COGNITIVE.md`, `30_SPEC_V3_AFFECTIVE_POPULATION.md` ; les plans d'expérience dans `50_SPEC_EXPERIMENTS.md`.
 

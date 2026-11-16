@@ -49,9 +49,9 @@ Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Uni
 | SQ2 — Articuler « dur » et « mou » | L'affect module les paramètres du processus de décision, jamais une utilité (SM16–SM17) | V3 |
 | SQ3 — Réinterpréter les NTA à l'échelle du foyer | Couche NTA en mesure seule, deux modules : transferts comportementaux vs transferts imputés (SM14–SM15) | V1 |
 | SQ4 — Phénomènes au passage à la population | Population de foyers + dégradation cognitive contrôlée (SM19, E7, E9) — voir ⚑ D-23 sur la nature de l'« émergence » | V3 |
-| Objectif méthodologique (ex-Q5, formulation C) | Initialisation EHCVM + calibration en grille sur ~8 paramètres, validation sur patterns réservés | V3 |
+| Objectif méthodologique (ex-Q5, formulation C) | Initialisation EHCVM + ensemble de paramétrages acceptables sur ~8 paramètres (§1.4.3), validation sur patterns réservés | V3 |
 
-### 1.3 Patterns — affectation figée le 2026-09-30 (RV-16)
+### 1.3 Patterns — répartition révisée le 2026-11-16 *(Amendement J52)*
 
 | # | Pattern | Niveau | Rôle | Testable à partir de | Condition de non-circularité |
 |---|---|---|---|---|---|
@@ -62,11 +62,52 @@ Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Uni
 | P5 | Distribution du ratio dette/revenu entre foyers | Population | **Validation** | V3 | Idem |
 | P6 | Reste-à-vivre par personne, pauvreté | Foyer / population | **Validation** | V2 (foyer), V3 (population) | Idem |
 | P7 | Trajectoires intergénérationnelles (scolarisation atteinte, transferts ascendants vers les parents âgés) | Foyer | **Exploratoire** | V2 | Jamais une cible |
+| P8 | Gradient de scolarisation des 6–15 ans selon le niveau de vie du foyer et l'exposition à un choc déclaré : croissant avec le quintile, plus bas après un choc | Foyer | **Validation** | V1 (signe, sous scénario de choc) ; V3 (forme, population) | La scolarisation est décidée par le chef (SM10) ; aucun taux observé n'est injecté |
+| P9 | Hiérarchie des réponses d'un foyer à un choc (réduction de la consommation, désépargne, emprunt, aide d'autres ménages, retrait scolaire), par ordre de fréquence | Foyer | **Validation** | V2 (plans) ; V3 (population) | Aucune réponse n'est imposée : elles résultent des gabarits du chef (SM10) et des plans (SM9). Source : module chocs de l'EHCVM [À VÉRIFIER : présence des stratégies d'adaptation] |
+| P10 | Profil de scolarisation par âge et sexe (6–25 ans), dont l'âge de sortie du système scolaire | Individu | **Validation** | V3 | Comme P8. Les taux d'emploi par groupe, eux, servent au paramétrage direct de `p_find` (SM2) : ils ne peuvent donc pas être un pattern |
 
 **Règles de comparaison**
 - Toutes les comparaisons se font sur des grandeurs **sans unité** : profils normalisés par le revenu du travail moyen des 30–49 ans (convention NTA), âges de bascule et ratios. **Jamais en niveaux FCFA**, puisque dix ans séparent les cibles (2011) des données d'initialisation (2021-2022).
 - ⚑ **À TRANCHER** — tolérances d'acceptation. Proposition : âges de bascule à ± 2 ans de la cible ; distance quadratique moyenne entre profils normalisés ≤ 0,15 ; P5 et P6 jugés sur la forme (mode, asymétrie), pas sur un seuil.
 - À l'échelle d'**un seul foyer**, P1 ne se teste que **qualitativement** (signe du LCD par membre, expérience E1). La forme d'un profil par âge n'existe qu'au niveau d'une population : c'est pourquoi la population est une **condition de la calibration**, et pas seulement de la validation (voir Annexe B, critique n° 4).
+- **Statut de la répartition** *(Amendement J52, choix de l'auteur)*. La répartition n'est plus figée : l'auteur peut la réviser, et chaque révision est datée et motivée dans `docs/DECISIONS.md`. La règle de séparation demeure : un pattern de rôle validation n'entre jamais dans une fonction de perte (⚑ Q-J).
+- **Trois niveaux d'organisation** (Grimm et al. 2005) : individu (P10), foyer (P6, P7, P8, P9), population (P1 à P5). Ce croisement des niveaux est ce qui contraint la structure du modèle, et pas seulement ses paramètres. P8 et P9 sont des patterns **qualitatifs** (signe, ordre) : la modélisation orientée patterns les admet quand les données ne permettent pas mieux.
+- *Pattern envisagé et écarté :* l'ordre dans lequel les membres d'un foyer sont rationnés. Aucune donnée disponible ne l'observe.
+
+### 1.4 Usage des patterns : modélisation orientée patterns (POM)
+
+Les patterns servent à trois choses en plus de la comparaison aux cibles *(Amendement J52)*.
+
+**1.4.1 Filtre de conception.** Un sous-modèle n'a sa place dans le modèle que s'il est nécessaire à un pattern ou à une expérience nommée. Un sous-modèle qui ne sert ni l'un ni l'autre sort du modèle.
+
+| Sous-modèle | Patterns servis | Expériences |
+|---|---|---|
+| SM1 Maturation | P1, P7, P10 | E2 |
+| SM2 Travail, retraite, chocs, transferts | P1, P2, P4, P9 | E1 |
+| SM3 Santé | P6, P9 | scénario « maladie » |
+| SM4 Besoins | P3, P6 | E1 |
+| SM5 Perception | — | E2 (gradation réactif → délibératif) |
+| SM6 Moteur de décision | P2, P3 | E1, E2, E3 |
+| SM7–SM9 Croyances, mémoire, plans | P5, P9 | E2 |
+| SM10 Allocation par le chef | P4, P6, P8, P9 | E6 |
+| SM11 Actions | P2, P3 | E1 |
+| SM12 Épargne et dette | P5, P9 | E1 |
+| SM13 Ledger et invariants | — | V-1, V-2 (bouclage comptable) |
+| SM14 NTA comptes | P1 à P4 (mesure) | E1, E7 |
+| SM15 NTA imputation | — | écart transferts observés / imputés (Ch. 8) |
+| SM16–SM17 Appraisal, modulation | — | E4 |
+| SM18 Sphères séparées | P8 | E4 |
+| SM19 Décision sous risque | P5 | E5 |
+| SM20 Population | P1 à P6, P8 à P10 | E7, E9 |
+
+**1.4.2 Comparaison de structures.** Pour chaque comparaison de variantes du modèle, le critère commun est le **nombre de patterns reproduits simultanément**, dans les tolérances (⚑ Q-F), avec un seul jeu de paramètres. Chaque variante reçoit la même procédure de calibration (§1.4.3), sur les mêmes patterns de calibration et avec le même budget de runs. Comparaisons concernées : allocation par le chef, règle fixe G1 ou foyer négocié (E6) ; niveau cognitif V1, V2 ou V3 (E2, E9) ; boucle affective active ou non (E4). Le résultat est rapporté sous forme de tableau variante × pattern, y compris lorsqu'aucune variante ne domine.
+
+**1.4.3 Ensemble de paramétrages acceptables.** La calibration ne retient pas un point unique :
+1. On explore l'espace des paramètres calibrables (grille ou hypercube latin, sur les ~8 paramètres retenus par le criblage de Morris).
+2. On conserve **tous** les jeux de paramètres qui reproduisent P1, P2 et P3 dans les tolérances : c'est l'**ensemble acceptable**.
+3. Les patterns de validation sont évalués sur tout cet ensemble. On rapporte, pour chacun, la part des jeux acceptables qui le reproduisent et la fourchette des résultats.
+4. Un paramètre dont les valeurs acceptables couvrent une grande part de sa plage initiale est déclaré **mal déterminé par les données** ; c'est un résultat, pas un défaut à masquer.
+5. Si l'ensemble acceptable est vide, c'est un échec structurel du modèle : il est rapporté tel quel, sans élargir les tolérances après coup.
 
 ---
 
@@ -339,7 +380,7 @@ Le modèle n'utilise **aucune série temporelle externe** pendant la simulation 
 
 | Source | Usage | Rôle | Remarque |
 |---|---|---|---|
-| **EHCVM 2021-2022**, ANSD | Composition, âges, éducation, statut, secteur, revenus, actifs, dette, transferts reçus, coûts de scolarité par niveau, morbidité déclarée par âge | Initialisation + paramétrage direct (équation de gains, taux d'emploi, `p_sick(a)`, transferts inter-ménages, coûts EDUC) | Le module santé (maladie déclarée sur la période de référence) [À VÉRIFIER] |
+| **EHCVM 2021-2022**, ANSD | Composition, âges, éducation, statut, secteur, revenus, actifs, dette, transferts reçus, coûts de scolarité par niveau, morbidité déclarée par âge | Initialisation + paramétrage direct (équation de gains, taux d'emploi, `p_sick(a)`, transferts inter-ménages, coûts EDUC) ; **cibles de validation** P5, P6, P8, P9, P10 | Le module santé (maladie déclarée sur la période de référence) [À VÉRIFIER] |
 | **Profils NTA Sénégal**, CREFAT, `config/nta_targets/senegal_2011.yaml` | P1, P2, P3, P4 (part transferts) | **Cibles uniquement** | Estimés sur l'ESPS-2, **année de référence 2011**. Ne jamais écrire « profils 2016 » |
 | Profils NTA de consommation **publique** par âge (même source) | Imputation de Cg (SM14) | Paramétrage direct | C'est pourquoi P3 porte sur **Cf seul** |
 | Littérature | λ = 2,25, α = 0,88, γ = 0,61 (Tversky & Kahneman 1992) ; d = 0,5 (ACT-R) ; ancres d'impulsivité (Steinberg) | FIXÉ | — |
@@ -770,7 +811,7 @@ Pour ces décisions seulement, SM6 ajoute un critère **C_risque**. Chaque optio
 
 - N foyers initialisés selon §5.2, **sans interaction entre eux** ; exécution parallèle par lots (un processus par lot, graines filles).
 - Paramètre global `cognitive_level` ∈ {V1, V2, V3}, qui choisit l'implémentation du moteur appelée derrière l'interface unique de SM6. C'est **la seule raison d'être du polymorphisme**, et elle sert E9 (dégradation cognitive contrôlée).
-- Sorties : profils NTA agrégés, Gini des revenus par tête, taux de pauvreté, distribution dette/revenu (P1 à P6).
+- Sorties : profils NTA agrégés, Gini des revenus par tête, taux de pauvreté, distribution dette/revenu, scolarisation et réponses aux chocs (P1 à P6, P8 à P10).
 
 ---
 
@@ -803,6 +844,7 @@ Pour ces décisions seulement, SM6 ajoute un critère **C_risque**. Chaque optio
 | D-23 | ⚑ Aucune interaction entre foyers (provisoire) | Réseau de parenté ou tontines minimales | Voir Annexe D |
 | D-24 | Cohorte fixe : pas de naissance, de décès ni de départ de l'aîné | Démographie endogène ; départ en V3 | Hors périmètre ; limite discutée au Ch. 9 |
 | D-25 | Un seul document ODD balisé par couche | Quatre ODD séparés | Cohérence (Grimm et al. 2020) |
+| D-26 | **POM à trois usages** : filtre de conception, comparaison de structures, ensemble de paramétrages acceptables ; patterns à trois niveaux (P8 à P10 ajoutés) ; répartition non figée *(Amendement J52)* | Comparaison aux cibles seule ; calibration sur un point unique ; patterns de population seuls ; répartition figée avec empreinte | Contraindre la structure et pas seulement les paramètres ; rendre visible l'incertitude des paramètres ; choix de l'auteur |
 
 ---
 
@@ -923,9 +965,13 @@ def step(self):
 | Q-C | Sexes de l'aîné, de l'adolescent, de l'enfant et du bébé | M, F, M, F | P4 et équation de gains |
 | Q-D | Secteur et statut à t = 0 du père et de la mère | Informel, occupés | Retraite et pension, sécurité d'emploi |
 | Q-E | Ordre de priorité des critères du chef (C1 à C5) | Vital > scolarisation > dette > propres besoins > coussin | Résultat de E6 |
-| Q-F | Tolérances d'acceptation des patterns | ± 2 ans sur les bascules ; distance quadratique ≤ 0,15 | Verdicts de calibration et de validation |
+| Q-F | Tolérances d'acceptation des patterns | ± 2 ans sur les bascules ; distance quadratique ≤ 0,15 ; P8 à P10 sur le signe et l'ordre | Verdicts de calibration et de validation |
 | Q-G | Travail des enfants de moins de 15 ans non scolarisés | Exclu | Scolarisation, P7 |
 | Q-H | Mois de rentrée scolaire | Octobre | Calendrier des décisions d'inscription |
 | Q-I | ~~Vitesses d'aspiration asymétriques~~ — **tranché** (J41) : pas asymétriques `pas_baisse`, `pas_hausse`, après `k_echecs = 3` échecs (Simon 1955) | — | B2 |
+| Q-J | Répartition des patterns non figée (J52) : la refiger avant la première campagne de calibration ? | Recommandé : la figer et la dater au lancement de la calibration, pour qu'aucun pattern ne change de rôle après avoir vu des résultats | Crédibilité de la séparation calibration / validation devant le jury |
+| Q-K | Fréquence des chocs de santé (J5, J38 (5)) : la morbidité déclarée par l'EHCVM (23,5 % sur 30 jours), prise comme `p_sick(a)`, rendrait un épisode coûteux 4 à 12 fois trop fréquent | Morbidité déclarée comme borne supérieure ; probabilité d'épisode fondée sur le recours aux soins payants déclaré | SM2, SM3 ; P6, P9 |
+| Q-L | Convention de la TVA dans les NTA (J49 (1)) : consommation hors taxe dans l'identité, au prix du marché pour P3 | À confirmer contre le manuel ONU 2013 et auprès du CREFAT | SM14 ; P3, P4 |
+| Q-M | Paramètres cognitifs de la V2 (J41, J43) : β avant 12 ans ; R avant 6 ans ; arrondi de M qui peut évincer des épisodes ; seuil d'un résultat « particulièrement satisfaisant » | À trancher avant la V2, chacun justifié par la littérature sur le développement | SM1, SM6, SM7, SM8 ; E2, E3 |
 
 *Fin du document — ODD du modèle, version 1.0, 15 novembre 2026.*

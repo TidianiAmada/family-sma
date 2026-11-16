@@ -1,5 +1,7 @@
 # 02 — Modèle de domaine
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les entités et états (§1, §4 : ODD §2.1–2.4) ; `CognitiveProfile` (remplacé par `ProfileSchedule`, §2.3) ; les comptes et catégories du Ledger (§8 : plan de comptes de SM13) ; la règle d'attribution par parts ω (§9 : le chef possède le pot, SM14) ; les machines à états d'emploi et de scolarité (§10 : SM2, SM10). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > Entités, états, objets-valeurs, énumérations, comptes et règles comptables. Les noms sont **normatifs**. La colonne « V » indique la version où un champ devient actif ; un champ d'une version ultérieure **existe** dès la V1 avec sa valeur neutre (documentée), afin d'éviter les migrations de schéma.
 
 ---

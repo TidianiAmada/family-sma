@@ -23,4 +23,4 @@ Pour chaque sous-modèle modifié : compare équations, ordre, variables d'état
 Docstring en français, format NumPy : rôle en une phrase ; `Parameters` avec unités (FCFA/mois, mois, [0, 1]) ; `Returns` ; `Raises` ; ligne `Référence : ODD-Vx §7.y` et, si pertinent, `Hypothèse : 【HYP】 …`. Pas de commentaire qui paraphrase le code ; un commentaire explique un **pourquoi**.
 
 ## Sortie
-Diff de l'ODD + liste des sections de chapitre impactées (table « section ODD → chapitre » de l'ODD-V1).
+Diff de l'ODD + liste des sections de chapitre impactées (table « section ODD → chapitre » de `odd/ODD_modele_famille_SMA.md`).

@@ -1,5 +1,7 @@
 # 03 — Configuration : schémas et valeurs par défaut
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les fichiers et clés du modèle V1 (`cognitive_profiles.yaml`, `household_rules.yaml`, `needs.yaml`, `economic_params.yaml` : remplacés par les fichiers de l'ODD Annexe C, dont `profile_schedule.yaml` et `household.yaml`) ; le marqueur `TODO_EHCVM`, refusé au chargement (ODD §5.1). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > **Règle :** aucun nombre du modèle n'est écrit dans le code (`src/`). Tout paramètre vit dans `config/*.yaml`, est validé par un modèle Pydantic v2 `frozen=True` (`config/schemas.py`) et porte une **provenance**.
 >
 > **Avertissement :** les valeurs monétaires ci-dessous sont des **placeholders** plausibles (`provenance: PLACEHOLDER`) destinés à faire tourner la V1. Elles doivent être remplacées par des valeurs issues des profils NTA Sénégal (CREFAT) ou de l'EHCVM dès que les données sont disponibles (`provenance: DIRECT`, avec `source:` renseigné). Un run dont la configuration contient au moins un `PLACEHOLDER` est marqué `illustrative: true` dans ses métadonnées, et l'UI l'affiche.

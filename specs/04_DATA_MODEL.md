@@ -1,5 +1,7 @@
 # 04 — Modèle de données de sortie et catalogue d'indicateurs
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les colonnes des tables par personne et par foyer qui décrivent l'ancien état (§2.2, §2.3 : à aligner sur ODD §2.2 et §2.4, lot L5) ; les colonnes de mesure NTA restent valables sous les règles de SM14 et SM15. Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > Toutes les sorties sont des tables **Parquet** (schémas Arrow fixés dans `io/parquet.py`), une table par fichier, partitionnées par run. L'API et l'UI ne lisent **que** ces tables (via DuckDB) — jamais l'état vivant du modèle. Les indicateurs sont calculés dans `analysis/indicators.py` et **nulle part ailleurs** (S7).
 
 ---

@@ -7,7 +7,7 @@ description: Procédure pour implémenter ou modifier un sous-modèle de family_
 Suis les étapes dans l'ordre. Chaque étape a une sortie vérifiable ; ne passe pas à la suivante sans elle.
 
 ## 1. Cadrer (sortie : 5 lignes dans la réponse)
-- Ticket, version (V1/V2/V3), spec et section exactes, sous-modèle ODD concerné (`odd/ODD_vX_*.md` §7.y).
+- Ticket, version (V1/V2/V3), spec et section exactes, sous-modèle ODD concerné (`odd/ODD_modele_famille_SMA.md`, sous-modèle SMn (anciennement `odd/ODD_vX_*.md`` §7.y).
 - Entrées / sorties / variables d'état touchées (noms de `specs/02_DOMAIN_MODEL.md`).
 - Paramètres utilisés (chemins de `specs/03_CONFIG_SCHEMAS.md`).
 - Temps d'exécution dans le pas (1, 2 ou 3, `specs/01_ARCHITECTURE.md` §4).
@@ -31,7 +31,7 @@ Si l'ODD ne décrit pas le sous-modèle avec ses équations, **arrête-toi** et 
 - Fonctions pures dès que possible (allocation, projection, appraisal, modulation) ; les états restent passifs.
 - Aléa uniquement via `rng["<flux>"]` (flux de `01 §7`) ; jamais `random`, `np.random` global ni `model.random`.
 - Mouvement de valeur uniquement via `ledger.post(...)`.
-- Docstring française format NumPy avec unités et `Référence : ODD-Vx §7.y`.
+- Docstring française format NumPy avec unités et `Référence : ODD SMn` (`odd/ODD_modele_famille_SMA.md`).
 - Pas de branchement sur le rôle ; uniquement sur capacités et paramètres.
 
 ## 6. Intégration (sortie : commandes vertes)

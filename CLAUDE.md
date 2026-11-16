@@ -8,31 +8,32 @@ Simulation multi-agents (Python 3.12, Mesa 3) d'un foyer sénégalais de six per
 
 ## Où sont les spécifications
 
-`specs/` est la source normative, en lecture seule. Ordre de lecture :
+**`odd/ODD_modele_famille_SMA.md` est la seule référence du modèle** (ODD consolidé V1 → V3, adopté le 2026-11-16, J35). Il prime sur tout autre document : sous-modèles SM1–SM20, ordonnancement, registre des décisions D-01 à D-25 (Annexe A), architecture (Annexe C), décisions ouvertes (Annexe D).
 
-1. `specs/00_DECISIONS.md` — décisions fermées (D1–D13, Q5–Q9, S1–S10)
-2. `specs/01_ARCHITECTURE.md` — dépôt, couches, ordonnancement en 3 temps, boucles B1–B3
-3. `specs/02_DOMAIN_MODEL.md` — entités, états, Ledger, règle d'attribution NTA
-4. `specs/03_CONFIG_SCHEMAS.md` — YAML et registre des paramètres
-5. `specs/04_DATA_MODEL.md` — tables Parquet et catalogue d'indicateurs
-6. La spec de la version en cours : `10_SPEC_V1_ECONOMIC.md` → `20_SPEC_V2_COGNITIVE.md` → `30_SPEC_V3_AFFECTIVE_POPULATION.md`
-7. `40_SPEC_VALIDATION_CALIBRATION.md`, `50_SPEC_EXPERIMENTS.md`
-8. Plateforme (après la porte V1) : `60_SPEC_API.md`, `70_SPEC_UX_UI.md`
-9. `90_TEST_STRATEGY_AND_GATES.md`, `95_IMPLEMENTATION_PLAN.md` — tickets ordonnés
+`specs/` complète l'ODD pour ce qu'il ne couvre pas (schémas de sortie, API, interface, stratégie de test, portes) et reste en lecture seule, sauf pour ses bandeaux d'amendement. Chaque spec qui contredit l'ODD porte en tête un bandeau « Amendement ODD consolidé » qui liste ce qu'elle ne régit plus. Ordre de lecture :
 
-Si deux specs se contredisent : `00` > `02` > `04` > `01` > `03` > spec de version > autres. Signale la contradiction à l'utilisateur au lieu de choisir silencieusement.
+1. `odd/ODD_modele_famille_SMA.md` — le modèle, jusqu'à la formule et à l'ordre d'exécution
+2. `docs/PLAN_ALIGNEMENT_ODD.md` — écart entre le code et l'ODD, lots de réalignement (remplace les tickets V1 de `95`)
+3. `specs/00_DECISIONS.md` — registre D-01 à D-25 aligné sur l'Annexe A, décisions logicielles S1–S10
+4. `specs/04_DATA_MODEL.md` — tables Parquet et catalogue d'indicateurs (amendé)
+5. `specs/01`, `02`, `03`, `10` — pour ce que leur bandeau ne déclare pas remplacé
+6. `40_SPEC_VALIDATION_CALIBRATION.md`, `50_SPEC_EXPERIMENTS.md`, puis V2/V3 (`20`, `30`) sous réserve de l'ODD
+7. Plateforme (après la porte V1) : `60_SPEC_API.md`, `70_SPEC_UX_UI.md`
+8. `90_TEST_STRATEGY_AND_GATES.md`, `95_IMPLEMENTATION_PLAN.md` (tickets V2/V3 et plateforme)
+
+Ordre de priorité : **ODD** > `00` > `04` > autres specs. Le journal `docs/DECISIONS.md` (J1–J…) consigne les détails tranchés et le statut de chaque entrée face à l'ODD. Signale toute contradiction à l'utilisateur au lieu de choisir silencieusement, y compris une contradiction interne à l'ODD.
 
 ## Règles dures (un écart = arrêt et question à l'utilisateur)
 
-1. **Un seul `PersonAgent`.** Jamais de sous-classe par rôle, jamais `if role == ...` dans la logique. L'hétérogénéité vient du `CognitiveProfile` (capacités + paramètres).
-2. **Un seul point polymorphe : `DecisionEngine`.** L'allocation du foyer est une fonction pure paramétrée, pas une hiérarchie.
+1. **Un seul `PersonAgent`.** Jamais de sous-classe par rôle, jamais `if role == ...` dans la logique. L'hétérogénéité vient du calendrier de maturation `ProfileSchedule(âge)`, des dotations et du statut (ODD §2.3, SM1).
+2. **Un seul point polymorphe : `DecisionEngine`**, dont le polymorphisme porte sur le niveau cognitif (V1/V2/V3), jamais sur le type de membre. L'allocation du foyer est décidée par le chef de ménage avec ce même moteur, appliqué au domaine « allocation » (SM10).
 3. **Aucun nombre du modèle dans `src/`.** Tout paramètre est dans `config/*.yaml`, validé par Pydantic.
 4. **Le `Ledger` est la seule source de vérité monétaire.** Toute variation de valeur = une écriture double entrée. Les états ne portent que des caches vérifiés par invariant.
 5. **Les invariants échouent durement** (`InvariantViolation`), jamais d'avertissement. Ne jamais affaiblir un ε ni désactiver un invariant pour faire passer un test.
 6. **`nta/` est en lecture seule.** Aucun module de `agents/`, `decision/`, `cognition/`, `economy/`, `health/` n'importe `nta/` ou `analysis/`. `nta/accounts.py` et `nta/imputation.py` ne s'importent pas mutuellement.
 7. **Le moteur de décision ne lit jamais l'affect** : il reçoit un `EffectiveCognitiveProfile`.
 8. **Tout aléa passe par `RngStreams`** (sous-flux nommés). Même seed → trajectoire identique au bit près.
-9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans `odd/ODD_v*.md`. Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit**.
+9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans `odd/ODD_modele_famille_SMA.md`. Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit** (en le signalant à l'auteur, qui en est le seul arbitre).
 10. **Portes.** Ne commence pas une version tant que les critères de sortie de la précédente ne sont pas verts (`docs/GATES.md`, `make gate-v1` etc.). Pas de code API/frontend avant la porte V1 (schémas de sortie stables).
 11. **Calibration/validation séparées.** Ne jamais modifier `config/patterns.yaml` (rôles figés, hash vérifié). Ne jamais mettre un pattern de rôle `validation` dans une fonction de perte. Ne jamais calibrer une variable de traitement d'une expérience.
 12. **Ne pas prédire les résultats.** N'écris jamais dans la doc, les commentaires ou les messages un résultat attendu pour E4 ou toute expérience non exécutée. Rapporte les résultats négatifs tels quels.

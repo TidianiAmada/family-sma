@@ -1,13 +1,71 @@
 # 00 — Décisions d'architecture et de modélisation
 
-> **Statut :** référence normative. Toute spécification de ce dossier en découle.
+> **Statut :** référence normative, **subordonnée à l'ODD consolidé** (`odd/ODD_modele_famille_SMA.md`) depuis le 2026-11-16. Le registre du §0 fait foi ; les §1–§3 sont l'historique.
 > Une décision n'est rouverte que si une expérience la contredit ; dans ce cas, on la modifie ICI, dans le même commit que le code et l'ODD.
 >
 > Légende de provenance (reprise de la feuille de route) : 【DOC】 proposition de sujet · 【LIT】 littérature · 【RECO】 recommandation de conception · 【HYP】 hypothèse à tester · 【SPEC】 tranché dans ce dossier de spécifications.
 
 ---
 
-## 1. Décisions fermées (D1–D13)
+## 0. Registre de référence — ODD consolidé, Annexe A (fait foi depuis le 2026-11-16)
+
+> Ce registre reprend l'Annexe A de `odd/ODD_modele_famille_SMA.md`, qui prime sur tout ce qui suit. Les sections 1 à 3 sont conservées pour l'historique ; la table de correspondance ci-dessous dit, ligne par ligne, ce qui reste en vigueur.
+
+| # | Décision retenue | Alternatives écartées |
+|---|---|---|
+| D-01 | Un seul `PersonAgent` ; le rôle est une étiquette | Sous-classes par membre ; rôle comme clé de comportement |
+| D-02 | Maturation continue par ancres interpolées, contenu cognitif persistant | Paliers par stade ; apprentissage par l'expérience ; recréation d'agent par stade |
+| D-03 | Arrondi stochastique des paramètres entiers | Arrondi déterministe |
+| D-04 | Satisficing conjonctif, moteur unique pour tous les domaines | MAUT ; heuristiques par âge ; apprentissage par renforcement |
+| D-05 | Allocation décidée par le chef via SM6 sur gabarits | Paliers puis poids fixes (gardé en G1 et en bras de E6) ; poids fixes ; optimisation Pareto ; mandataire « mère » |
+| D-06 | Ordonnancement en 3 temps, TEMPS 1 synchrone | Asynchrone aléatoire ; action avant allocation |
+| D-07 | Revenu acquis à t, encaissé à t+1 | Revenu disponible dans le même pas |
+| D-08 | Exigences par échelle d'équivalence calibrée sur P3 | Profil NTA de consommation injecté |
+| D-09 | P3 comparé sur Cf seul | Cf + Cg |
+| D-10 | P2 : salaires DIRECT, participation endogène | Profil Yl injecté |
+| D-11 | BDI dégradé, engagement single-minded, intention = ordre des candidats | BDI complet ; blind ; open-minded |
+| D-12 | Mémoire à activation ACT-R, capacité M | Mémoire illimitée ; ACT-R complet |
+| D-13 | Bibliothèque de 13 plans + replanification | HTN, GOAP ; synthèse de plans |
+| D-14 | β-δ naïf + plans d'engagement pour la sophistication | Équilibre intrapersonnel complet |
+| D-15 | NTA en mesure seule, deux modules | Règle NTA comme mécanisme |
+| D-16 | Ledger en partie double, invariants bloquants | Instantanés d'état ; avertissements |
+| D-17 | Affect = modulation continue des paramètres | Utilité affective ; commutation de mode |
+| D-18 | Appraisal simplifié à 5 émotions + humeur | OCC 22 types ; EMA complet |
+| D-19 | CPT sur 4 décisions binaires | CPT général |
+| D-20 | Retraite formelle à l'âge légal + pension ; informel par déclin de wc | Ignorer la retraite |
+| D-21 | Transferts entre ménages exogènes (DIRECT) | Les ignorer |
+| D-22 | Population tirée de l'EHCVM, compositions réelles | IPF ; copies du foyer stylisé |
+| D-23 | ⚑ Aucune interaction entre foyers (provisoire, J37) | Réseau de parenté ou tontines minimales |
+| D-24 | Cohorte fixe : pas de naissance, de décès ni de départ de l'aîné | Démographie endogène ; départ en V3 |
+| D-25 | Un seul document ODD balisé par couche | Quatre ODD séparés |
+
+### Correspondance avec les anciennes décisions
+
+| Ancienne | Statut | Remplacée par / commentaire |
+|---|---|---|
+| D1 (`CognitiveProfile` chargé par profil) | **Modifiée** | D-01, D-02 : `ProfileSchedule(âge)` ; plus de capacités ni de profils nommés |
+| D2 (NTA ex post, lecture seule) | En vigueur | D-15 |
+| D3 (satisficing à seuil adaptatif) | En vigueur, précisée | D-04 ; aspiration fixe en V1, adaptative en V2 |
+| D4 (pas de HTN ni GOAP) | En vigueur | D-13 |
+| D5 (emprunt ACT-R unique) | En vigueur | D-12 ; `A = ln Σ (t − tⱼ + 1)^(−d)` |
+| D6 (l'affect ne produit pas d'utilité) | En vigueur | D-17 |
+| D7 (Chiappori = repère) | En vigueur | SM10, E8 |
+| D8 (Python 3.12 + Mesa 3) | En vigueur | Annexe C |
+| D9 (ODD par version, en parallèle du code) | **Modifiée** | D-25 : un seul ODD balisé |
+| D10 (POM, calibration/validation séparées) | En vigueur | ODD §1.3 |
+| D11 (pas mensuel) | En vigueur | ODD §2.6 |
+| D12 (horizon variable ; « retraite non couverte à 20 ans ») | **Corrigée** | ODD §2.6 et D-20 : 240 pas, la retraite est dans l'horizon |
+| D13 (départ du jeune adulte paramétrable) | **Abandonnée** | D-24 : cohorte fixe, pas de départ |
+| Q5 (cohorte fixe) | En vigueur | D-24 |
+| Q6 (trois sources de données) | En vigueur, à préciser | ODD §5.2, §6 ; données manquantes provisoires (J36) |
+| Q7 (objectif méthodologique, option C) | En vigueur | ODD §1.2 |
+| Q8 (FastAPI + React) | En vigueur | Hors ODD |
+| Q9 (FCFA, `Decimal` au Ledger) | En vigueur, précisée | ODD §2.6 : FCFA constants de 2021 ; tolérance de SM13 (J38) |
+| S1 (un seul point polymorphe ; allocation = fonction paramétrée) | **Modifiée** | Polymorphisme sur le niveau cognitif (SM20) ; allocation décidée par le chef avec SM6 (D-05), plus une fonction paramétrée |
+| S2–S7, S9, S10 | En vigueur | Annexe C |
+| S8 (bascules de version par configuration) | En vigueur | SM20 `cognitive_level` |
+
+## 1. Décisions fermées (D1–D13) — historique, voir la correspondance §0
 
 | # | Décision | Conséquence directe pour l'implémentation |
 |---|---|---|

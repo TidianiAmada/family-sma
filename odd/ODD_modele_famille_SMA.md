@@ -1,0 +1,922 @@
+# ODD — La cellule familiale comme système multi-agents × NTA
+
+**Modèle : version 1.0 — document ODD consolidé (couches V1 → V3)**
+Brouillon de travail du 15 novembre 2026 · Protocole ODD (Grimm et al. 2020) + extension ODD+D pour la décision (Müller et al. 2013)
+Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Université Iba Der Thiam de Thiès
+
+---
+
+## 0. Mode d'emploi du document
+
+**Un seul ODD, balisé par couche.** Ce document remplace les quatre gabarits `ODD_v0_conceptual.md`, `ODD_v1_economic.md`, `ODD_v2_cognitive.md` et `ODD_v3_affective.md`. Chaque élément porte une balise : **[V1]** couche économique et NTA, **[V2]** couche cognitive, **[V3]** couche affective et population. Une version du code implémente toutes les balises jusqu'à la sienne, et l'historique git garde la trace de la construction version par version (décision D9).
+
+- *Alternative écartée :* quatre documents séparés. Les sections Purpose, Entities et Scheduling y seraient dupliquées, ce qui crée un risque d'incohérence entre versions. Grimm et al. (2020) demandent une description unique et complète du modèle.
+
+**Conventions**
+
+| Marque | Sens |
+|---|---|
+| **Choix** / *Alternatives écartées* | Chaque décision de conception note ce qui a été laissé de côté, et pourquoi |
+| ⚑ **À TRANCHER** | Décision qui t'appartient ; une valeur provisoire est proposée pour que le document reste complet |
+| **[À VÉRIFIER]** | Fait externe à confirmer à la source avant la rédaction finale |
+| FIXÉ · DIRECT · CALIBRÉ · EXPLORÉ | Traitement d'un paramètre : fixé par la littérature · paramétrage direct depuis des données · calibré sur les patterns de calibration · variable de traitement d'une expérience (jamais calibrée) |
+
+**Choix structurants arrêtés le 15 novembre 2026**
+1. **Usage du document :** spécification d'implémentation. Le code sera écrit avec Claude Code à partir de cet ODD ; chaque sous-modèle est donc décrit jusqu'à la formule et à l'ordre d'exécution.
+2. **Périmètre :** V1, V2 et V3 entièrement spécifiées, y compris l'appraisal et la population de foyers.
+3. **Développement cognitif :** maturation continue des capacités, contenu cognitif persistant (SM1). *Alternatives écartées :* paliers par stade ; apprentissage par l'expérience.
+4. **Allocation du foyer :** **décision du chef de ménage**, prise par son propre moteur de satisficing (SM10). *Alternatives écartées :* priorités par paliers puis poids fixes (conservée comme gabarit candidat et comme bras de comparaison de E6) ; poids fixes seuls.
+
+**Critère de sortie.** Un lecteur extérieur — ou un agent de code — doit pouvoir réimplémenter chaque couche à partir de ce seul document, sans autre source.
+
+---
+
+## 1. Purpose and patterns
+
+### 1.1 Question à laquelle le modèle répond
+
+> Comment une architecture multi-agents à **hétérogénéité cognitive paramétrée** — un seul agent générique, des capacités qui varient avec l'âge — produit-elle, à l'échelle d'un foyer sénégalais stylisé puis d'une population de foyers, des flux économiques dont la mesure par les **National Transfer Accounts** reproduit les signatures par âge observées ? Et comment la contrainte économique interagit-elle avec la cognition (V2) et l'affect (V3) pour modifier ces trajectoires ?
+
+**Type de modèle.** Modèle de **compréhension et d'exploration théorique**, doublé d'un **instrument de mesure**. Ce n'est pas un modèle de prévision : aucune trajectoire simulée n'est présentée comme une projection du Sénégal réel.
+
+### 1.2 Correspondance avec les sous-questions du mémoire
+
+| Sous-question | Élément du modèle qui y répond | Couche |
+|---|---|---|
+| SQ1 — Un agent générique pour un bébé et un adulte | `PersonAgent` unique + calendrier de maturation `ProfileSchedule` (SM1) | V1 |
+| SQ2 — Articuler « dur » et « mou » | L'affect module les paramètres du processus de décision, jamais une utilité (SM16–SM17) | V3 |
+| SQ3 — Réinterpréter les NTA à l'échelle du foyer | Couche NTA en mesure seule, deux modules : transferts comportementaux vs transferts imputés (SM14–SM15) | V1 |
+| SQ4 — Phénomènes au passage à la population | Population de foyers + dégradation cognitive contrôlée (SM19, E7, E9) — voir ⚑ D-23 sur la nature de l'« émergence » | V3 |
+| Objectif méthodologique (ex-Q5, formulation C) | Initialisation EHCVM + calibration en grille sur ~8 paramètres, validation sur patterns réservés | V3 |
+
+### 1.3 Patterns — affectation figée le 2026-09-30 (RV-16)
+
+| # | Pattern | Niveau | Rôle | Testable à partir de | Condition de non-circularité |
+|---|---|---|---|---|---|
+| P1 | Âges de bascule du LCD (passage déficit → surplus → déficit) et forme du LCD par âge | Population | **Calibration** | V1 (signes, 1 foyer) ; V3 (forme, ≥ 1 000 foyers) | Aucun profil NTA n'est injecté dans les règles |
+| P2 | Profil du revenu du travail par âge | Population | **Calibration** | V3 | Seuls les **taux de salaire** viennent de l'EHCVM ; la participation et le temps de travail sont endogènes et calibrés |
+| P3 | Profil de **consommation privée** (Cf) par âge | Population | **Calibration** | V3 | Les besoins par âge suivent une échelle d'équivalence paramétrique calibrée, **jamais** le profil NTA de consommation lui-même ; Cg est exclu de la comparaison car il est imputé |
+| P4 | Transferts privés (sens, volume par âge) et ratio de revenu du travail femmes/hommes | Population | **Validation** | V3 | Jamais utilisé pour ajuster un paramètre |
+| P5 | Distribution du ratio dette/revenu entre foyers | Population | **Validation** | V3 | Idem |
+| P6 | Reste-à-vivre par personne, pauvreté | Foyer / population | **Validation** | V2 (foyer), V3 (population) | Idem |
+| P7 | Trajectoires intergénérationnelles (scolarisation atteinte, transferts ascendants vers les parents âgés) | Foyer | **Exploratoire** | V2 | Jamais une cible |
+
+**Règles de comparaison**
+- Toutes les comparaisons se font sur des grandeurs **sans unité** : profils normalisés par le revenu du travail moyen des 30–49 ans (convention NTA), âges de bascule et ratios. **Jamais en niveaux FCFA**, puisque dix ans séparent les cibles (2011) des données d'initialisation (2021-2022).
+- ⚑ **À TRANCHER** — tolérances d'acceptation. Proposition : âges de bascule à ± 2 ans de la cible ; distance quadratique moyenne entre profils normalisés ≤ 0,15 ; P5 et P6 jugés sur la forme (mode, asymétrie), pas sur un seuil.
+- À l'échelle d'**un seul foyer**, P1 ne se teste que **qualitativement** (signe du LCD par membre, expérience E1). La forme d'un profil par âge n'existe qu'au niveau d'une population : c'est pourquoi la population est une **condition de la calibration**, et pas seulement de la validation (voir Annexe B, critique n° 4).
+
+---
+
+## 2. Entities, state variables, and scales
+
+### 2.1 Entités
+
+| Entité | Nombre | Rôle | Couche |
+|---|---|---|---|
+| `PersonAgent` | 6 par foyer stylisé ; variable en population | Seul type d'agent individuel. Le **rôle** (père, mère…) est une étiquette d'initialisation, **jamais une clé de comportement** : le comportement dépend de l'âge, du statut et de l'état | V1 |
+| `HouseholdAgent` | 1 par foyer ; N en population | Collectif imposé : budget commun, actifs, dette, règle d'allocation | V1 |
+| Environnement (`FamilyModel`) | 1 | Prix, marché du travail, chocs, transferts publics et inter-ménages, scénarios | V1 |
+| `Ledger` | 1 | Observateur passif : journal en partie double de tout mouvement de valeur, source unique des NTA | V1 |
+
+*Alternative écartée :* une sous-classe par membre (`Baby`, `Parent`…). Elle trahit SQ1, et surtout elle rend la maturation impossible : un bébé ne peut pas devenir un adolescent s'il est une instance de `Baby`.
+
+### 2.2 Variables d'état de `PersonAgent`
+
+| Variable | Type / unité | Bornes | Dynamique | Couche |
+|---|---|---|---|---|
+| `id`, `household_id` | entiers | — | statique | V1 |
+| `role_label` | {père, mère, aîné, ado, enfant, bébé, autre} | — | statique (étiquette) | V1 |
+| `sex` | {F, M} | — | statique | V1 |
+| `age_m` | mois | ≥ 0 | +1 par pas | V1 |
+| `status` | {occupé, chômeur, inactif, scolarisé, étudiant, étudiant-travailleur, retraité, trop jeune} | — | SM2, SM6, SM11 | V1 |
+| `sector` | {formel, informel, aucun} | — | SM2 | V1 |
+| `educ_years` | années | 0–20 | SM11 | V1 |
+| `enrolled` | booléen | — | décision annuelle (SM10) | V1 |
+| `yl` | FCFA/mois (revenu du travail acquis au pas t) | ≥ 0 | SM11 | V1 |
+| `purse` | FCFA (bourse personnelle) | ≥ 0 | SM11 | V1 |
+| `personal_debt` | FCFA (dette d'études de l'aîné) | ≥ 0 | SM12 | V1 |
+| `x[k]` | FCFA/mois, consommation réalisée par besoin k | ≥ 0 | SM11 | V1 |
+| `s[k]` | satisfaction du besoin k | [0, 1] | SM4 | V1 |
+| `h` | santé | [0, 1] | SM3 | V1 |
+| `sick`, `severity` | booléen, [0, 1] | — | SM2–SM3 | V1 |
+| `wc` | capacité de travail | [0, 1] | SM3 | V1 |
+| `ration_ratio` | part de la demande accordée au pas précédent | [0, 1] | SM10 | V1 |
+| `aspiration[k]` | seuil d'aspiration par besoin | [A_min, 1 + α] | fixe en V1 ; adaptatif en V2 (SM6) | V1/V2 |
+| `beliefs` | dictionnaire de prédicats valués | — | SM7 | V2 |
+| `desires` | liste de buts priorisés, filtrée par l'âge | — | SM7 | V2 |
+| `intention` | (but, plan, étape, nb d'échecs) | — | SM7, SM9 | V2 |
+| `memory` | tampon d'épisodes à activation | capacité M | SM8 | V2 |
+| `emotions` | {stress, peur, colère, joie, fatigue} | [0, 1] chacune | SM16 | V3 |
+| `mood` | humeur | [−1, 1] | SM16 | V3 |
+
+### 2.3 Profil cognitif : un **calendrier de maturation**, pas un profil fixe
+
+Le `CognitiveProfile` de la roadmap (D1) devient un **`ProfileSchedule`** : pour chaque paramètre, des valeurs d'ancrage à des âges donnés, interpolées linéairement (SM1). Le profil effectif à un pas donné est `ProfileSchedule(âge) × modulation affective [V3]`.
+
+| Paramètre | Symbole | Rôle | Actif dès | Traitement |
+|---|---|---|---|---|
+| Nombre maximal d'alternatives évaluées | K | Borne la recherche du satisficing (réactif si K = 1) | V1 | EXPLORÉ |
+| Horizon de planification (mois) | H | Nombre de mois projetés lors de l'évaluation | V1 | EXPLORÉ |
+| Aspiration initiale | A₀ | Seuil de satisfaction visé | V1 | CALIBRÉ |
+| Impulsivité | ι | Probabilité d'évaluer d'abord l'option la plus gratifiante | V1 | FIXÉ (Steinberg) puis EXPLORÉ |
+| Âge de perception du budget du foyer | — | Filtre de perception (SM5) | V1 | FIXÉ |
+| Vitesse d'ajustement de l'aspiration | λ_A | Boucle B2 | V2 | CALIBRÉ |
+| Capacité mémoire | M | Taille du tampon d'épisodes | V2 | FIXÉ puis EXPLORÉ |
+| Période de reconsidération des intentions (mois) | R | Persistance des intentions | V2 | EXPLORÉ |
+| Présent-biais | β | Actualisation quasi-hyperbolique | V2 (optionnel) | EXPLORÉ (E3) |
+| Facteur d'actualisation mensuel | δ | — | V2 | FIXÉ |
+| Sensibilité au stress | ς | Boucle B3 | V3 | CALIBRÉ |
+
+**Points d'ancrage proposés** — ce sont des choix de conception, pas des données ; à soumettre au criblage de Morris.
+
+| Âge (années) | 0 | 3 | 6 | 12 | 15 | 18 | 25 | 60 |
+|---|---|---|---|---|---|---|---|---|
+| K | 1 | 1 | 2 | 3 | 3 | 4 | 5 | 5 |
+| H (mois) | 0 | 0 | 1 | 3 | 3 | 6 | 12 | 12 |
+| A₀ | 1,0 | 1,0 | 0,95 | 0,9 | 0,9 | 0,85 | 0,8 | 0,8 |
+| ι | 1,0 | 0,9 | 0,8 | 0,6 | 0,7 | 0,5 | 0,3 | 0,3 |
+| M (épisodes) | 0 | 2 | 5 | 10 | 10 | 15 | 20 | 20 |
+| R (mois) | — | — | 1 | 1 | 1 | 2 | 3 | 3 |
+| β | — | — | — | 0,7 | 0,6 | 0,75 | 0,9 | 0,9 |
+
+L'impulsivité n'est pas monotone : elle remonte à l'adolescence, conformément au pic de sensibilité à la récompense décrit par Steinberg. C'est l'une des raisons d'une interpolation par ancres plutôt que d'une fonction monotone de l'âge.
+
+### 2.4 Variables d'état de `HouseholdAgent`
+
+| Variable | Type / unité | Couche |
+|---|---|---|
+| `members` | liste d'identifiants | V1 |
+| `head_id` | identifiant du chef de ménage (convention NTA) | V1 |
+| `cash` | FCFA, trésorerie commune | V1 |
+| `assets` | FCFA, épargne et actifs financiers | V1 |
+| `debt` | FCFA, dette collective | V1 |
+| `arrears` | FCFA, impayés de service de la dette | V1 |
+| `credit_limit` | FCFA, plafond d'emprunt (SM12) | V1 |
+| `pooling[i]` | part du revenu du membre i versée au pot commun | V1 |
+| `last_template` | gabarit d'allocation retenu au pas précédent (statu quo du chef) | V1 |
+| `alloc_log` | gabarits évalués, gabarit retenu, raison | V1 |
+| `bargaining[i]` | poids de négociation (influence des membres sur les critères du chef) | V2 |
+| `regime` | {commun, sphères séparées} | V3 |
+
+L'allocation n'est **pas** un attribut du foyer : elle est **décidée par le chef** (`head_id`), qui applique son propre `DecisionEngine` au domaine « allocation » (SM10). Le foyer porte les stocks (trésorerie, actifs, dette) ; le chef porte la décision.
+
+### 2.5 Variables globales de l'environnement
+
+Indice des prix `P_t` (baseline : prix constants, simulation en termes réels FCFA 2021) · taux d'intérêt débiteur `r_d` et créditeur `r_a` mensuels · salaires par (âge, sexe, secteur, éducation) · probabilités mensuelles de transition d'emploi · probabilités de choc de santé par âge · transferts publics en nature par âge (imputés) · transferts reçus d'autres ménages · calendrier des scénarios.
+
+### 2.6 Échelles
+
+| Dimension | Valeur | Justification |
+|---|---|---|
+| Pas de temps | **1 mois** | Les flux NTA et les budgets sont mensuels ou annuels ; un pas hebdomadaire multiplierait le coût par 4 sans gain comptable |
+| Horizon | **240 pas (20 ans)** | Le bébé atteint 21 ans et traverse toutes les positions NTA ; **le père atteint 68 ans et la mère 62 ans : la retraite est dans l'horizon** (voir critique n° 2) |
+| Espace | Aucun (modèle non spatial) | La spatialité et les effets de quartier sont des extensions futures |
+| Monnaie | FCFA constants de 2021 | Les comparaisons aux cibles restent sans unité |
+| Agrégation NTA | Profils annuels par âge révolu | Convention des NTA |
+
+*Alternatives écartées :* pas hebdomadaire (coût) ; pas annuel (masque les chocs et l'arbitrage mensuel du budget) ; horizon « cycle de vie complet » (exigerait la mortalité et la formation des ménages, hors périmètre).
+
+---
+
+## 3. Process overview and scheduling
+
+### 3.1 Déroulé d'un pas de temps t
+
+```
+ÉTAPE 0 — ENVIRONNEMENT ET HORLOGE                                    (modèle)
+  0.1  vieillissement : age_m += 1 pour tous ; recalcul du profil par maturation (SM1)
+  0.2  tirage des chocs : emploi (SM2), santé (SM2), scénarios programmés au pas t
+  0.3  versement au foyer des revenus acquis au pas t−1 (salaires, transferts entrants)
+
+TEMPS 1 — PERCEPTION ET DEMANDE                     (chaque PersonAgent, synchrone)
+  1.1  perception bornée (SM5)
+  1.2  mise à jour de l'état objectif : santé, capacité de travail (SM3)
+  1.3  [V2] mise à jour des croyances, rappel mémoire, révision de l'intention (SM7, SM8)
+  1.4  [V3] appraisal → émotions → profil effectif modulé (SM16, SM17)
+  1.5  décision satisficing : usage du temps + demandes priorisées (SM6, [V2] SM9)
+  →    émission d'une liste de demandes D_i = [(besoin, montant, palier)]
+
+TEMPS 2 — ARBITRAGE DU FOYER                      (chaque HouseholdAgent, indépendant)
+  2.1  le foyer calcule les ressources R_t et les créances prioritaires (dette, logement)
+  2.2  le foyer construit les gabarits d'allocation candidats (SM10)
+  2.3  le CHEF DE MÉNAGE évalue au plus K_chef gabarits et en retient un (satisficing, SM6/SM10)
+       [V2] poids de négociation ; [V3] profil effectif modulé du chef ; régime dégradé possible
+  2.4  [annuel, mois de rentrée] décision de scolarisation, incluse dans le gabarit
+  2.5  exécution comptable de l'allocation, emprunt éventuel (SM12), notification aux membres
+
+TEMPS 3 — ACTION ET COMPTABILITÉ                  (chaque PersonAgent, puis le foyer)
+  3.1  actions dans la limite de l'allocation (SM11) : travailler, consommer, se soigner, étudier
+  3.2  revenus acquis au pas t enregistrés (encaissés au pas t+1)
+  3.3  intérêts, épargne résiduelle, mise à jour de la dette (SM12)
+  3.4  satisfaction des besoins réalisée (SM4)
+  3.5  [V2] évaluation du résultat, mise à jour de l'aspiration, écriture en mémoire (SM6, SM8)
+  3.6  clôture du Ledger → contrôle des invariants (SM13) → échec dur en cas de violation
+  3.7  couche NTA : comptes et imputation (SM14, SM15) → DataCollector
+```
+
+**Règle fermée :** aucun agent ne consomme avant l'allocation du foyer (TEMPS 2).
+
+### 3.2 Simultané ou séquentiel
+
+| Bloc | Mode | Pourquoi l'ordre n'a pas d'effet |
+|---|---|---|
+| TEMPS 1 | **Synchrone** : chaque agent lit l'état du foyer figé à la fin de t−1 | Aucun agent ne lit une valeur écrite par un autre au même temps |
+| TEMPS 2 | Séquentiel par foyer, foyers indépendants entre eux | Il n'y a pas d'interaction entre foyers ; la population est donc parallélisable |
+| TEMPS 3 | Ordre aléatoire (`shuffle_do`), sans effet | Chaque membre ne dépense que sa propre allocation et sa propre bourse |
+
+*Alternative écartée :* activation asynchrone aléatoire en TEMPS 1. Le résultat dépendrait de l'ordre de tirage, ce qui est un artefact connu des modèles à base d'agents (biais d'ordonnancement).
+
+### 3.3 Convention temporelle des revenus
+
+Le revenu du travail est **acquis** au pas t (comptabilité d'exercice, c'est lui qu'enregistrent les NTA) et **encaissé** au pas t+1 (le salaire du mois finance le mois suivant). La trésorerie absorbe ce décalage, et l'identité NTA tient à chaque pas parce que la variation de trésorerie entre dans l'épargne S.
+
+*Alternative écartée :* revenu disponible dans le même pas. Il faudrait alors que le travail précède l'allocation, ce qui réintroduit l'inversion corrigée par la roadmap (problème 4).
+
+### 3.4 Les trois boucles
+
+| Boucle | Chemin | Couche | Expérience |
+|---|---|---|---|
+| **B1 économique** | action → revenus et dette → ressources du foyer → allocation → satisfaction → demande | V1 | E1 |
+| **B2 cognitive** | résultat → mémoire → aspiration → décision | V2 | E2, E3 |
+| **B3 affective** | contrainte → appraisal → stress → horizon et alternatives réduits → décisions plus myopes → contrainte | V3 | E4 |
+
+---
+
+## 4. Design concepts
+
+### 4.1 Les onze concepts
+
+**Basic principles.** Cycle de vie économique et réallocations par l'âge (Lee & Mason ; manuel NTA de l'ONU, 2013) · rationalité limitée et satisficing (Simon 1955) · raisonnement pratique et persistance des intentions, BDI dégradé (Bratman 1987 ; Rao & Georgeff 1991) [V2] · appraisal cognitif (Lazarus ; EMA, Marsella & Gratch 2009) et charge cognitive de la rareté (Mani et al. 2013) [V3] · ménage non unitaire, en cadre théorique et en repère (Chiappori ; Lundberg & Pollak 1993), pas en mécanisme d'optimisation (D7).
+
+**Emergence.** *Émergent :* le signe et l'ampleur du LCD de chaque membre, les âges de bascule, la trajectoire de dette, la scolarisation atteinte et le sens des transferts intra-ménage. Tous résultent des décisions de travail et de demande et de la règle d'allocation. *Imposé :* les taux de salaire, les probabilités de choc et les besoins de référence par âge. À l'échelle de la population, les profils agrégés et le Gini sont des **résultats d'agrégation de foyers hétérogènes**, pas d'une émergence par interaction, puisque les foyers n'interagissent pas (voir ⚑ D-23).
+
+**Adaptation.** Les agents choisissent leur usage du temps (travailler, étudier, chercher un emploi, se reposer), le niveau de leurs demandes par besoin et le recours aux soins. **Le chef de ménage** choisit l'allocation, l'emprunt et la scolarisation, avec le **même** mécanisme appliqué à un autre domaine. Mécanisme unique : satisficing non compensatoire (SM6) ; en V2, sélection de plans (SM9).
+
+**Objectives.** Pas de fonction d'utilité. L'objectif d'un agent est de porter la satisfaction de chaque besoin actif au-dessus de son seuil d'aspiration, besoin par besoin (règle conjonctive). Pour l'allocation, les critères du chef sont des grandeurs du foyer (couverture vitale de chaque membre, scolarisation, dette, coussin de trésorerie, ses propres besoins), chacune avec son seuil (SM10).
+
+**Conséquence assumée du choix d'allocation.** Dès la V1, l'allocation dépend de la cognition du chef (K, H, aspirations). La V1 n'est donc pas un modèle « sans cognition » : c'est un modèle **sans BDI ni mémoire**, où le profil du chef compte déjà. E1 fixe le profil du chef ; E6 compare la décision du chef au gabarit à paliers fixes et au foyer négocié.
+
+**Learning.** **Aucun apprentissage**, au sens où aucune règle de décision n'est modifiée par l'expérience (choix assumé, justifié au Ch. 9 par l'interprétabilité). Deux mécanismes à ne pas confondre avec de l'apprentissage, et à nommer comme tels :
+- la **maturation** (SM1) : les capacités changent avec l'**âge**, pas avec l'expérience ;
+- l'**aspiration adaptative** [V2] : une **variable d'état** mise à jour par une règle fixe (Simon ; Selten 1998), classée sous *adaptation*.
+
+Un jury pourrait qualifier l'aspiration adaptative d'apprentissage individuel au sens de Grimm et al. : la formulation ci-dessus anticipe l'objection.
+
+**Prediction.** [V1] Anticipations naïves : les prix, les revenus et le taux de rationnement observé au pas précédent sont supposés constants sur l'horizon H. [V2] Les croyances lissées (SM7) remplacent les valeurs du dernier pas, et l'actualisation β-δ pondère l'horizon. Aucune anticipation rationnelle.
+
+**Sensing.** Chaque agent connaît son propre état. La perception du budget du foyer dépend de l'âge : nulle avant 12 ans, sous forme d'un signal grossier (« serré / normal ») de 12 à 17 ans, exacte à partir de 18 ans. La dette du foyer n'est perçue qu'à partir de 18 ans. **Le chef perçoit exactement le budget, la dette et toutes les demandes** (sans quoi il ne peut pas allouer). [V2] Sa perception des **besoins réels** des autres membres passe par ses croyances : il voit les demandes, pas les satisfactions.
+
+**Interaction.** Indirecte, par messages : demandes (TEMPS 1) → décision du chef (TEMPS 2) → allocations. Les transferts intra-ménage naissent de la mise en commun des revenus et de la décision du chef. [V2] Les poids de négociation font entrer les autres adultes dans les critères du chef. Aucune interaction entre foyers dans aucune version.
+
+**Stochasticity.** Chocs d'emploi, chocs de santé et leur sévérité, arrondi stochastique de K (SM1), ordre d'évaluation des alternatives sous impulsivité (SM6), tirage de la population initiale [V3]. Une graine maître ; des flux aléatoires séparés par composant (initialisation, travail, santé, cognition, scénarios) et par foyer, dérivés par `numpy.random.SeedSequence.spawn`. Ajouter un composant ne modifie donc pas les tirages des autres, et une population donne les mêmes résultats quel que soit l'ordre des foyers.
+
+**Collectives.** Le `HouseholdAgent` est un **collectif imposé, non émergent** (fermé).
+
+**Observation.** À chaque pas : toutes les variables d'état individuelles et du foyer ; pour chaque décision, **les alternatives évaluées, celle retenue et la raison** (seuil atteint ou repli lexicographique), ce qui sert l'explicabilité ; le Ledger complet ; les sorties NTA des deux modules. Stockage en Parquet. Les patterns sont calculés hors modèle (`analysis/patterns.py`).
+
+### 4.2 ODD+D — les six questions sur le sous-modèle de décision
+
+| Question | Réponse |
+|---|---|
+| **Quelle théorie de la décision ?** | Satisficing à seuil d'aspiration (Simon 1955), non compensatoire. [V2] Raisonnement pratique BDI dégradé : bibliothèque de plans, intentions persistantes. [V3] Modulation affective des paramètres du processus |
+| **Quelle rationalité ?** | Limitée, et limitée **différemment selon l'âge** : recherche bornée (K), horizon borné (H), impulsivité (ι). L'agent s'arrête au premier candidat satisfaisant, il n'optimise pas |
+| **D'où viennent les préférences ?** | D'une hiérarchie de besoins (vitaux, éducation, autres) dont les exigences dépendent de l'âge (échelle d'équivalence) et d'aspirations initiales fixées par profil. [V2] Elles s'adaptent avec l'expérience et l'ensemble des buts s'élargit avec l'âge |
+| **Quelle information ?** | Partielle, filtrée par l'âge (Sensing) ; anticipations naïves ; pas d'information sur les autres foyers |
+| **Comment l'hétérogénéité est-elle représentée ?** | Par les paramètres seuls : `ProfileSchedule(âge)` × dotations initiales × statut. **Une seule règle de décision pour tous** |
+| **Apprentissage ou adaptation ?** | Adaptation de l'aspiration [V2] ; aucun apprentissage de règles ; maturation par l'âge |
+
+---
+
+## 5. Initialization
+
+### 5.1 Foyer stylisé (expériences E1 à E6)
+
+Le foyer est **stylisé, pas modal**, pour deux raisons distinctes :
+- **démographique** : une descendance d'environ 4 enfants est cohérente avec un ISF de 4,0 en 2023. L'ISF est un indicateur de période et ne dit pas combien d'enfants vivent sous un toit ;
+- **de modélisation** : l'étalement des âges maximise la variété cognitive à t = 0.
+
+| Membre (étiquette) | Âge t=0 | Sexe | Statut t=0 | Secteur | Éducation | Particularité |
+|---|---|---|---|---|---|---|
+| Père — **chef de ménage** | 48 | M | occupé | ⚑ informel | ⚑ EHCVM | Détient les actifs et la dette (convention NTA) |
+| Mère | 42 | F | ⚑ occupée (informel) | ⚑ informel | ⚑ EHCVM | — |
+| Aîné | 21 | ⚑ M | étudiant | aucun | 13 ans | Dette d'études `personal_debt₀` ⚑ |
+| Adolescent | 15 | ⚑ F | scolarisé | aucun | 8 ans | — |
+| Enfant | 8 | ⚑ M | scolarisé | aucun | 2 ans | — |
+| Bébé | 1 | ⚑ F | trop jeune | aucun | 0 | — |
+
+**Règles d'initialisation**
+- `age_m = 12 × âge` exactement (déterministe pour le foyer stylisé).
+- **Revenus :** salaire mensuel équivalent temps plein prédit par l'équation de gains (SM2) aux caractéristiques du membre. Heures : père 1,0 ; mère selon statut.
+- **Stocks du foyer :** `cash₀` = un mois de dépenses de référence ; `assets₀` et `debt₀` = médianes EHCVM des ménages de composition comparable (couple et 3 à 5 enfants dont au moins un de moins de 5 ans).
+- **Santé :** `h₀ = h*(âge)`, personne malade.
+- **Cognition :** profil = `ProfileSchedule(âge)` ; `aspiration[k] = A₀(âge)` ; [V2] croyances initialisées sur l'état observé à t = 0, mémoire vide, aucune intention ; [V3] émotions à 0, humeur à 0.
+- **Mise en commun :** `pooling` père = 1,0 ; mère = π_m ; aîné = π_a (CALIBRÉ).
+- **Graine :** une graine maître par run, enregistrée dans les métadonnées ; flux dérivés comme en §4.1 (Stochasticity).
+- **Stochastique à l'initialisation :** rien pour le foyer stylisé. Tout l'aléa vient de la dynamique.
+
+**Garde-fou d'implémentation.** Toute valeur marquée ⚑ ou issue de l'EHCVM vit dans `config/` sous une clé explicite. Le chargeur **refuse de démarrer** si une valeur reste au marqueur `TODO_EHCVM`, pour qu'aucun nombre provisoire ne se retrouve silencieusement dans un résultat.
+
+### 5.2 Population de foyers [V3]
+
+- N foyers (N ∈ {100 ; 1 000}) tirés avec remise dans l'EHCVM 2021-2022 selon les poids d'échantillonnage.
+- Chaque foyer reprend sa **composition réelle** : taille, âges, sexes, lien au chef, statut, éducation, secteur. Il peut donc être étendu ou polygame. Les étiquettes de rôle valent `autre` hors du noyau, ce qui est sans conséquence puisque le rôle n'est pas une clé de comportement.
+- Le chef est le chef déclaré dans l'enquête.
+- Revenus : déclarés si disponibles, sinon prédits par l'équation de gains. Actifs, dette et transferts reçus : valeurs du ménage.
+- Âges exacts : `age_m = 12 × âge + U{0..11}` (flux `init`).
+- Graine fille par foyer, indépendante de l'ordre de tirage.
+
+*Alternatives écartées :* population synthétique par IPF ou méthodes combinatoires (plus fidèle aux marges, mais coûteuse et inutile tant que les microdonnées sont accessibles) ; N copies du foyer stylisé (aucune hétérogénéité, donc aucun profil par âge exploitable).
+
+---
+
+## 6. Input data
+
+Le modèle n'utilise **aucune série temporelle externe** pendant la simulation : l'environnement est stationnaire hors scénarios. Les données servent à l'initialisation, au paramétrage direct et aux cibles.
+
+| Source | Usage | Rôle | Remarque |
+|---|---|---|---|
+| **EHCVM 2021-2022**, ANSD | Composition, âges, éducation, statut, secteur, revenus, actifs, dette, transferts reçus, coûts de scolarité par niveau, morbidité déclarée par âge | Initialisation + paramétrage direct (équation de gains, taux d'emploi, `p_sick(a)`, transferts inter-ménages, coûts EDUC) | Le module santé (maladie déclarée sur la période de référence) [À VÉRIFIER] |
+| **Profils NTA Sénégal**, CREFAT, `config/nta_targets/senegal_2011.yaml` | P1, P2, P3, P4 (part transferts) | **Cibles uniquement** | Estimés sur l'ESPS-2, **année de référence 2011**. Ne jamais écrire « profils 2016 » |
+| Profils NTA de consommation **publique** par âge (même source) | Imputation de Cg (SM14) | Paramétrage direct | C'est pourquoi P3 porte sur **Cf seul** |
+| Littérature | λ = 2,25, α = 0,88, γ = 0,61 (Tversky & Kahneman 1992) ; d = 0,5 (ACT-R) ; ancres d'impulsivité (Steinberg) | FIXÉ | — |
+| Paramètres institutionnels | Âge légal de retraite (60 ans, régime général [À VÉRIFIER]), taux de pension, taux de TVA (18 % [À VÉRIFIER]) | DIRECT | — |
+| Scénarios | Allocation familiale : barème du Programme national de bourses de sécurité familiale [montant À VÉRIFIER] ; perte d'emploi ; gratuité des soins ; choc de prix | Entrées de scénario | `config/scenarios/` |
+
+**Conséquence** (rappel fermé) : dix ans séparent les cibles des données d'initialisation. On calibre sur des âges de bascule et des ratios sans unité, jamais sur des niveaux en FCFA.
+
+---
+
+## 7. Submodels
+
+Chaque sous-modèle indique : **ce qu'il fait · forme · paramètres · théorie · alternative écartée · couche**. Les sous-modèles sont listés dans l'ordre d'exécution du §3.
+
+### SM1 — Vieillissement et maturation cognitive [V1]
+
+**Ce qu'il fait.** Fait avancer l'âge et recalcule les capacités cognitives. Il ne touche **jamais** au contenu cognitif (croyances, désirs, intentions, mémoire, aspirations courantes).
+
+**Forme.**
+- `age_m ← age_m + 1` ; `a = age_m / 12`.
+- Pour chaque paramètre p de `ProfileSchedule`, avec des ancres (a_j, p_j) triées : `p(a) = p_j + (p_{j+1} − p_j)·(a − a_j)/(a_{j+1} − a_j)` pour a ∈ [a_j, a_{j+1}] ; constant au-delà de la dernière ancre.
+- Paramètres entiers (K, M, R) : **arrondi stochastique** `p = ⌊p̃⌋ + Bernoulli(p̃ − ⌊p̃⌋)`, tiré à chaque usage (flux `cognition`). L'espérance varie ainsi continûment avec l'âge, sans saut à âge fixe.
+- [V2] **Ouverture des désirs** : un désir d est actif si `a ≥ a_min(d)` (catalogue en SM7). Un désir qui s'ouvre entre dans la liste ; rien n'est effacé.
+- [V2] Si M diminue (cas improbable), les épisodes de plus faible activation sont évincés.
+- **Transitions de statut liées à l'âge** : à 6 ans, inscription à la rentrée suivante (décision du chef, SM10) ; à 15 ans, entrée possible sur le marché du travail si non scolarisé (SM2) ; retraite (SM2).
+
+**Pourquoi c'est la réponse à « le bébé devient-il un autre agent ? ».** Non : c'est **le même agent**. Ses **capacités** (K, H, ι, M, R, β, perception) suivent l'âge ; son **contenu** (ce qu'il croit, veut, a vécu, vise) est son histoire et persiste. L'adolescent de la fin de simulation garde la mémoire et les aspirations façonnées par les rationnements subis enfant, ce qui est exactement le canal de P7.
+
+**Théorie.** Gradation réactif → délibératif comme continuum de capacités ; développement de la sensibilité à la récompense (Steinberg).
+
+*Alternatives écartées :*
+- **Paliers par stade** (profils bébé, enfant, ado, adulte commutés à des âges seuils) : chaque bascule crée une discontinuité de comportement à âge fixe, qui se lit ensuite comme un âge de bascule du LCD. P1 étant une cible de calibration, on calibrerait un artefact.
+- **Apprentissage par l'expérience** (profil construit par le vécu) : rouvre la décision fermée « aucun apprentissage », demande un mécanisme d'apprentissage à justifier et à valider, et brouille l'interprétation (les capacités dépendraient de la trajectoire).
+- **Recréation d'un nouvel agent à chaque stade avec transfert d'état** : équivalent aux paliers, avec en plus un risque de perte d'état à la copie.
+
+### SM2 — Environnement : marché du travail, chocs, transferts [V1]
+
+**Équation de gains** (DIRECT, EHCVM), salaire mensuel équivalent temps plein :
+`ln w = b₀ + b_e·educ + b_x·exp + b_x2·exp² + b_F·[sexe = F] + b_inf·[informel]`, avec `exp = max(0, a − educ − 6)`.
+Revenu acquis au pas t : `yl = w × hours × wc` si occupé, sinon 0.
+
+**Transitions d'emploi** (mensuelles, flux `labour`) :
+- occupé → chômeur avec `p_loss(secteur)` (EXPLORÉ ; ⚑ valeurs de littérature) ;
+- chômeur en recherche → occupé avec `p_find(groupe)`, dérivé de la relation de flux stationnaire `p_find = p_loss·e/(1 − e)`, où e est le taux d'emploi observé du groupe (âge × sexe × éducation, EHCVM). Le secteur à l'embauche est tiré selon la part informelle du groupe ;
+- **emploi informel de subsistance** toujours accessible à partir de 15 ans si `wc > 0,3` : salaire `w_sub = ω_sub × w_inf` (plan PL2).
+
+**Retraite.** Secteur formel : passage au statut « retraité » à l'âge légal a_ret, avec pension `= τ_pens × dernier salaire` (transfert public). Secteur informel : pas de retraite forcée ; l'offre de travail décroît via `wc` (SM3).
+
+**Travail des enfants.** Exclu avant 15 ans. ⚑ *Alternative laissée ouverte :* travail informel des enfants non scolarisés, empiriquement présent au Sénégal.
+
+**Chocs de santé** (flux `health`) : `sick ← Bernoulli(p_sick(a))` (DIRECT), `severity ~ U(ξ_min, ξ_max)`.
+
+**Transferts entre ménages** (DIRECT, EHCVM) : entrée mensuelle versée au chef avec probabilité `p_rem`, montant tiré dans la distribution observée. Ils sont enregistrés comme transferts privés inter-ménages reçus.
+
+**Prix.** Constants en baseline (FCFA 2021). Les scénarios peuvent appliquer un choc multiplicatif au pas t_s.
+
+**Scénarios** (`config/scenarios/`) : `baseline` · `chomage_pere` (perte d'emploi forcée à t_s) · `maladie` (choc de santé forcé de sévérité 0,8) · `allocation_familiale` (transfert public monétaire au chef, selon le barème réel) · `gratuite_soins` (le coût des soins passe à 0 et Cg santé augmente d'autant) · `choc_prix`.
+
+*Alternatives écartées :* marché du travail à salaires endogènes (hors sujet pour un foyer, et instable en population sans interaction) ; probabilités de transition estimées sur panel (aucun panel EHCVM disponible).
+
+### SM3 — Santé et capacité de travail [V1]
+
+- Santé de référence : `h*(a) = 1 − η_old·max(0, a − 50)`.
+- Si non malade : `h ← h + ρ_h·(h*(a) − h)`.
+- Si malade et soigné (dépense de soins ≥ `c_care·severity`) : guérison avec probabilité `p_rec_T`, et `h ← h + γ_care·(h* − h)`.
+- Si malade et non soigné : `h ← h − κ_U·severity` ; guérison spontanée avec probabilité `p_rec_U < p_rec_T`.
+- Malnutrition : si `s_ALIM < φ_sub`, `h ← h − κ_F·(φ_sub − s_ALIM)`.
+- `h` est borné à [0, 1].
+- Capacité de travail : `wc = h × g(a)`, avec `g = 0` avant 15 ans, montée linéaire de 0,5 à 1 entre 15 et 18 ans, 1 de 18 à 55 ans, puis décroissance linéaire jusqu'à 0,3 à 75 ans.
+
+**Paramètres :** η_old, ρ_h, γ_care, κ_U, κ_F, p_rec_T, p_rec_U (FIXÉ ou DIRECT) ; c_care (DIRECT, coût moyen d'un épisode de soins).
+
+*Alternative écartée :* santé multidimensionnelle (physique et mentale séparées). La dimension mentale passe par l'affect en V3, sans variable de santé mentale distincte.
+
+### SM4 — Besoins, exigences et satisfaction [V1]
+
+**Catégories :** ALIM (vital jusqu'au seuil de subsistance), SANTÉ (vital en cas de maladie), EDUC (si inscrit), AUTRES (habillement, communication, loisirs). Le **logement et l'énergie** forment une charge fixe du foyer `F_house`, payée avant toute allocation et répartie entre membres par échelle d'équivalence pour les NTA (SM14).
+
+**Exigence par âge :** `r_k(a) = r_k^ref × e_k(a)`, avec l'échelle d'équivalence paramétrique
+`e_k(a) = e0_k + (1 − e0_k)·min(1, a/a_ad)` pour a < 60, puis `e_k(a) = 1 − e_old·(a − 60)` au-delà.
+Les paramètres `e0_ALIM`, `e0_AUTRES`, `a_ad`, `e_old` sont **CALIBRÉS sur P3**. Les montants `r_k^ref` d'un adulte sont DIRECT (EHCVM, consommation par équivalent adulte).
+- EDUC : `r_EDUC` = coût de scolarité du niveau (DIRECT), si inscrit.
+- SANTÉ : `r_SANTÉ = r_routine(a) + [sick]·c_care·severity`.
+
+**Satisfaction réalisée :** `s_k = min(1, x_k / r_k)` pour chaque besoin actif.
+**Part vitale :** `φ_sub·r_ALIM` + soins si malade.
+
+*Alternatives écartées :*
+- **Importer le profil NTA de consommation par âge comme exigence** : P3 deviendrait trivialement reproduit, donc ni calibrable ni validable (critique n° 3).
+- **Hiérarchie de Maslow à cinq niveaux** : non opérationnalisable en montants. On n'en garde que l'ordre de priorité (vital, puis éducation, puis autres).
+- **Besoins en stock qui se dégradent** (faim accumulée) : plus réaliste, mais double la dynamique sans pattern qui l'exige. La santé est le seul stock.
+
+### SM5 — Perception [V1]
+
+Construit un objet `Percept` en lecture seule :
+- état propre : exact ;
+- prix et statut d'emploi : exacts ;
+- `ration_ratio` du pas précédent : exact ;
+- budget du foyer : rien avant 12 ans ; signal binaire « serré / normal » de 12 à 17 ans (« serré » si la couverture moyenne du pas précédent est < 0,9) ; valeur exacte à partir de 18 ans ;
+- dette du foyer : à partir de 18 ans ;
+- **chef de ménage** : budget, dette, créances et **toutes les demandes** du pas, exactement.
+
+[V2] Les croyances (SM7) lissent ces observations. [V3] Aucune distorsion perceptive par l'affect : l'affect agit sur la décision, pas sur la perception (correction n° 1 de la roadmap).
+
+*Alternative écartée :* bruit de perception. Il ajoute un paramètre sans pattern qui l'exige.
+
+### SM6 — Moteur de décision : satisficing paramétré [V1 ; V2 aspiration adaptative et β-δ ; V3 profil modulé]
+
+**Interface unique** — le seul point polymorphe du code :
+`decide(domaine, candidats, évaluer, critères, seuils, profil_effectif, rng) → (choix, journal)`.
+Un même moteur sert **tous** les domaines : usage du temps, demande de consommation, recours aux soins, allocation du foyer (chef). Il sert aussi tous les âges : le bébé est le cas K = 1, H = 0.
+
+**Algorithme**
+1. **Ordre des candidats.**
+   - [V2] option prescrite par l'intention en cours, s'il y en a une ;
+   - sinon le **statu quo** (option retenue au pas précédent) ;
+   - puis les autres options dans l'ordre du catalogue, mélangé (flux `cognition`) ;
+   - avec probabilité ι_eff, l'option la plus **gratifiante immédiatement** (plus forte consommation ou moindre effort au pas t) est placée en tête.
+2. **Budget de recherche.** `K = arrondi stochastique de K̃(âge)` (SM1), modulé en V3.
+3. **Évaluation.** Pour chaque candidat j ≤ K, on projette chaque critère c sur les mois h = 0..H sous anticipations naïves (V1) ou croyances (V2). On agrège :
+   `v_c = Σ_h ω_h·c_h / Σ_h ω_h`, avec `ω_0 = 1` et `ω_h = β·δ^h` pour h ≥ 1.
+   En V1, β = δ = 1, soit une moyenne simple.
+4. **Arrêt satisficing.** Le premier candidat tel que `v_c ≥ seuil_c` pour **tous** les critères actifs est retenu (raison : « seuil »). La règle est conjonctive, donc non compensatoire.
+5. **Repli.** Si aucun candidat évalué ne passe, on retient celui qui maximise, dans l'ordre lexicographique : le nombre de critères satisfaits, puis les critères pris dans leur ordre de priorité (raison : « repli »).
+6. **Journal.** Candidats évalués, valeurs des critères, choix, raison. Ce journal sert l'explicabilité et le calcul du taux de repli.
+
+**Domaines d'un `PersonAgent`**
+
+| Domaine | Qui | Options | Critères (ordre de priorité) |
+|---|---|---|---|
+| Usage du temps | ≥ 15 ans non scolarisé ; étudiant ≥ 18 ans ; retraité | occupé : {plein 1,0 ; réduit 0,5 ; repos 0} · chômeur : {chercher ; inactif ; emploi de subsistance} · étudiant : {étudier ; étudier + travailler 0,5 ; travailler 1,0 (abandon)} · retraité : {repos ; petit travail 0,5 si wc > 0,3} | **C_ration** : couverture anticipée `ρ̂(o) = min(1, ρ_last + π_i·Δyl(o)/D̄_foyer)` ≥ A_ALIM · **C_santé** : h projeté ≥ A_h · **C_études** : poursuite des études (si étudiant). Ordre : étudiant (études, ration, santé) ; autres (ration, santé) |
+| Demande de consommation | Tous | niveau ℓ ∈ {sub = φ_sub ; norm = 1 ; asp = 1 + α_asp} appliqué à ALIM et AUTRES ; demande `= ℓ·r_k(a)` | **C_besoin_k** : `min(1, ρ̂·ℓ)` ≥ A_k pour chaque k actif · **C_retenue** (si le budget est perçu, ≥ 12 ans) : demande totale ≤ `θ_ret(a) × part équitable du budget perçu` |
+| Recours aux soins | Malade ≥ 18 ans (les mineurs sont soignés par décision du chef) | {se soigner ; reporter} | **C_santé** · **C_retenue** |
+
+**Conséquences voulues.**
+- Un agent qui anticipe un rationnement (ρ_last < 1) **sur-demande** pour l'atteindre, ce qui est réaliste et produit la tension sur le budget.
+- Le bébé (K = 1, H = 0, statu quo = norm) émet une demande égale à son exigence, sans retenue. C'est le stimulus-réponse pur, **sans mandataire parental** : le foyer reçoit la demande du bébé comme celle des autres.
+
+**Aspiration.**
+- [V1] Fixe : `A_k = A₀(âge)`.
+- [V2] Adaptative (boucle B2), après réalisation au TEMPS 3 : `A_k ← A_k + λ_A·(s_k − A_k)`, bornée à [A_min, 1 + α_asp]. ⚑ *Variante explorable :* vitesses asymétriques λ_up ≠ λ_down.
+- [V3] `A_eff = A × modulation` (SM17).
+
+**Actualisation β-δ** [V2]. Implémentée en version **naïve** pour tous les agents. La **sophistication** des parents passe par l'accès aux plans d'engagement (PL8 épargne à durée fixe, non reconsidérée) : la demande d'engagement est la signature comportementale de la sophistication.
+- *Alternative écartée :* équilibre entre « soi présents et futurs » (Laibson 1997 complet). Il est intractable dans un moteur de satisficing.
+
+**Théorie.** Simon (1955) ; Selten (1998) pour l'aspiration adaptative ; Payne, Bettman & Johnson (1993) pour la non-compensation ; Laibson (1997).
+
+*Alternatives écartées :* utilité multi-attributs (MAUT, fiche 1) ; heuristiques rapides et frugales distinctes par âge (plusieurs moteurs, ce qui trahit SQ1) ; apprentissage par renforcement.
+
+### SM7 — État cognitif BDI dégradé [V2]
+
+**Croyances** (`beliefs`), mises à jour par lissage exponentiel `b ← (1 − ω)·b + ω·obs` (ω FIXÉ) :
+- `b_income` : revenu propre attendu ;
+- `b_ration` : taux de couverture attendu ;
+- `b_budget` : marge du foyer, si perçue (SM5) ;
+- `b_job` : sécurité de l'emploi, égale à 1 moins la fréquence des pertes d'emploi rappelées (SM8) ;
+- `b_health` : h exact.
+
+Les croyances remplacent les anticipations naïves dans SM6 et SM10.
+
+**Désirs** — catalogue fermé, filtré par l'âge (SM1) :
+
+| Désir | Âge min. | Condition | Priorité de base |
+|---|---|---|---|
+| NOURRIR | 0 | — | 1,0 |
+| SANTÉ | 0 | — | 1,0 |
+| ÉTUDES | 6 | inscrit ou étudiant, ≤ 25 ans | 0,8 |
+| EMPLOI | 15 | non scolarisé ou études terminées | 0,7 |
+| REMBOURSER | 18 | dette personnelle > 0, ou chef avec dette > 0 | 0,6 |
+| SCOLARISER_ENFANTS | 18 | chef ou conjoint(e) avec enfants de 6–18 ans | 0,8 |
+| SOUTENIR_FOYER | 18 | apporteur de revenu non chef | 0,5 |
+| ÉPARGNER | 18 | — | 0,4 |
+| AUTRES | 3 | — | 0,3 |
+
+Urgence : `u_d = priorité_d × (1 + déficit_d)`, avec `déficit_d = max(0, A − s)` sur le besoin lié au désir. Les désirs actifs sont triés par urgence décroissante.
+
+**Intentions** — engagement **« single-minded »** (Rao & Georgeff 1991). L'agent s'engage dans un plan (SM9) pour le désir le plus urgent si :
+- il n'a pas d'intention en cours ;
+- ou la période de reconsidération R est échue ;
+- ou l'intention en cours est atteinte, jugée impossible (contexte faux), ou a échoué `n_fail` fois.
+
+L'intention agit **uniquement** en plaçant l'option prescrite en tête des candidats de SM6. L'évaluation, elle, est inchangée. La persistance naît donc de l'ordre de recherche, pas d'une contrainte dure.
+
+*Alternatives écartées :* engagement aveugle (blind : l'agent garde son plan même impossible) ; engagement ouvert (open-minded : abandon dès qu'un désir change, donc pas de persistance mesurable en E2) ; BDI complet avec logique modale (coût sans gain pour les patterns visés).
+
+### SM8 — Mémoire bornée à activation [V2]
+
+- **Épisode** : `(t, domaine, option, écart = moyenne(v_c − seuil_c), succès)`.
+- **Activation** (emprunt unique à ACT-R, D5) : `A_e = ln Σ_j (t − t_j + 1)^(−d)`, avec d = 0,5. Chaque réutilisation de la même (domaine, option) ajoute une présentation t_j.
+- **Capacité M** (SM1). Si la mémoire est pleine, on évince l'épisode d'activation minimale.
+- **Rappel** : sont récupérés les épisodes tels que `A_e > τ_ret`.
+
+**Usages :**
+- taux de succès rappelé d'une option, qui ordonne les candidats après l'intention et le statu quo ;
+- taux de succès rappelé d'un plan (SM9) ;
+- `b_job` (SM7).
+
+Le bébé (M = 0) n'a pas de mémoire.
+
+*Alternatives écartées :* mémoire épisodique illimitée (contredit la rationalité limitée et le coût en population) ; architecture ACT-R complète (décalage d'échelle temporelle, D5).
+
+### SM9 — Bibliothèque de plans et replanification [V2]
+
+**Schéma d'un plan :** `(but, contexte, corps, succès, échec, durée max.)`. Le corps est une prescription d'option par domaine, mois après mois.
+
+| Plan | But | Contexte | Corps | Succès / échec |
+|---|---|---|---|---|
+| PL1 CHERCHER_EMPLOI | EMPLOI | chômeur ou inactif ≥ 15 ans | option « chercher » | occupé / 12 mois sans emploi |
+| PL2 EMPLOI_SUBSISTANCE | EMPLOI | ≥ 15 ans, wc > 0,3 | emploi informel à w_sub | occupé / santé < 0,3 |
+| PL3 POURSUIVRE_ÉTUDES | ÉTUDES | étudiant | « étudier » | diplôme / financement refusé 2 rentrées |
+| PL4 ÉTUDIER_EN_TRAVAILLANT | ÉTUDES | étudiant, wc > 0,5 | « étudier + travailler 0,5 » | diplôme / santé < 0,5 |
+| PL5 ABANDON_POUR_TRAVAILLER | EMPLOI | étudiant | « travailler 1,0 », puis recherche | occupé / 12 mois |
+| PL6 REMBOURSER_DETTE_PERSO | REMBOURSER | dette personnelle > 0 | AUTRES au niveau « sub » ; part ϕ_rep de la bourse au remboursement | dette = 0 / revenu nul 6 mois |
+| PL7 DÉSENDETTEMENT (chef) | REMBOURSER | dette foyer > 0 | gabarit G4 en tête | dette ≤ seuil / 2 impayés |
+| PL8 ÉPARGNE_ENGAGÉE (chef, parents) | ÉPARGNER | coussin < b mois | gabarit G6, **non reconsidéré** pendant n_c mois | coussin ≥ b / urgence vitale |
+| PL9 SOINS_À_CRÉDIT | SANTÉ | malade, budget insuffisant | demande de soins prioritaire ; chef : G5 | guéri / plafond de crédit atteint |
+| PL10 SCOLARISER_TOUS (chef) | SCOLARISER_ENFANTS | enfants de 6–18 ans | G1, priorité éducation | tous inscrits / 2 rentrées non financées |
+| PL11 SCOLARISER_SÉLECTIF (chef) | SCOLARISER_ENFANTS | échec de PL10 | G1 avec `education_priority` basculée (cadet ↔ aîné) | au moins un inscrit / aucun |
+| PL12 SOUTENIR_FOYER | SOUTENIR_FOYER | apporteur non chef, ration foyer < A | `pooling` porté à π_high | ration ≥ A / 6 mois |
+| PL13 TRAVAILLER_PLUS | NOURRIR | adulte occupé à temps réduit | « plein 1,0 » | ration ≥ A / santé < 0,4 |
+
+**Replanification.** À l'échec, l'échec est écrit en mémoire, puis l'agent prend le prochain plan applicable au **même** but, ordonné par taux de succès rappelé. Si aucun plan n'est applicable, l'agent revient au satisficing par défaut de SM6, et le pas est journalisé « sans_plan ».
+
+**Indicateur de conception (fiche 2) :** taux de pas « sans_plan ». S'il dépasse 5 %, la bibliothèque est à revoir.
+
+PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du cadet ou soutenir l'aîné endetté ».
+
+*Alternatives écartées :* HTN et GOAP (D4, fiche 2) ; synthèse de plans nouveaux (perspective, Ch. 9).
+
+### SM10 — Allocation du foyer décidée par le chef de ménage [V1 ; V2 négociation ; V3 modulation et régime dégradé]
+
+**Ce qu'il fait.** Au TEMPS 2, le chef de ménage choisit **un gabarit d'allocation** avec son moteur SM6, appliqué au domaine « allocation ». Le foyer exécute ensuite le gabarit retenu.
+
+**Ressources et créances**
+- `R_t = cash_t` (après encaissement des revenus de t−1 et des transferts).
+- Créances prioritaires, payées d'abord : `F_house`, puis le service de la dette `DS = min(cash, intérêts + m·debt)`. Le service impayé passe en `arrears`, ajoutés à la dette.
+
+**Gabarits candidats** (l'espace des options du chef)
+
+| Gabarit | Règle |
+|---|---|
+| **G1 PALIERS** | Vital pour tous → éducation (ordre selon `education_priority`) → reste au prorata des demandes |
+| **G2 VITAL_PRORATA** | Vital pour tous → reste au prorata, sans priorité à l'éducation |
+| **G3 PRORATA** | Toutes les demandes réduites d'un même facteur `R′/ΣD` |
+| **G4 DÉSENDETTEMENT** | G1 précédé d'un remboursement supplémentaire `ρ_x·debt` |
+| **G5 EMPRUNT** | G1 en empruntant pour couvrir entièrement les paliers vital et éducation, dans la limite du crédit |
+| **G6 ÉPARGNE** | G1 en réservant `s_res·R` à l'épargne avant le palier « reste » |
+
+- Chaque gabarit est décliné selon `education_priority` ∈ {cadet d'abord, aîné d'abord, proportionnel}.
+- Au **mois de rentrée** (octobre ⚑), chaque gabarit porte aussi la décision d'inscription de chaque membre de 6 à 25 ans. Par défaut : inscription si le coût passe dans le palier éducation du gabarit.
+- **Dans tous les gabarits**, si la trésorerie ne couvre pas le vital, le foyer puise dans ses actifs puis emprunte dans la limite du crédit (SM12). Au-delà, le vital est réduit au prorata. Cela garantit qu'un gabarit est toujours exécutable.
+- **Prorata du palier « reste »** : poids `w_i = 1` en V1 ; poids de négociation en V2 (ci-dessous).
+
+**Critères du chef** (projetés sur H_chef sous ses anticipations ; ordre de priorité ⚑) :
+
+| Critère | Définition | Seuil |
+|---|---|---|
+| C1 couverture vitale | `min_i` (vital accordé / vital demandé) | A_ALIM du chef |
+| C2 scolarisation | part des coûts EDUC demandés couverte | A_EDUC du chef |
+| C3 dette | dette projetée / (12 × revenu mensuel moyen mis en commun) | ≤ `D_tol` (tolérance du chef, CALIBRÉ) |
+| C4 propres besoins | satisfaction projetée du chef | ses A_k |
+| C5 coussin | trésorerie résiduelle / dépenses mensuelles | ≥ b_buf |
+
+**Ordre des candidats** : statu quo (`last_template`) ; puis, avec probabilité ι_chef, G5 en tête (option la plus gratifiante immédiatement) ; puis catalogue mélangé. [V2] Le plan du chef (PL7, PL8, PL10, PL11) place son gabarit en tête.
+
+**Exécution.** Paiement des créances, puis virement de l'allocation de chaque membre par catégorie, du compte `cash` du foyer vers le membre (écritures du Ledger), puis notification. Mise à jour de `ration_ratio_i = accordé_i / demandé_i`.
+
+**[V2] Négociation.** Les poids du palier « reste » deviennent `w_i = 1 + θ_b·(yl_i / Σ yl adultes)` pour les adultes apporteurs. Les poids des enfants sont multipliés par `(1 + θ_m·part_mère)`, où `part_mère` est la part de la mère dans le revenu mis en commun : le revenu de la mère oriente la dépense vers les enfants (Lundberg & Pollak). θ_b et θ_m sont EXPLORÉS (E6).
+
+**[V3] Modulation.** Le chef décide avec son profil effectif modulé (SM17). Le régime « sphères séparées » est décrit en SM18.
+
+**Théorie.** Ménage à décideur principal (modèle unitaire au sens du décideur, Becker) avec rationalité limitée ; la négociation est inspirée des modèles collectifs, sans hypothèse d'efficacité (D7).
+
+*Alternatives écartées :*
+- **Règle à paliers fixes puis poids** : conservée comme gabarit G1 et comme **bras de comparaison de E6** (« règle fixe » contre « décision du chef »), mais pas comme mécanisme par défaut.
+- **Poids fixes seuls** : aucune hiérarchie des besoins, donc un rationnement du vital irréaliste.
+- **Optimisation Pareto collective** (Chiappori) : incompatible avec la rationalité limitée (D7) ; elle sert de repère ex post en E8.
+- **Mandataire unique « mère coordinatrice »** : ⚑ variante explorable en confiant la décision au conjoint dans le régime dégradé (SM18).
+
+### SM11 — Actions (TEMPS 3) [V1]
+
+Chaque action qui déplace de la valeur écrit **une écriture** au Ledger (SM13).
+
+| Action | Effet | Écritures |
+|---|---|---|
+| Travailler | `yl = w·hours·wc`, acquis au pas t | EMPLOYEURS → `receivable_i` (acquis) ; à t+1 : `receivable_i` → `cash` foyer (part π_i) + `purse_i` (1 − π_i) |
+| Consommer | `x_k` = allocation reçue + dépense de la bourse (AUTRES) | `member_i` → MARCHÉ, catégorie k |
+| Se soigner | dépense SANTÉ ; effet en SM3 | `member_i` → MARCHÉ (santé) |
+| Étudier | dépense EDUC ; si inscrit 10 mois de l'année scolaire, `educ_years += 1` à la fin de l'année | `member_i` → MARCHÉ (éducation) |
+| Bourse personnelle | AUTRES personnels, puis remboursement de la dette personnelle (PL6 ou minimum m_s), le reste est conservé | `purse_i` → MARCHÉ / PRÊTEURS |
+
+La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le coussin `c_buf` est versé en `assets` (épargne du foyer).
+
+### SM12 — Épargne, actifs et dette [V1]
+
+- **Revenu des actifs** : `Ya = r_a·assets`, versé au foyer.
+- **Intérêts** : `r_d·debt`, dus au pas suivant ; service en SM10.
+- **Plafond de crédit** : `L = κ·Ȳ₁₂`, où `Ȳ₁₂` est la moyenne mensuelle du revenu mis en commun sur 12 mois (κ DIRECT ou EXPLORÉ).
+- **Ordre de financement d'un déficit** : trésorerie → actifs (désépargne) → emprunt dans la limite de `L − debt`. L'emprunt est réservé au vital, sauf avec le gabarit G5.
+- **Dette d'études** de l'aîné : taux r_s, minimum de remboursement m_s, financée par la bourse personnelle.
+- **Équation de la dette** (testée en I6) : `debt_{t+1} = debt_t + emprunt_t + intérêts_t − remboursements_t`.
+
+*Alternative écartée :* tontines et crédit informel explicites. Réalistes, mais ce sont des interactions entre ménages, donc une extension (même famille que ⚑ D-23).
+
+### SM13 — Ledger et invariants [V1]
+
+**Plan de comptes** (partie double) : `cash`, `assets`, `debt` (passif), `arrears`, `receivable_i`, `purse_i`, `member_i` (compte de passage de l'allocation), `personal_debt_i`. Comptes extérieurs : EMPLOYEURS, MARCHÉ, ÉTAT, PRÊTEURS, AUTRES_MÉNAGES, FINANCE.
+
+**Écriture :** `(t, débit, crédit, montant, catégorie, agent)`, avec `montant ≥ 0`.
+
+**Invariants** (vérifiés à chaque pas ; une violation lève une exception et **arrête le run** ; tolérance `ε = 1e−9 × total des flux du pas`) :
+
+| # | Invariant |
+|---|---|
+| I1 | Partie double : la somme des soldes de tous les comptes, extérieurs compris, est nulle |
+| I2 | Patrimoine : `Δ(cash + assets + Σ receivable + Σ purse − debt − arrears − Σ personal_debt) = Yl + Ya + transferts publics monétaires + transferts inter-ménages nets − C − intérêts` |
+| I3 | Identité NTA par personne, module comportemental (SM14) |
+| I4 | Identité NTA par personne, module imputé (SM15) |
+| I5 | Les transferts intra-ménage nets somment à zéro dans chaque foyer, pour chaque module |
+| I6 | Équation de la dette (SM12) exacte |
+| I7 | `cash`, `purse_i` ≥ −ε ; `debt` ≤ `L` + `arrears` |
+
+*Alternatives écartées :* calcul des NTA à partir d'instantanés d'état (fuites comptables introuvables) ; invariants en simple avertissement (fuite silencieuse, risque R7).
+
+### SM14 — Couche NTA, module `accounts` (transferts comportementaux) [V1]
+
+Calculée **à partir du Ledger seul**, en lecture seule, pour chaque personne i et chaque pas t :
+
+- `Yl_i` = revenu du travail acquis (les pensions n'en font pas partie) ;
+- `Cf_i` = consommation propre (allocation et bourse) + part de `F_house` selon `e_i / Σ e` ;
+- `Cg_i` = consommation publique en nature imputée : éducation publique par élève selon le niveau, plus santé publique par âge (profil public NTA renormalisé, DIRECT) ;
+- **Transferts publics :** `τg⁺_i = Cg_i + pension_i + transferts monétaires` (ces derniers sont attribués au chef) ; `τg⁻_i = tva/(1 + tva)·Cf_i` ;
+- **Transferts privés inter-ménages :** reçus, attribués au chef ;
+- **Transferts intra-ménage comportementaux**, sous la convention NTA selon laquelle le chef possède le pot commun :
+  - membre non chef : `τ⁻_i = revenu mis en commun`, `τ⁺_i = allocation reçue + part de F_house` ;
+  - chef : la contrepartie exacte (I5) ;
+- **Réallocations par les actifs :** `Ya_i − S_i`. Pour le chef : `Ya = r_a·assets − intérêts`, et `S` = variation du patrimoine du foyer. Pour les autres : `Ya = 0`, `S_i = Δ purse_i + Δ receivable_i − Δ personal_debt_i` ;
+- **Identité contrôlée (I3) :** `Cf_i + Cg_i − Yl_i = (τ⁺_i − τ⁻_i) + (Ya_i − S_i)`, où τ regroupe les transferts publics, inter-ménages et intra-ménage ;
+- `LCD_i = Cf_i + Cg_i − Yl_i`.
+
+**Agrégation.** Profils annuels par âge révolu, par tête, normalisés par le Yl moyen des 30–49 ans de la population simulée.
+
+### SM15 — Couche NTA, module `imputation` (règle du manuel) [V1]
+
+Le module ignore l'allocation réelle et applique la convention d'imputation [À VÉRIFIER, mot pour mot, contre le manuel ONU 2013, chapitre sur les transferts privés] :
+
+1. Revenu disponible : `DI_i = Yl_i + τg⁺_i(monétaire) − τg⁻_i + inter-ménages_i` (ces derniers sont nuls pour les non-chefs).
+2. Déficit : `d_i = Cf_i − DI_i`.
+3. Entrées imputées : `τimp⁺_i = max(0, d_i)` ; on note `T = Σ τimp⁺`.
+4. Sorties imputées : les membres en surplus `u_i = max(0, −d_i)` financent T au prorata de leur surplus. Si `Σ u < T`, le reliquat est financé par le chef au moyen de réallocations par les actifs.
+5. Identité contrôlée (I4) et nullité des transferts nets (I5).
+
+**Résultat du mémoire :** l'écart `Δτ_i = τ_comportemental − τ_imputé`, agrégé par âge (Ch. 8). Formulation prudente exigée : « cette comparaison est étudiée ici », pas « personne ne l'a faite ».
+
+*Alternative écartée :* utiliser cette règle comme mécanisme d'allocation (fiche 3).
+
+### SM16 — Appraisal et état affectif [V3]
+
+Exécuté au TEMPS 1.4, pour tout agent d'au moins 3 ans (avant, l'affect n'aurait aucun levier de modulation, puisque K = 1 et H = 0).
+
+- **Pertinence et désirabilité :** écarts `g_k = max(0, A_k − s_k)` pondérés par l'urgence des désirs (V2) ou par la priorité de base. Menace : `Θ = Σ u_k g_k / Σ u_k`.
+- **Menace anticipée :** `Θ̂`, la valeur de Θ projetée sur H pour le statu quo (réutilise l'évaluation de SM6).
+- **Contrôlabilité** (≥ 18 ans) : `c = clip(w₁·coussin/b_ref + w₂·(L − debt)/L + w₃·b_ration, 0, 1)`. Mineurs : `c = b_ration`.
+- **Émotions**, chacune selon `e ← (1 − λ_e)·e + λ_e·stimulus` :
+
+| Émotion | Stimulus |
+|---|---|
+| stress σ | `ς·Θ·(1 − c)` |
+| peur φ | `ς·Θ̂·(1 − c)` |
+| colère α | `max(0, b_ration − ration_ratio)` (attente déçue par l'allocation ; jamais calculée pour le chef) |
+| joie j | `max(0, moyenne_k(s_k − A_k))` |
+| fatigue f | `hours·(1 − h)` |
+
+- **Humeur :** `m ← (1 − λ_m)·m + λ_m·(j − (σ + φ + α)/3)`, bornée à [−1, 1].
+- **Paramètres :** ς (CALIBRÉ), λ_e et λ_m (FIXÉ), w₁..w₃ (FIXÉ).
+
+**Théorie.** Appraisal primaire et secondaire (Lazarus) ; EMA (Marsella & Gratch 2009) simplifié.
+
+*Alternatives écartées :* OCC avec ses 22 types d'émotion (état de l'art) ; EMA complet (plans causaux explicites) ; affect produisant une utilité (D6).
+
+### SM17 — Modulation : profil cognitif effectif [V3]
+
+`EffectiveProfile = ProfileSchedule(âge) × modulation` :
+
+| Paramètre | Modulation | Justification |
+|---|---|---|
+| H | `H·(1 − μ_H·σ)` | La rareté réduit la bande passante et produit un effet tunnel (Mani et al. 2013) |
+| K | `max(1, K·(1 − μ_K·max(σ, f)))` | Charge cognitive |
+| ι | `min(1, ι + μ_ι·α)` | La colère favorise l'impulsivité |
+| A_k | `A_k·(1 − μ_A·max(0, −m))` | Humeur négative durable → résignation |
+| β | `β·(1 − μ_β·σ)` | Le stress accroît le biais pour le présent |
+| λ (CPT) | `λ·(1 + μ_λ·φ)` | La peur accroît l'aversion aux pertes |
+
+Les μ sont EXPLORÉS en E4 ; μ_H et μ_K sont prioritaires. **L'affect ne produit aucune utilité** : il ne change que la manière de chercher, jamais ce qui est cherché.
+
+**Boucle B3 testée (E4) :** contrainte → σ ↑ → H et K ↓ → décisions myopes (sous-épargne, abandon d'études, emprunt) → contrainte ↑.
+
+*Alternative écartée :* modulation par commutation de mode (Consumat). Elle produit des seuils discrets, alors qu'on veut un continuum cohérent avec SM1.
+
+### SM18 — Régime dégradé « sphères séparées » [V3]
+
+- **Déclenchement :** stress moyen du chef et du conjoint > σ_crit pendant n_crit mois consécutifs.
+- **Effet :** `pooling` du conjoint ramené à π_sep ; le conjoint alloue lui-même sa bourse aux demandes ALIM et EDUC des enfants, avec **son propre moteur SM6** (domaine « allocation », restreint aux enfants) ; le chef alloue le reste.
+- **Sortie :** stress moyen < σ_exit pendant n_crit mois.
+- **Indicateur :** fréquence et durée des épisodes ; effet sur la scolarisation (P7).
+
+**Théorie.** Lundberg & Pollak (1993).
+
+*Alternative écartée :* scission du ménage (démographie endogène, hors périmètre).
+
+### SM19 — Décision sous risque (CPT) sur quatre décisions binaires [V3]
+
+**Décisions concernées :** emprunter pour du non-vital (G5 pour le chef) · poursuivre ses études ou travailler (aîné) · se soigner à crédit · accepter l'emploi de subsistance ou continuer à chercher.
+
+Pour ces décisions seulement, SM6 ajoute un critère **C_risque**. Chaque option est une loterie à deux issues, `(x₁, p ; x₂, 1 − p)`, en écart de revenu ou de satisfaction projetés par rapport au statu quo. Exemple : diplôme → emploi formel avec probabilité `p_formel(educ)`, DIRECT. Le critère exige `V_CPT(option) ≥ V_CPT(statu quo)`, avec :
+- `v(x) = x^α` pour les gains, `−λ(−x)^α` pour les pertes ;
+- `w(p) = p^γ / (p^γ + (1 − p)^γ)^(1/γ)` ;
+- α = 0,88 ; λ = 2,25 ; γ = 0,61 (FIXÉ, Tversky & Kahneman 1992) ; λ modulé par la peur (SM17).
+
+*Alternative écartée :* CPT comme mode de décision général (D2 de la roadmap : le risque est une sous-routine, pas un mode).
+
+### SM20 — Population de foyers et niveaux cognitifs [V3]
+
+- N foyers initialisés selon §5.2, **sans interaction entre eux** ; exécution parallèle par lots (un processus par lot, graines filles).
+- Paramètre global `cognitive_level` ∈ {V1, V2, V3}, qui choisit l'implémentation du moteur appelée derrière l'interface unique de SM6. C'est **la seule raison d'être du polymorphisme**, et elle sert E9 (dégradation cognitive contrôlée).
+- Sorties : profils NTA agrégés, Gini des revenus par tête, taux de pauvreté, distribution dette/revenu (P1 à P6).
+
+---
+
+## Annexe A — Registre des décisions et alternatives écartées
+
+| # | Décision retenue | Alternatives écartées | Raison principale |
+|---|---|---|---|
+| D-01 | Un seul `PersonAgent` ; le rôle est une étiquette | Sous-classes par membre ; rôle comme clé de comportement | SQ1 ; la maturation l'exige |
+| D-02 | **Maturation continue** par ancres interpolées, contenu cognitif persistant | Paliers par stade ; apprentissage par l'expérience ; recréation d'agent par stade | Pas d'artefact à âge fixe sur P1 ; « aucun apprentissage » préservé |
+| D-03 | Arrondi stochastique des paramètres entiers | Arrondi déterministe | Supprime les sauts à âge fixe |
+| D-04 | Satisficing conjonctif, moteur unique pour tous les domaines | MAUT ; heuristiques par âge ; apprentissage par renforcement | Fiche 1 ; non-compensation |
+| D-05 | **Allocation décidée par le chef** via SM6 sur gabarits | Paliers puis poids fixes (gardé en G1 et en bras de E6) ; poids fixes ; optimisation Pareto ; mandataire « mère » | Choix de l'auteur du 15/11 ; réalisme du chef de ménage ; une seule règle de décision |
+| D-06 | Ordonnancement en 3 temps, TEMPS 1 synchrone | Asynchrone aléatoire ; action avant allocation | Biais d'ordre ; dépenses non financées |
+| D-07 | Revenu acquis à t, encaissé à t+1 | Revenu disponible dans le même pas | Évite l'inversion action/allocation |
+| D-08 | Exigences par échelle d'équivalence calibrée sur P3 | Profil NTA de consommation injecté | Circularité |
+| D-09 | P3 comparé sur Cf seul | Cf + Cg | Cg est imputé depuis la même source |
+| D-10 | P2 : salaires DIRECT, participation endogène | Profil Yl injecté | Circularité |
+| D-11 | BDI dégradé, engagement single-minded, intention = ordre des candidats | BDI complet ; blind ; open-minded | Persistance mesurable (E2), coût faible |
+| D-12 | Mémoire à activation ACT-R, capacité M | Mémoire illimitée ; ACT-R complet | D5 |
+| D-13 | Bibliothèque de 13 plans + replanification | HTN, GOAP ; synthèse de plans | Fiche 2 |
+| D-14 | β-δ naïf + plans d'engagement pour la sophistication | Équilibre intrapersonnel complet | Intractable en satisficing |
+| D-15 | NTA en mesure seule, deux modules | Règle NTA comme mécanisme | Fiche 3 |
+| D-16 | Ledger en partie double, invariants bloquants | Instantanés d'état ; avertissements | Risque R7 |
+| D-17 | Affect = modulation continue des paramètres | Utilité affective ; commutation de mode | D6 ; continuum cohérent avec D-02 |
+| D-18 | Appraisal simplifié à 5 émotions + humeur | OCC 22 types ; EMA complet | Coût, état de l'art |
+| D-19 | CPT sur 4 décisions binaires | CPT général | Le risque est une sous-routine |
+| D-20 | Retraite formelle à l'âge légal + pension ; informel par déclin de wc | Ignorer la retraite | Le père atteint 68 ans dans l'horizon |
+| D-21 | Transferts entre ménages exogènes (DIRECT) | Les ignorer | Poids des transferts privés reçus au Sénégal ; P4 |
+| D-22 | Population tirée de l'EHCVM, compositions réelles | IPF ; copies du foyer stylisé | Microdonnées disponibles ; hétérogénéité |
+| D-23 | ⚑ Aucune interaction entre foyers (provisoire) | Réseau de parenté ou tontines minimales | Voir Annexe D |
+| D-24 | Cohorte fixe : pas de naissance, de décès ni de départ de l'aîné | Démographie endogène ; départ en V3 | Hors périmètre ; limite discutée au Ch. 9 |
+| D-25 | Un seul document ODD balisé par couche | Quatre ODD séparés | Cohérence (Grimm et al. 2020) |
+
+---
+
+## Annexe B — Synthèse critique des documents de travail
+
+Documents confrontés : proposition de sujet · roadmap v2 du 17 septembre · ODD-V0 (entrées tranchées) · gabarits V1 à V3 · le PDF « Description du modèle selon le protocole ODD », qui est vide. Chaque point est soit **intégré** dans ce document, soit marqué ⚑ en Annexe D.
+
+| # | Constat | Où | Traitement |
+|---|---|---|---|
+| 1 | Le PDF ODD est une page blanche (export Google Docs sans contenu) ; il n'a pas pu être comparé | PDF | Envoyer le bon export si une version existe ailleurs |
+| 2 | « 20 ans, insuffisant pour la retraite » est faux : le père atteint 68 ans et la mère 62 ans à t = 240. La seconde bascule du LCD et les transferts ascendants (enfants → parents) sont dans l'horizon | Roadmap D12 | Intégré : SM2 (retraite), P1, P7 |
+| 3 | Circularité : la roadmap paramètre directement les profils NTA de consommation (§13.6) **et** calibre sur P3 ; même risque pour P2 | Roadmap §13.6 vs §13.1 | Intégré : D-08, D-09, D-10 |
+| 4 | P1 à P3 sont des profils par âge : ils n'existent qu'en population. La population est donc une condition de la **calibration**, pas seulement de la validation | Roadmap §14 | Intégré : §1.3 ; population spécifiée dès ce document (SM20) |
+| 5 | La SQ4 promet une émergence « à la Schelling », mais aucune version n'a d'interaction entre foyers : les profils agrégés sont une **agrégation**, pas une émergence | Sujet §7.3 vs roadmap §8 | ⚑ D-23 |
+| 6 | « Learning : aucun » tout en adoptant une aspiration adaptative, que Grimm et al. peuvent lire comme un apprentissage | ODD-V0 §4 vs roadmap V2 | Intégré : formulation en §4.1 |
+| 7 | Le tableau du sujet décrit l'enfant avec « apprentissage » | Sujet §3 | Remplacé par la maturation (SM1) ; corriger le sujet |
+| 8 | Les rôles du sujet (« pourvoyeur », « décideur ») risquent de devenir des clés de comportement, ce qui empêcherait la maturation | Sujet §3 | Intégré : D-01 |
+| 9 | « Maman : salaire ou travail non rémunéré » : les NTA standard excluent le travail domestique, ce qui affecte P4 (ratio F/H) | Sujet §3 | ⚑ Annexe D (NTTA) |
+| 10 | La santé est une couche du sujet et du V1 de la roadmap, mais absente des entrées tranchées de l'ODD-V0 | ODD-V0 | Intégré : SM3 |
+| 11 | Les transferts reçus d'autres ménages sont absents de tous les documents, alors qu'ils comptent beaucoup dans les budgets sénégalais | Tous | Intégré : D-21 |
+| 12 | Cohorte fixe sur 20 ans : l'aîné aura 41 ans et l'adolescent 35 ans dans le foyer. C'est plausible en ménage étendu, mais à assumer | ODD-V0 §5 | Limite au Ch. 9 ; D-24 |
+| 13 | Le bébé ne peut pas formuler de « demandes priorisées » au sens délibératif | Roadmap TEMPS 1 | Intégré : demande réactive = exigence, sans mandataire |
+| 14 | La règle d'imputation NTA suppose un chef unique, discutable pour les ménages polygames ou étendus, que la population EHCVM contiendra | Fiche 3 | Le générique le supporte ; limite au Ch. 9 |
+| 15 | Le sujet recommande Agents.jl pour l'échelle ; la roadmap l'écarte (D8) | Sujet §7.1 | Cohérent avec E9 : la question d'échelle devient scientifique |
+| 16 | La numérotation du plan du sujet commence à 5 | Sujet §8 | Corriger |
+| 17 | Avec l'allocation décidée par le chef, la V1 dépend déjà de la cognition du chef | Choix du 15/11 | Intégré : §4.1, E1 fixe le profil du chef, E6 le compare à G1 |
+
+---
+
+## Annexe C — Architecture logicielle retenue
+
+Architecture de la roadmap (§9), avec six amendements :
+1. `ProfileSchedule` remplace `CognitiveProfile`.
+2. L'allocation passe par le moteur du chef.
+3. La population existe dès la V1 (N ≥ 1).
+4. Les flux aléatoires sont séparés.
+5. Le polymorphisme porte sur le **niveau cognitif**, pas sur le type de membre.
+6. Le Ledger est en partie double.
+
+```
+family_abm/
+├── config/
+│   ├── profile_schedule.yaml        ancres d'âge × paramètres (§2.3)
+│   ├── economic_params.yaml         gains, transitions, chocs, crédit, F_house, r_k^ref (TODO_EHCVM interdit au chargement)
+│   ├── needs.yaml                   catégories, échelles d'équivalence, φ_sub
+│   ├── household.yaml               gabarits G1–G6, critères du chef, pooling, négociation
+│   ├── plans.yaml                   catalogue PL1–PL13 (données, pas du code)
+│   ├── affect.yaml                  λ, ς, μ, σ_crit [V3]
+│   ├── nta_targets/senegal_2011.yaml
+│   └── scenarios/*.yaml
+├── src/family_abm/
+│   ├── rng.py                       SeedSequence → flux nommés (init, labour, health, cognition, scenario)
+│   ├── config.py                    chargement + validation (pydantic, objets immuables)
+│   ├── agents/
+│   │   ├── person.py                PersonAgent : orchestre son pas, aucune logique métier
+│   │   ├── household.py             HouseholdAgent : stocks, gabarits, exécution de l'allocation
+│   │   └── states.py                Economic · Physical · Needs · Cognitive [V2] · Affective [V3]
+│   ├── decision/
+│   │   ├── engine.py                interface decide(...) — SEUL point polymorphe (niveau V1/V2/V3)
+│   │   ├── satisficing.py           SM6
+│   │   ├── domains.py               générateurs de candidats et critères : temps, demande, soins, allocation
+│   │   ├── plans.py                 SM9 [V2]
+│   │   └── risk.py                  SM19 [V3]
+│   ├── cognition/
+│   │   ├── maturation.py            SM1
+│   │   ├── beliefs.py               SM7 [V2]
+│   │   ├── memory.py                SM8 [V2] — service transversal
+│   │   ├── appraisal.py             SM16 [V3]
+│   │   └── modulation.py            SM17 [V3]
+│   ├── economy/
+│   │   ├── environment.py           SM2
+│   │   ├── health.py                SM3
+│   │   ├── needs.py                 SM4
+│   │   ├── actions.py               SM11
+│   │   ├── finance.py               SM12
+│   │   └── ledger.py                SM13 — source unique de vérité
+│   ├── nta/
+│   │   ├── accounts.py              SM14
+│   │   ├── imputation.py            SM15 — jamais fusionné avec accounts
+│   │   └── invariants.py            I1–I7, exception bloquante
+│   ├── model/
+│   │   ├── family_model.py          FamilyModel (Mesa 3) : ordonnancement 0 → T1 → T2 → T3
+│   │   ├── population.py            SM20 : générateur + exécution par lots
+│   │   └── collectors.py            sorties Parquet
+│   └── analysis/                    patterns.py · sensitivity.py (SALib) · figures.py
+├── odd/ODD_modele_famille_SMA.md    ce document, versionné avec le code
+├── tests/                           invariants · identités NTA · reproductibilité · maturation (pas de saut à âge fixe) · moteur (K = 1 ⇒ réactif)
+└── experiments/                     E1 … E9, scénarios
+```
+
+**Pas de temps Mesa 3** (sans scheduler, qui n'existe plus en Mesa 3) :
+
+```python
+def step(self):
+    self.environment.advance()                      # étape 0 : âge, maturation, chocs, encaissements
+    self.persons.do("perceive_and_demand")          # TEMPS 1, synchrone sur l'état figé de t-1
+    self.households.do("arbitrate")                 # TEMPS 2 : le chef décide, le foyer exécute
+    self.persons.shuffle_do("act")                  # TEMPS 3
+    self.households.do("close_step")                # finance, Ledger, invariants
+    self.nta.record(self.ledger, self.steps)        # SM14 + SM15
+    self.datacollector.collect(self)
+```
+
+**Règles de survie** (inchangées) : le moteur s'exécute sans API, sans interface et sans base de données ; pas de FastAPI ni de React avant que le modèle soit validé ; tout paramètre vit dans `config/`, aucun nombre en dur.
+
+**Consigne pour Claude Code.** Implémenter couche par couche, dans l'ordre des balises ; aucun sous-modèle sans sa section ici ; à chaque divergence entre code et ODD, corriger l'ODD **dans le même commit**.
+
+---
+
+## Annexe D — ⚑ Décisions encore ouvertes
+
+| # | Question | Proposition par défaut | Ce que ça change |
+|---|---|---|---|
+| Q-A | **Émergence (D-23)** : ajouter une interaction minimale entre foyers (réseau de parenté transférant en cas de choc, ou tontine) ? | Sans interaction, et reformuler la SQ4 en « quels phénomènes **apparaissent à l'agrégation** » | Avec interaction, la SQ4 devient défendable telle qu'écrite, mais il faut un sous-modèle de plus |
+| Q-B | Travail domestique de la mère (NTTA) | Hors NTA standard ; NTTA en analyse complémentaire | Définition de P4 (ratio F/H) |
+| Q-C | Sexes de l'aîné, de l'adolescent, de l'enfant et du bébé | M, F, M, F | P4 et équation de gains |
+| Q-D | Secteur et statut à t = 0 du père et de la mère | Informel, occupés | Retraite et pension, sécurité d'emploi |
+| Q-E | Ordre de priorité des critères du chef (C1 à C5) | Vital > scolarisation > dette > propres besoins > coussin | Résultat de E6 |
+| Q-F | Tolérances d'acceptation des patterns | ± 2 ans sur les bascules ; distance quadratique ≤ 0,15 | Verdicts de calibration et de validation |
+| Q-G | Travail des enfants de moins de 15 ans non scolarisés | Exclu | Scolarisation, P7 |
+| Q-H | Mois de rentrée scolaire | Octobre | Calendrier des décisions d'inscription |
+| Q-I | Vitesses d'aspiration asymétriques | Symétriques, asymétrie explorée | B2 |
+
+*Fin du document — ODD du modèle, version 1.0, 15 novembre 2026.*

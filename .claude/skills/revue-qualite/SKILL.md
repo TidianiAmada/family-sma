@@ -29,7 +29,7 @@ Examine `git diff main...HEAD` (ou les fichiers indiqués). Pour chaque ligne de
 - [ ] Aucun seuil, ε, budget ou empreinte modifié pour faire passer un test.
 
 ## D. Documentation
-- [ ] Docstrings françaises (NumPy) : rôle, paramètres avec unités, retours, exceptions, `Référence : ODD-Vx §7.y`.
+- [ ] Docstrings françaises (NumPy) : rôle, paramètres avec unités, retours, exceptions, `Référence : ODD SMn` (§7.y`.
 - [ ] Commentaires = pourquoi, pas quoi.
 - [ ] ODD, matrice, `DECISIONS.md` mis à jour dans le même commit si nécessaire.
 - [ ] Aucune affirmation d'originalité ni de résultat non exécuté ; références non vérifiées marquées.

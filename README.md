@@ -17,11 +17,15 @@ Le développement suit trois versions, séparées par des portes de validation
 
 | Version | Contenu | État |
 |---|---|---|
-| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing | **en cours** : tickets T-001 à T-014 livrés sur T-019 |
+| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing, allocation par le chef | **réalignement en cours** sur l'ODD consolidé du 15 novembre 2026 (`docs/PLAN_ALIGNEMENT_ODD.md`, lots L0 à L6) |
 | V2 — cognitive | croyances, mémoire, plans, aspiration adaptative | non commencée (après la porte V1) |
 | V3 — affective, population | émotions, modulation, population de foyers | non commencée |
 
-Livré à ce jour :
+Le code livré (T-001 à T-014) implémente l'ancienne spécification V1. L'ODD consolidé
+(`odd/ODD_modele_famille_SMA.md`) en redéfinit la plupart des sous-modèles ; l'infrastructure
+(configuration, Ledger, invariants, mesure NTA, sorties Parquet) est conservée et réécrite lot par
+lot. Ancien périmètre livré :
+
 - configuration validée (YAML → Pydantic) ;
 - Ledger en partie double ;
 - agents et ordonnancement en trois temps ;
@@ -123,7 +127,7 @@ détaillées dans `data/README.md` et `docs/sources/`.
 
 ## Documentation
 
-- `odd/ODD_v1_economic.md` — description du modèle V1 (protocole ODD)
+- `odd/ODD_modele_famille_SMA.md` — ODD consolidé V1 → V3, seule référence du modèle ; `odd/archive/` garde les quatre ODD par version
 - `docs/DECISIONS.md` — décisions fermées et journal des choix de l'auteur
 - `docs/MATRICE_QUESTION_MODELE.md` — chaque composant rattaché à une question et à une expérience
 - `specs/95_IMPLEMENTATION_PLAN.md` — tickets ordonnés et critères d'acceptation

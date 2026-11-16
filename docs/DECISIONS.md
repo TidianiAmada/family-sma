@@ -1,13 +1,71 @@
 # 00 — Décisions d'architecture et de modélisation
 
-> **Statut :** référence normative. Toute spécification de ce dossier en découle.
+> **Statut :** référence normative, **subordonnée à l'ODD consolidé** (`odd/ODD_modele_famille_SMA.md`) depuis le 2026-11-16. Le registre du §0 fait foi ; les §1–§3 sont l'historique.
 > Une décision n'est rouverte que si une expérience la contredit ; dans ce cas, on la modifie ICI, dans le même commit que le code et l'ODD.
 >
 > Légende de provenance (reprise de la feuille de route) : 【DOC】 proposition de sujet · 【LIT】 littérature · 【RECO】 recommandation de conception · 【HYP】 hypothèse à tester · 【SPEC】 tranché dans ce dossier de spécifications.
 
 ---
 
-## 1. Décisions fermées (D1–D13)
+## 0. Registre de référence — ODD consolidé, Annexe A (fait foi depuis le 2026-11-16)
+
+> Ce registre reprend l'Annexe A de `odd/ODD_modele_famille_SMA.md`, qui prime sur tout ce qui suit. Les sections 1 à 3 sont conservées pour l'historique ; la table de correspondance ci-dessous dit, ligne par ligne, ce qui reste en vigueur.
+
+| # | Décision retenue | Alternatives écartées |
+|---|---|---|
+| D-01 | Un seul `PersonAgent` ; le rôle est une étiquette | Sous-classes par membre ; rôle comme clé de comportement |
+| D-02 | Maturation continue par ancres interpolées, contenu cognitif persistant | Paliers par stade ; apprentissage par l'expérience ; recréation d'agent par stade |
+| D-03 | Arrondi stochastique des paramètres entiers | Arrondi déterministe |
+| D-04 | Satisficing conjonctif, moteur unique pour tous les domaines | MAUT ; heuristiques par âge ; apprentissage par renforcement |
+| D-05 | Allocation décidée par le chef via SM6 sur gabarits | Paliers puis poids fixes (gardé en G1 et en bras de E6) ; poids fixes ; optimisation Pareto ; mandataire « mère » |
+| D-06 | Ordonnancement en 3 temps, TEMPS 1 synchrone | Asynchrone aléatoire ; action avant allocation |
+| D-07 | Revenu acquis à t, encaissé à t+1 | Revenu disponible dans le même pas |
+| D-08 | Exigences par échelle d'équivalence calibrée sur P3 | Profil NTA de consommation injecté |
+| D-09 | P3 comparé sur Cf seul | Cf + Cg |
+| D-10 | P2 : salaires DIRECT, participation endogène | Profil Yl injecté |
+| D-11 | BDI dégradé, engagement single-minded, intention = ordre des candidats | BDI complet ; blind ; open-minded |
+| D-12 | Mémoire à activation ACT-R, capacité M | Mémoire illimitée ; ACT-R complet |
+| D-13 | Bibliothèque de 13 plans + replanification | HTN, GOAP ; synthèse de plans |
+| D-14 | β-δ naïf + plans d'engagement pour la sophistication | Équilibre intrapersonnel complet |
+| D-15 | NTA en mesure seule, deux modules | Règle NTA comme mécanisme |
+| D-16 | Ledger en partie double, invariants bloquants | Instantanés d'état ; avertissements |
+| D-17 | Affect = modulation continue des paramètres | Utilité affective ; commutation de mode |
+| D-18 | Appraisal simplifié à 5 émotions + humeur | OCC 22 types ; EMA complet |
+| D-19 | CPT sur 4 décisions binaires | CPT général |
+| D-20 | Retraite formelle à l'âge légal + pension ; informel par déclin de wc | Ignorer la retraite |
+| D-21 | Transferts entre ménages exogènes (DIRECT) | Les ignorer |
+| D-22 | Population tirée de l'EHCVM, compositions réelles | IPF ; copies du foyer stylisé |
+| D-23 | ⚑ Aucune interaction entre foyers (provisoire, J37) | Réseau de parenté ou tontines minimales |
+| D-24 | Cohorte fixe : pas de naissance, de décès ni de départ de l'aîné | Démographie endogène ; départ en V3 |
+| D-25 | Un seul document ODD balisé par couche | Quatre ODD séparés |
+
+### Correspondance avec les anciennes décisions
+
+| Ancienne | Statut | Remplacée par / commentaire |
+|---|---|---|
+| D1 (`CognitiveProfile` chargé par profil) | **Modifiée** | D-01, D-02 : `ProfileSchedule(âge)` ; plus de capacités ni de profils nommés |
+| D2 (NTA ex post, lecture seule) | En vigueur | D-15 |
+| D3 (satisficing à seuil adaptatif) | En vigueur, précisée | D-04 ; aspiration fixe en V1, adaptative en V2 |
+| D4 (pas de HTN ni GOAP) | En vigueur | D-13 |
+| D5 (emprunt ACT-R unique) | En vigueur | D-12 ; `A = ln Σ (t − tⱼ + 1)^(−d)` |
+| D6 (l'affect ne produit pas d'utilité) | En vigueur | D-17 |
+| D7 (Chiappori = repère) | En vigueur | SM10, E8 |
+| D8 (Python 3.12 + Mesa 3) | En vigueur | Annexe C |
+| D9 (ODD par version, en parallèle du code) | **Modifiée** | D-25 : un seul ODD balisé |
+| D10 (POM, calibration/validation séparées) | En vigueur | ODD §1.3 |
+| D11 (pas mensuel) | En vigueur | ODD §2.6 |
+| D12 (horizon variable ; « retraite non couverte à 20 ans ») | **Corrigée** | ODD §2.6 et D-20 : 240 pas, la retraite est dans l'horizon |
+| D13 (départ du jeune adulte paramétrable) | **Abandonnée** | D-24 : cohorte fixe, pas de départ |
+| Q5 (cohorte fixe) | En vigueur | D-24 |
+| Q6 (trois sources de données) | En vigueur, à préciser | ODD §5.2, §6 ; données manquantes provisoires (J36) |
+| Q7 (objectif méthodologique, option C) | En vigueur | ODD §1.2 |
+| Q8 (FastAPI + React) | En vigueur | Hors ODD |
+| Q9 (FCFA, `Decimal` au Ledger) | En vigueur, précisée | ODD §2.6 : FCFA constants de 2021 ; tolérance de SM13 (J38) |
+| S1 (un seul point polymorphe ; allocation = fonction paramétrée) | **Modifiée** | Polymorphisme sur le niveau cognitif (SM20) ; allocation décidée par le chef avec SM6 (D-05), plus une fonction paramétrée |
+| S2–S7, S9, S10 | En vigueur | Annexe C |
+| S8 (bascules de version par configuration) | En vigueur | SM20 `cognitive_level` |
+
+## 1. Décisions fermées (D1–D13) — historique, voir la correspondance §0
 
 | # | Décision | Conséquence directe pour l'implémentation |
 |---|---|---|
@@ -102,3 +160,45 @@ V1 (baseline économique) ──[porte V1]──► V2 (cognitive) ──[porte 
 | J32 | 2026-11-15 | Détails de la collecte : fenêtres de 12 pas pas courant compris (premiers pas : pas disponibles), lues au Ledger ; ratio nul (`null`) si son dénominateur est ≤ 0 ; `commitments` = logement dû + échéance minimale due ; `essential_unmet` = essentiel demandé moins payé, pot et portefeuille compris ; besoin inactif ⇒ `need_level_k` et `need_sat_k` nuls ; demande d'épargne ⇒ `need` nul ; événements du vieillissement écrits à la collecte suivante avec leur propre pas ; soldes d'ouverture (pas −1) inclus dans `ledger` ; une année incomplète de `nta_transfer_matrix` (horizon non multiple de 12, run interrompu) somme les mois disponibles ; INV-12 est vérifié après la collecte, sur les valeurs écrites, quand `person_steps` est collecté ; `scenario_id` nul jusqu'aux scénarios (T-015) ; `run_id` ULID tiré de l'aléa système, hors `RngStreams` (ce n'est pas une grandeur du modèle), refusé s'il n'est pas un ULID ; un répertoire de run déjà utilisé est refusé. | 04 §2–3 ne précise pas ces cas limites. | `model/collectors.py`, `model/family_model.py`, `io/parquet.py`, `core/types.py`. |
 | J33 | 2026-11-15 | `interest_paid` (04 §2.3) = part de l'échéance imputée d'abord à l'intérêt du mois : `min(remboursement, intérêt couru)`. La V1 capitalise l'intérêt dans la dette et ne sépare pas intérêt et principal dans `DEBT_REPAYMENT`. **Choix de l'auteur.** | « Intérêt payé » au sens du nom de colonne ; l'intérêt couru reste lisible dans `ledger` (`interest_accrued`). | `model/collectors.py`. |
 | J34 | 2026-11-15 | **Tension 04 §2.1 / 10 §13 signalée et tranchée par l'auteur.** `failure` = union des deux formats : `{type, message, inv_id, step, household_id, detail}` ; le « compte » de 04 est porté par `detail`. Un run arrêté par une violation garde des tables d'état cohérentes jusqu'au dernier pas complet, et `ledger.parquet` reçoit en plus les écritures du pas fautif, pour le diagnostic. **Choix de l'auteur.** Toute autre erreur est consignée de même dans `run.json`, puis relancée ; une erreur d'écriture n'empêche jamais `run.json` (clé `collector_error`). | 04 prime sur 10 pour le schéma ; le diagnostic d'une violation commence par les écritures du pas fautif. | `model/family_model.py`, `model/collectors.py`. |
+| J35 | 2026-11-16 | **L'ODD consolidé (`odd/ODD_modele_famille_SMA.md`, version 1.0 du 15 novembre 2026) devient la seule référence du modèle.** Les quatre ODD par version sont archivés (`odd/archive/`). Les specs restent la référence pour ce que l'ODD ne couvre pas et portent un bandeau d'amendement là où elles le contredisent ; `00_DECISIONS` est réaligné sur l'Annexe A. Le code est réécrit par lots (`docs/PLAN_ALIGNEMENT_ODD.md`). **Choix de l'auteur.** | Décision D-25 de l'ODD ; une description unique et complète du modèle (Grimm et al. 2020). | CLAUDE.md, `specs/00_DECISIONS.md`, bandeaux des specs, plan de réalignement. |
+| J36 | 2026-11-16 | Valeurs que l'ODD tire des microdonnées EHCVM 2021-2022 (DIRECT) : valeur du rapport EHCVM 2018/2019 quand il la publie, sinon valeur provisoire explicite marquée `provenance: PLACEHOLDER` ; les runs sont alors `illustrative`. Le marqueur `TODO_EHCVM` reste refusé au chargement (ODD §5.1) : aucune valeur implicite. **Choix de l'auteur.** | Le dépôt ne contient pas les microdonnées ; sans valeur explicite, le modèle ne pourrait pas démarrer. | Configuration (L1), `run.json` (`illustrative`). |
+| J37 | 2026-11-16 | Décisions ouvertes de l'ODD (Annexe D) : valeurs proposées appliquées **à titre provisoire** — Q-A aucune interaction entre foyers (SQ4 reformulée en « phénomènes qui apparaissent à l'agrégation ») ; Q-B travail domestique hors NTA standard ; Q-C sexes M, F, M, F ; Q-D père et mère occupés dans l'informel ; Q-E critères du chef : vital > scolarisation > dette > propres besoins > coussin ; Q-F ± 2 ans sur les bascules, distance quadratique ≤ 0,15 ; Q-G pas de travail avant 15 ans ; Q-H rentrée en octobre ; Q-I aspirations symétriques. **Choix de l'auteur**, chaque point restant à trancher. | Permettre l'implémentation sans figer ces choix. | Configuration et sous-modèles concernés. |
+| J38 | 2026-11-16 | **Points de l'ODD signalés à l'auteur** (`docs/PLAN_ALIGNEMENT_ODD.md` §4) : (1) invariants au 3.6 avant la couche NTA du 3.7, alors que I3–I5 sont des identités NTA : I1, I2, I6, I7 au 3.6, I3–I5 juste après le calcul NTA ; (2) arriérés « ajoutés à la dette » mais soustraits séparément dans I2 : compte `arrears` distinct, non ajouté à `debt` ; (3) EHCVM 2021-2022 citée, seul le rapport 2018/2019 est disponible ; (4) tolérance relative `1e−9 × flux` de SM13 au lieu de 0,01 FCFA ; (5) morbidité déclarée comme `p_sick(a)`, que J5 jugeait trop fréquente ; (6) patterns dits figés, `config/patterns.yaml` absent. Lectures (1) et (2) appliquées sauf avis contraire. | Ne pas trancher en silence une tension de la référence. | L2 à L5. |
+
+## 6. Statut du journal face à l'ODD consolidé (2026-11-16)
+
+« Conforme » : l'entrée reste en vigueur. « Caduque » : le sous-modèle qu'elle précisait est remplacé ; l'entrée reste ici pour l'historique. « À revoir » : à réexaminer quand le lot indiqué réécrira le sous-modèle (`docs/PLAN_ALIGNEMENT_ODD.md`).
+
+| Entrée | Statut | Motif |
+|---|---|---|
+| J1 (clés de salaire et de mise en commun par défaut) | Caduque | Équation de gains (SM2) ; `pooling` par membre (§5.1) |
+| J2 (pauvreté par tête pour P6) | Conforme | P6 : reste-à-vivre par personne (§1.3) |
+| J3 (provenance par valeur) | Conforme | Mécanisme conservé ; valeurs à reprendre en L1 |
+| J4 (profils CREFAT 2011, signes seulement) | Conforme | §1.3 : P1 qualitatif à l'échelle d'un foyer ; cibles 2011 |
+| J5 (morbidité EHCVM comme borne) | À revoir (L3) | SM2 tire `p_sick(a)` de la morbidité déclarée (J38, point 5) |
+| J6 (salaires par sexe, Tableau VII-12) | Caduque | Équation de gains avec `b_F` (SM2) ; valeurs reprises comme repères provisoires (J36) |
+| J7 (amendements aux specs validés) | Caduque | L'ODD fait foi (J35) |
+| J8 (PDF sources versionnés) | Conforme | — |
+| J9 (capacité `work`) | Caduque | Plus de capacités ; domaine « usage du temps » dès 15 ans (SM6) |
+| J10 (`last_sector`) | Caduque | Variable `sector` ; `p_find` par groupe (SM2) |
+| J11 (inscription à `entry_age`) | Caduque | Décision d'inscription du chef en octobre (SM10) |
+| J12 (capacité de travail à chaque pas) | Caduque | `wc = h × g(a)` (SM3) |
+| J13 à J16 (paniers, score de santé, routine, `Percept`) | Caduques | Domaines et critères de SM6, perception de SM5 |
+| J17 (monotonie de l'allocation) | Caduque | `allocate()` remplacée par la décision du chef (SM10) ; la propriété sera reformulée pour les gabarits (L4) |
+| J18 (plafond de crédit) | Caduque | `L = κ·Ȳ₁₂` sur le revenu mis en commun (SM12) |
+| J19 (détails des paliers) | Caduque | Gabarits G1–G6 (SM10) ; arrondis à reprendre en L4 |
+| J20 (retour d'information, enveloppe) | Caduque | `ration_ratio` (SM10) ; anticipations naïves (§4.1) |
+| J21 (abandon après refus) | Caduque | Décision annuelle d'inscription (SM10) |
+| J22 (enveloppe indexée) | Caduque | Prix constants en baseline (SM2) |
+| J23 (pas d'argent de poche en V1) | Caduque | Bourse personnelle `purse_i` et virement à `member_i` (SM11) |
+| J24 (`spend_avg_12m`) | Caduque | Critère C5 du chef : coussin en mois de dépenses (SM10) |
+| J25 (imputation injectée, C3) | Conforme | SM14 et SM15 « jamais fusionnés » |
+| J26 (normalisation 30–49) | Conforme | SM14, agrégation |
+| J27 (flux pot ↔ extérieur) | Caduque | Transferts inter-ménages attribués au chef (SM14) |
+| J28 (flux `invariant_sampling`) | Conforme | Ajout d'un flux sans effet sur les autres (§4.1) |
+| J29 (INV-08 à deux niveaux, INV-09, INV-12) | À revoir (L2) | Invariants I1–I7 de SM13 |
+| J30 (trois points de vérification) | À revoir (L2) | §3.1 : clôture du Ledger puis NTA (J38, point 1) |
+| J31 (`metrics` écrit par le point d'entrée) | Conforme | §4.1 Observation : patterns calculés hors modèle |
+| J32 (détails de la collecte) | À revoir (L5) | Colonnes selon §2.2 et §2.4 |
+| J33 (`interest_paid` = part payée) | À revoir (L4) | Service de la dette de SM10 : `DS = min(cash, intérêts + m·debt)` |
+| J34 (`failure`, pas fautif) | Conforme | — |

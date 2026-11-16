@@ -1,5 +1,7 @@
 # 95 — Plan d'implémentation par tickets (pour Claude Code)
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les tickets V1 T-005 à T-019, remplacés par les lots L1 à L6 du plan de réalignement ; les tickets V2, V3 et plateforme restent, à réécrire contre l'ODD avant d'être ouverts. Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > Chaque ticket est une unité de travail livrable en une session, avec ses références de spec, ses fichiers et ses critères d'acceptation. Exécuter dans l'ordre ; un ticket ne commence que lorsque ses dépendances sont **mergées et vertes**. Commande : `/implement-ticket T-xxx`.
 >
 > Piste A = moteur scientifique (V1 → V2 → V3). Piste B = plateforme (API + interface) : démarre après la porte V1 (schémas de sortie stables) et avance en parallèle ; les écrans cognitifs et affectifs s'activent quand V2/V3 produisent leurs colonnes.

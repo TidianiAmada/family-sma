@@ -1,5 +1,7 @@
 # Matrice centrale — Question → Modèle → Code → Expérience → Chapitre
 
+> **Amendement ODD consolidé (2026-11-16, J35).** Les sous-questions SQ1–SQ4 et leurs éléments de modèle sont ceux de l'ODD §1.2. Les colonnes « Module » et « Ticket » des lignes V1 seront mises à jour lot par lot (`docs/PLAN_ALIGNEMENT_ODD.md`) ; M15 compare désormais la règle comportementale « le chef possède le pot » (SM14) à l'imputation par déficits et surplus (SM15).
+
 > Reprise de la feuille de route §18, rattachée aux modules, tickets et tests de ce dossier. **Un composant sans ligne dans cette matrice ne doit pas être codé** (« tout composant sans expérience associée sort »). Mise à jour dans le même commit que le code.
 
 | # | Question scientifique | Théorie | Modèle computationnel | Module(s) | Paramètre clé | Expérience | Indicateur (04 §3) | Validation | Ticket(s) | Chap. | V |

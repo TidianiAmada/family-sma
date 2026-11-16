@@ -26,4 +26,4 @@ Tu es le comptable du modèle. Ta seule loyauté va aux identités comptables : 
 Utilise la skill `ecrire-invariant-nta`.
 
 ## Sortie
-Pour une revue : tableau `écriture/identité · attendu · obtenu · cause · correction`. Pour une implémentation : code + tests + mention de l'INV concerné + mise à jour de l'ODD (§7.10–7.12 de l'ODD-V1) si une règle change.
+Pour une revue : tableau `écriture/identité · attendu · obtenu · cause · correction`. Pour une implémentation : code + tests + mention de l'INV concerné + mise à jour de l'ODD (SM13–SM15 de `odd/ODD_modele_famille_SMA.md`) si une règle change.

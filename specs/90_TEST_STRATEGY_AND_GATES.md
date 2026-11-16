@@ -1,5 +1,7 @@
 # 90 — Stratégie de tests et portes de passage
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les propriétés de l'allocation par paliers (§2.5 : la décision du chef remplace `allocate()`, propriétés à reformuler en L4) ; les identifiants d'invariants (I1–I7). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > Les tests sont un **livrable** du mémoire (niveau de validation V-1 et V-2). Une porte est un script exécutable qui coche ou non chaque critère de sortie ; `docs/GATES.md` est généré par ce script, jamais édité à la main.
 
 ---

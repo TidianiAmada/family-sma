@@ -1,5 +1,7 @@
 # 01 — Architecture du système
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : l'ordonnancement d'un pas (§4 : remplacé par ODD §3.1, âge et encaissements en étape 0, revenus acquis en t et encaissés en t+1) ; l'arborescence de `src/` (§2 : ODD Annexe C) ; les noms des flux aléatoires (§7 : `init`, `labour`, `health`, `cognition`, `scenario`) ; le polymorphisme (porte sur le niveau cognitif, SM20). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > Ce document fixe la structure du dépôt, les couches, les règles de dépendance, l'ordonnancement d'un pas de temps et les boucles de rétroaction. Les noms de modules, classes et fichiers définis ici sont **normatifs** : les autres specs les réutilisent tels quels.
 
 ---

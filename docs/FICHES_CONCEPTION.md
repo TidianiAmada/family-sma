@@ -34,6 +34,8 @@ Reprise intégrale de la feuille de route §19, Fiche 3. **Implémentation :** `
 - **CHAPITRE :** 4, 5. **STATUT :** 【RECO】.
 
 ## Fiche 5 — Attribution du pot commun par parts de propriété ω
+> **Remplacée par l'ODD consolidé (SM14, J35).** La mesure comportementale suit la convention NTA : le chef possède le pot commun. Les parts ω ne sont plus utilisées ; la fiche est conservée pour l'historique et pour l'alternative écartée.
+
 - **CHOIX :** le pot, l'épargne et la dette du foyer sont la propriété conjointe des parents (ω = 0,5/0,5 par défaut) ; les transferts intra-ménage comportementaux sont dérivés des écritures selon ces parts (02 §9).
 - **QUESTION :** comment mesurer des transferts individuels quand le foyer met ses revenus en commun ?
 - **ALTERNATIVES :** (a) convention NTA du chef de ménage unique propriétaire ; (b) pot comme entité distincte (rompt Σ τ intra = 0) ; (c) comptes strictement individuels (contredit la mise en commun observée).

@@ -20,7 +20,7 @@ Version     : V1 | V2 | V3
 ## Implémentation (`nta/invariants.py`)
 ```python
 def check_inv_xx(ledger: Ledger, step: Step, ctx: InvariantContext) -> None:
-    """INV-xx — <énoncé>. Référence : ODD-V1 §7.12."""
+    """INV-xx — <énoncé>. Référence : ODD SM13."""
     lhs = ...  # agrégation Decimal depuis ledger.entries(step)
     rhs = ...
     if abs(lhs - rhs) > EPSILON:

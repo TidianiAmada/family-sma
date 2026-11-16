@@ -1,5 +1,7 @@
 # 10 — Spécification V1 : baseline économique
 
+> **Amendement ODD consolidé (2026-11-16, J35).** `odd/ODD_modele_famille_SMA.md` prime sur ce document. Ne sont plus régis ici : les sous-modèles V1 (§2 à §11 : remplacés par SM1 à SM15) ; la trace numérique d'un pas (§15, à refaire sur le nouveau modèle, lot L5) ; les invariants INV-01 à INV-12 (§12 : I1–I7 de SM13). Le reste demeure en vigueur. Réalignement du code : `docs/PLAN_ALIGNEMENT_ODD.md`.
+
 > **Objectif scientifique** (feuille de route §11) : établir qu'un modèle multi-agents de foyer produit des flux économiquement cohérents et reproduit la signature du déficit du cycle de vie (LCD). **Rien de plus.**
 > **Pré-requis :** `00`–`04` de ce dossier ; ODD-V1 (`odd/ODD_v1_economic.md`) — règle dure : aucun sous-modèle n'est codé avant d'y être décrit.
 > **Boucle active :** B1 (économique) uniquement.

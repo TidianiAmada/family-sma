@@ -71,6 +71,8 @@ class NeedsState:
 @dataclass(slots=True)
 class CognitiveState:
     aspiration: dict[NeedKind, float]  # seuils A_k ; fixes en V1 (A₀(âge) à t = 0)
+    # option retenue au pas précédent, par domaine : statu quo du moteur (SM6, J53)
+    last_choice: dict[str, str] = field(default_factory=dict)
     beliefs: dict[str, float] = field(default_factory=dict)  # V2
     desires: list[str] = field(default_factory=list)  # V2
     intention: Intention | None = None  # V2
@@ -95,7 +97,7 @@ class HouseholdState:
     debt_cached: Money = Decimal(0)  # dette collective, montant dû (cache du Ledger)
     # part impayée du service dû, comprise dans la dette : pas un compte du Ledger (J44)
     arrears: Money = Decimal(0)
-    credit_limit: Money | None = None  # L = κ·Ȳ₁₂ (SM12, lot L4) ; non défini d'ici là
+    credit_limit: Money | None = None  # L = κ·Ȳ₁₂ (SM12), fixé au TEMPS 2 de chaque pas
     last_template: str | None = None  # gabarit retenu au pas précédent (statu quo du chef)
     # gabarits évalués, gabarit retenu, raison (journal de la décision du chef)
     alloc_log: list[dict[str, str]] = field(default_factory=list)

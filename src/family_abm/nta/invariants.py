@@ -13,8 +13,10 @@ aux identités NTA I3–I5, qui comportent des parts non quantifiées (lot L5).
   soustrait, les arriérés sont dans ``debt``) ;
 - **I6** équation de la dette, exacte, appliquée à la dette du foyer et à chaque dette
   d'études (J45) ;
-- **I7** trésorerie et bourses ≥ 0 ; 0 ≤ arriérés ≤ dette (J44) ; dette ≤ plafond +
-  arriérés, vérifiée dès que le plafond de crédit existe (SM12, lot L4).
+- **I7** trésorerie et bourses ≥ 0 ; 0 ≤ arriérés ≤ dette (J44) ; l'emprunt ne porte jamais
+  la dette au-delà du plafond : après chaque écriture d'emprunt, dans l'ordre du Ledger, la
+  dette courante est ≤ L (J53 (d), J55). Le plafond peut baisser sous la dette (revenu en
+  baisse) et les intérêts l'y porter sans faute : seule la décision d'emprunter est bornée.
 
 I3, I4 et I5 (identités NTA) sont vérifiés après la mesure, au lot L5.
 """
@@ -238,9 +240,16 @@ def check_i6(
 # --- I7 bornes
 
 
-def check_i7(step: Step, household: HouseholdAgent, closing: Balances) -> None:
+def check_i7(
+    step: Step,
+    household: HouseholdAgent,
+    entries: Sequence[LedgerEntry],
+    opening: Balances,
+    closing: Balances,
+) -> None:
     """I7 : trésorerie et bourses ≥ 0 ; 0 ≤ arriérés ≤ dette (les arriérés sont une part de la
-    dette, J44) ; dette ≤ plafond + arriérés, dès que le plafond de crédit existe (SM12)."""
+    dette, J44) ; après chaque écriture d'emprunt, dans l'ordre du Ledger, la dette courante
+    ne dépasse pas le plafond L, qui doit exister (SM12, J53 (d), J55)."""
     household_id = household.household_id
     accounts = [AccountId(AccountKind.CASH, household_id)] + [
         AccountId(AccountKind.PURSE, p.person_id) for p in household.members
@@ -250,23 +259,35 @@ def check_i7(step: Step, household: HouseholdAgent, closing: Balances) -> None:
             raise InvariantViolation(
                 "I7", step, household_id, f"{account} négatif : {_balance(closing, account)}"
             )
-    debt = owed(_balance(closing, AccountId(AccountKind.DEBT, household_id)))
+    debt_account = AccountId(AccountKind.DEBT, household_id)
+    debt = owed(_balance(closing, debt_account))
     arrears = household.state.arrears
     if not _ZERO <= arrears <= debt:
         raise InvariantViolation(
             "I7", step, household_id, f"arriérés {arrears} hors de [0, dette {debt}]"
         )
     limit = household.state.credit_limit
-    if limit is None:
-        return
-    bound = limit + arrears
-    if debt > bound:
-        raise InvariantViolation(
-            "I7",
-            step,
-            household_id,
-            f"dette {debt} au-delà du plafond {limit} + arriérés {household.state.arrears}",
-        )
+    running = owed(_balance(opening, debt_account))
+    for entry in entries:  # dans l'ordre du Ledger
+        if debt_account not in (entry.src, entry.dst):
+            continue
+        if entry.category is FlowCategory.DEBT_REPAYMENT:
+            running -= entry.amount
+            continue
+        running += entry.amount  # emprunt ou intérêts
+        if entry.category is not FlowCategory.BORROWING:
+            continue
+        if limit is None:
+            raise InvariantViolation(
+                "I7", step, household_id, f"emprunt {entry.amount} sans plafond de crédit"
+            )
+        if running > limit:
+            raise InvariantViolation(
+                "I7",
+                step,
+                household_id,
+                f"emprunt {entry.amount} : dette {running} au-delà du plafond {limit}",
+            )
 
 
 # --- vérificateur
@@ -323,7 +344,7 @@ class InvariantChecker:
                 ]
                 for account in liabilities:
                     check_i6(step, household.household_id, account, own, self._opening, closing)
-                check_i7(step, household, closing)
+                check_i7(step, household, own, self._opening, closing)
                 self.checks_passed += 3 + len(liabilities)
             check_i1_global(step, self._opening, closing, entries)
             self.checks_passed += 1

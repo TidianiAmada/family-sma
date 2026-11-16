@@ -63,6 +63,9 @@ def _funded_model() -> FamilyModel:
         ledger.post(0, H, receivable, AccountId(K.PURSE, person), FUNDING, FlowCategory.ENCASHMENT)
         ledger.post(0, H, cash, AccountId(K.MEMBER, person), FUNDING, FlowCategory.ALLOCATION)
     ledger.post(0, H, cash, AccountId(K.ASSETS, H), FUNDING, FlowCategory.SAVING_DEPOSIT)
+    # plafond fixé par le TEMPS 2 en production (I7 : pas d'emprunt sans plafond) ; ici non
+    # contraignant, les séquences testées étant valides par construction
+    model.households[0].state.credit_limit = FUNDING * 10**6
     return model
 
 

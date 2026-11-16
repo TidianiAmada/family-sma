@@ -1,7 +1,7 @@
 # Registre des paramètres (traitement ODD §0 : FIXÉ · DIRECT · CALIBRÉ · EXPLORÉ).
-# Les paramètres du lot L4 (allocation du chef, crédit) s'ajoutent avec leurs fichiers. Les
+# Les paramètres du lot L4b (usage du temps, soins) s'ajoutent avec leurs fichiers. Les
 # paramètres DIRECT (EHCVM) entrent au registre avec leur source et leur intervalle (J36) ;
-# les bornes des paramètres du lot L3 sont provisoires ⚑, à fixer avec le
+# les bornes des paramètres des lots L3 et L4a sont provisoires ⚑, à fixer avec le
 # plan E-SA. Pour un calendrier de maturation, scale_bounds est un facteur
 # appliqué aux VALEURS de toutes les ancres, jamais à leurs âges ; ses deux bornes doivent
 # donner une configuration valide (testé : tests/unit/test_config.py).
@@ -34,3 +34,13 @@ parameters:
   - { path: economic_params.health.malnutrition_loss,        bounds: [0.05, 0.2],      treatment: FIX,       sa: true }
   - { path: economic_params.health.recovery_treated,         bounds: [0.5, 0.9],       treatment: FIX,       sa: true }
   - { path: economic_params.health.recovery_untreated,       bounds: [0.1, 0.5],       treatment: FIX,       sa: true }
+  # lot L4a — demande (SM6), allocation du chef (SM10), finance (SM11, SM12)
+  - { path: profile_schedule.restraint.anchors,               scale_bounds: [0.7, 1.5], treatment: EXPLORE,   sa: true }
+  - { path: needs.aspiration_margin,                          bounds: [0.1, 0.4],       treatment: EXPLORE,   sa: true }
+  - { path: household.allocation.debt_tolerance,              bounds: [0.5, 2.0],       treatment: CALIBRATE, sa: true }
+  - { path: household.allocation.buffer_months,               bounds: [0.0, 2.0],       treatment: EXPLORE,   sa: true }
+  - { path: household.allocation.extra_repayment_share,       bounds: [0.0, 0.2],       treatment: EXPLORE,   sa: true }
+  - { path: household.allocation.savings_reserve_share,       bounds: [0.0, 0.3],       treatment: EXPLORE,   sa: true }
+  - { path: economic_params.finance.credit_multiple,          bounds: [1.0, 6.0],       treatment: EXPLORE,   sa: true }
+  - { path: economic_params.finance.min_repayment,            bounds: [0.02, 0.1],      treatment: EXPLORE,   sa: true }
+  - { path: economic_params.finance.cash_buffer_months,       bounds: [0.5, 3.0],       treatment: EXPLORE,   sa: true }

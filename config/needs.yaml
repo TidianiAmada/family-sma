@@ -16,6 +16,7 @@ old_age_decline: 0.01            # e_old
 health_routine_by_age: [[0, 3000], [5, 2000], [18, 3000], [50, 6000]]   # r_routine(a) — DIRECT attendu
 education_cost_by_years: [[0, 5045]]   # coût mensuel de scolarité selon les années accomplies
 subsistence_share: 0.6           # φ_sub : part vitale de r_ALIM
+aspiration_margin: 0.2           # α_asp : niveau de demande « asp » = 1 + α_asp (SM6) — ⚑ provisoire
 
 provenance_by_path:
   education_cost_by_years:

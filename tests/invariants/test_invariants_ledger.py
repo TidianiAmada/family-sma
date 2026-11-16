@@ -165,25 +165,64 @@ def test_i7_negative_cash_or_purse_by_one_cent(account: AccountId, category: Flo
     assert violation.inv_id == "I7" and "négatif" in violation.detail
 
 
-def test_i7_debt_beyond_limit_plus_arrears() -> None:
+def _borrow(model: FamilyModel, limit: Decimal, amount: Decimal, *, checked: bool = True) -> None:
+    model.households[0].state.credit_limit = limit
+    ledger = model.ledger if checked else _unchecked(model)
+    ledger.post(0, H, DEBT, CASH, amount, FlowCategory.BORROWING)
+
+
+def test_i7_borrowing_beyond_the_limit_by_one_cent() -> None:
+    """J53 : dette d'ouverture − remboursements + emprunts ≤ L dès qu'il y a emprunt."""
+    violation = _run_with(lambda m: _borrow(m, q(100), q("100.01"), checked=False))
+    assert violation.inv_id == "I7" and "plafond" in violation.detail
+
+
+def test_i7_borrowing_beyond_the_limit_then_repaid_is_caught() -> None:
+    """J55 : la dette courante est contrôlée à chaque emprunt, dans l'ordre du Ledger ; un
+    remboursement plus loin dans le pas ne l'efface pas."""
+
     def inject(model: FamilyModel) -> None:
-        state = model.households[0].state
-        state.credit_limit, state.arrears = q(100), q(50)
-        _unchecked(model).post(0, H, DEBT, CASH, q("150.01"), FlowCategory.BORROWING)
+        _borrow(model, q(100), q(1000000), checked=False)
+        _unchecked(model).post(0, H, CASH, DEBT, q(1000000), FlowCategory.DEBT_REPAYMENT)
 
     violation = _run_with(inject)
     assert violation.inv_id == "I7" and "plafond" in violation.detail
 
 
-def test_i7_debt_at_the_bound_passes() -> None:
+def test_i7_borrowing_without_limit_is_caught() -> None:
     def inject(model: FamilyModel) -> None:
-        state = model.households[0].state
-        state.credit_limit, state.arrears = q(100), q(50)
-        model.ledger.post(0, H, DEBT, CASH, q(150), FlowCategory.BORROWING)
+        model.households[0].state.credit_limit = None
+        _unchecked(model).post(0, H, DEBT, CASH, q(1), FlowCategory.BORROWING)
 
-    model = _model()
-    inject(model)
+    violation = _run_with(inject)
+    assert violation.inv_id == "I7" and "sans plafond" in violation.detail
+
+
+def test_i7_borrowing_up_to_the_limit_passes() -> None:
+    model = _model(
+        lambda step, phase, _h: _borrow(holder[0], q(100), q(100)) if phase is Phase.CLOSE else None
+    )
+    holder = [model]
     model.step()
+
+
+def test_i7_falling_limit_without_borrowing_is_no_fault() -> None:
+    """Un plafond qui baisse sous la dette (revenu en baisse) n'est pas une faute : seule la
+    décision d'emprunter est bornée."""
+    holder: list[FamilyModel] = []
+
+    def on_phase(step: int, phase: Phase, _h: str | None) -> None:
+        if phase is Phase.CLOSE:
+            holder[0].ledger.post(0, H, DEBT, CASH, q(500), FlowCategory.BORROWING)
+            holder[0].households[0].state.credit_limit = q(500)
+
+    model = _model(on_phase, horizon_months=1)
+    holder.append(model)
+    model.step()  # emprunt au plafond
+    holder.clear()
+    model._on_phase = None
+    model.households[0].state.credit_limit = q(0)
+    model.step()  # TEMPS 2 recalcule L ; aucune faute sans nouvel emprunt au-delà
 
 
 # --- branchement
@@ -336,17 +375,21 @@ def test_healthy_step_with_debt_interest_repayment_and_transfers() -> None:
         ledger.post(0, H, CASH, MARKET, q(1000), FlowCategory.HOUSING_CHARGE)
 
     holder: list[FamilyModel] = []
+    before: dict[str, Decimal] = {}
 
     def on_phase(step: int, phase: Phase, _household: str | None) -> None:
         if step == 0 and phase is Phase.CLOSE:
+            household = holder[0].households[0]
+            before["debt"] = household.state.debt_cached
+            before["study"] = household.member(ELDEST).econ.personal_debt_cached
             flows(holder[0])
 
     model = _model(on_phase)
     holder.append(model)
-    model.step()
+    model.step()  # I1, I2, I6, I7 vérifiés à la clôture : aucune violation
     household = model.households[0]
-    assert household.state.debt_cached == q(6150)
-    assert household.member(ELDEST).econ.personal_debt_cached == q(299400)
+    assert household.state.debt_cached == before["debt"] + q(10000) + q(150) - q(4000)
+    assert household.member(ELDEST).econ.personal_debt_cached == before["study"] + q(900) - q(1500)
 
 
 def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path: Path) -> None:
@@ -371,4 +414,9 @@ def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path
     holder.append(model)
     assert not model.invariants.every_step
     model.run()  # aucune fausse alerte malgré des flux à chaque pas non vérifié
-    assert model.households[0].member(MOTHER).econ.purse_cached == q(200 * 13)
+    to_purse = [
+        e.amount
+        for e in model.ledger.all_entries()
+        if e.dst == PURSE and e.category is FlowCategory.ENCASHMENT
+    ]
+    assert sum(to_purse, q(0)) == q(200 * 13)  # 13 encaissements des flux injectés

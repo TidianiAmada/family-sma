@@ -145,6 +145,7 @@ Les patterns servent à trois choses en plus de la comparaison aux cibles *(Amen
 | `sick`, `severity` | booléen, [0, 1] | — | SM2–SM3 | V1 |
 | `wc` | capacité de travail | [0, 1] | SM3 | V1 |
 | `ration_ratio` | part de la demande accordée au pas précédent | [0, 1] | SM10 | V1 |
+| `last_choice[domaine]` | option retenue au pas précédent dans chaque domaine (statu quo du moteur) | — | SM6 *(Amendement J53)* | V1 |
 | `aspiration[k]` | seuil d'aspiration par besoin | [A_min, 1 + α] | fixe en V1 à A₀(âge initial) ; adaptatif à l'expérience en V2 (SM6) *(Amendement J41)* | V1/V2 |
 | `beliefs` | dictionnaire de prédicats valués | — | SM7 | V2 |
 | `desires` | liste de buts priorisés, filtrée par l'âge | — | SM7 | V2 |
@@ -163,6 +164,7 @@ Le `CognitiveProfile` de la roadmap (D1) devient un **`ProfileSchedule`** : pour
 | Horizon de planification (mois) | H | Nombre de mois projetés lors de l'évaluation | V1 | EXPLORÉ |
 | Aspiration initiale | A₀ | Seuil de satisfaction visé | V1 | CALIBRÉ |
 | Impulsivité | ι | Probabilité d'évaluer d'abord l'option la plus gratifiante | V1 | FIXÉ (Steinberg) puis EXPLORÉ |
+| Retenue de la demande | θ_ret | Plafond de C_retenue (SM6), défini dès 12 ans *(Amendement J53)* | V1 | ⚑ provisoire (J36) |
 | Âge de perception du budget du foyer | — | Filtre de perception (SM5) | V1 | FIXÉ |
 | Pas d'ajustement de l'aspiration, à la baisse et à la hausse ; échecs consécutifs avant une baisse | pas_baisse, pas_hausse ; k_echecs | Boucle B2 (Simon 1955) *(Amendement J41)* | V2 | CALIBRÉ ; k_echecs = 3, choix de l'auteur |
 | Capacité mémoire | M | Taille du tampon d'épisodes | V2 | FIXÉ puis EXPLORÉ |
@@ -179,6 +181,7 @@ Le `CognitiveProfile` de la roadmap (D1) devient un **`ProfileSchedule`** : pour
 | H (mois) | 0 | 0 | 1 | 3 | 3 | 6 | 12 | 12 |
 | A₀ | 1,0 | 1,0 | 0,95 | 0,9 | 0,9 | 0,85 | 0,8 | 0,8 |
 | ι | 1,0 | 0,9 | 0,8 | 0,6 | 0,7 | 0,5 | 0,3 | 0,3 |
+| θ_ret ⚑ | — | — | — | 1,2 | 1,35 | 1,5 | 1,5 | 1,5 |
 | M (épisodes) | 0 | 2 | 5 | 10 | 10 | 15 | 20 | 20 |
 | R (mois) | — | — | 1 | 1 | 1 | 2 | 3 | 3 |
 | β | — | — | — | 0,7 | 0,6 | 0,75 | 0,9 | 0,9 |
@@ -195,7 +198,7 @@ L'impulsivité n'est pas monotone : elle remonte à l'adolescence, conformément
 | `assets` | FCFA, épargne et actifs financiers | V1 |
 | `debt` | FCFA, dette collective | V1 |
 | `arrears` | FCFA, part impayée du service dû, comprise dans `debt` : variable d'état, pas un compte du Ledger *(Amendement J44)* | V1 |
-| `credit_limit` | FCFA, plafond d'emprunt (SM12) | V1 |
+| `credit_limit` | FCFA, plafond d'emprunt (SM12), recalculé à chaque TEMPS 2 ; le revenu mis en commun et les intérêts dus sont relus dans le Ledger, sans état propre (règle 4, *Amendement J55*) | V1 |
 | `pooling[i]` | part du revenu du membre i versée au pot commun | V1 |
 | `last_template` | gabarit d'allocation retenu au pas précédent (statu quo du chef) | V1 |
 | `alloc_log` | gabarits évalués, gabarit retenu, raison | V1 |
@@ -354,6 +357,8 @@ Le foyer est **stylisé, pas modal**, pour deux raisons distinctes :
 - **Revenus :** salaire mensuel équivalent temps plein prédit par l'équation de gains (SM2) aux caractéristiques du membre. Heures : père 1,0 ; mère selon statut.
 - **Stocks du foyer :** `cash₀` = un mois de dépenses de référence, soit `F_house` plus les exigences `r_k` des membres aux prix de base (SM4) *(Amendement J50)* ; `assets₀` et `debt₀` = médianes EHCVM des ménages de composition comparable (couple et 3 à 5 enfants dont au moins un de moins de 5 ans).
 - **Santé :** `h₀ = h*(âge)`, personne malade.
+- **Revenu du mois −1 :** chaque actif détient une créance égale à son revenu du travail du mois −1 (`w·hours·wc`), encaissée au pas 0 selon §3.3 ; sans elle, le pas 0 n'a aucun revenu mis en commun et le chef anticiperait un revenu nul *(Amendement J53)*.
+- **Statu quo initial :** niveau de demande « norm » pour chacun ; aucun gabarit pour le chef *(Amendement J53)*.
 - **Cognition :** profil = `ProfileSchedule(âge)` ; `aspiration[k] = A₀(âge)` à t = 0, puis fixe en V1 *(Amendement J41)* ; [V2] croyances initialisées sur l'état observé à t = 0, mémoire vide, aucune intention ; [V3] émotions à 0, humeur à 0.
 - **Mise en commun :** `pooling` père = 1,0 ; mère = π_m ; aîné = π_a (CALIBRÉ).
 - **Graine :** une graine maître par run, enregistrée dans les métadonnées ; flux dérivés comme en §4.1 (Stochasticity).
@@ -501,7 +506,7 @@ Un même moteur sert **tous** les domaines : usage du temps, demande de consomma
    - [V2] option prescrite par l'intention en cours, s'il y en a une ;
    - sinon le **statu quo** (option retenue au pas précédent) ;
    - puis les autres options dans l'ordre du catalogue, mélangé (flux `cognition`) ;
-   - avec probabilité ι_eff, l'option la plus **gratifiante immédiatement** (plus forte consommation ou moindre effort au pas t) est placée en tête.
+   - avec probabilité ι_eff, l'option la plus **gratifiante immédiatement** (plus forte consommation ou moindre effort au pas t) est placée en tête **des autres options, juste derrière le statu quo** : l'impulsivité joue sur la recherche d'alternatives, et un agent à K = 1 reste à son statu quo. Quand plusieurs options sont également gratifiantes (les déclinaisons de G5), la première dans l'ordre mélangé est retenue *(Amendement J55)*.
 2. **Budget de recherche.** `K = arrondi stochastique de K̃(âge)` (SM1), modulé en V3.
 3. **Évaluation.** Pour chaque candidat j ≤ K, on projette chaque critère c sur les mois h = 0..H sous anticipations naïves (V1) ou croyances (V2). On agrège :
    `v_c = Σ_h ω_h·c_h / Σ_h ω_h`, avec `ω_0 = 1` et `ω_h = β·δ^h` pour h ≥ 1.
@@ -511,16 +516,20 @@ Un même moteur sert **tous** les domaines : usage du temps, demande de consomma
 5. **Repli.** Si aucun candidat évalué ne passe, on retient celui qui maximise, dans l'ordre lexicographique : le nombre de critères satisfaits, puis les critères pris dans leur ordre de priorité (raison : « repli »).
 6. **Journal.** Candidats évalués, valeurs des critères, choix, raison. Ce journal sert l'explicabilité et le calcul du taux de repli.
 
+*Précisions (Amendement J53).* Chaque décision tire dans le flux `cognition` du décideur un mélange du catalogue, une uniforme pour l'impulsivité et une pour l'arrondi de K, quel que soit le résultat (nombres aléatoires communs). K est borné à [1, nombre d'options]. Un critère « ≤ seuil » (C3, C_retenue) compte par son opposé dans le repli ; entre ex aequo, le premier évalué l'emporte. Le moteur reçoit un `EffectiveCognitiveProfile` : en V1, le calendrier à l'âge du décideur, avec β = δ = 1.
+
 **Domaines d'un `PersonAgent`**
 
 | Domaine | Qui | Options | Critères (ordre de priorité) |
 |---|---|---|---|
 | Usage du temps | ≥ 15 ans non scolarisé ; étudiant ≥ 18 ans ; retraité | occupé : {plein 1,0 ; réduit 0,5 ; repos 0} · chômeur : {chercher ; inactif ; emploi de subsistance} · étudiant : {étudier ; étudier + travailler 0,5 ; travailler 1,0 (abandon)} · retraité : {repos ; petit travail 0,5 si wc > 0,3} | **C_ration** : couverture anticipée `ρ̂(o) = min(1, ρ_last + π_i·Δyl(o)/D̄_foyer)` ≥ A_ALIM · **C_santé** : h projeté ≥ A_h · **C_études** : poursuite des études (si étudiant). Ordre : étudiant (études, ration, santé) ; autres (ration, santé) |
-| Demande de consommation | Tous | niveau ℓ ∈ {sub = φ_sub ; norm = 1 ; asp = 1 + α_asp} appliqué à ALIM et AUTRES ; demande `= ℓ·r_k(a)` | **C_besoin_k** : `min(1, ρ̂·ℓ)` ≥ A_k pour chaque k actif · **C_retenue** (si le budget est perçu, ≥ 12 ans) : demande totale ≤ `θ_ret(a) × part équitable du budget perçu` |
+| Demande de consommation | Tous | niveau ℓ ∈ {sub = φ_sub ; norm = 1 ; asp = 1 + α_asp} appliqué à ALIM et AUTRES ; demande `= ℓ·r_k(a)` | **C_besoin_k** : `min(1, ρ̂·ℓ)` ≥ A_k pour chaque k actif · **C_retenue** (si le budget est perçu, ≥ 12 ans) : demande totale ≤ `θ_ret(a) × part équitable du budget perçu` ; budget exact (≥ 18 ans ou chef) : part équitable = trésorerie / nombre de membres ; 12–17 ans : signal « serré » ⇒ demande ≤ `θ_ret × Σ r_k`, « normal » ⇒ satisfait *(Amendement J53)* |
 | Recours aux soins | Malade ≥ 18 ans (les mineurs sont soignés par décision du chef) | {se soigner ; reporter} | **C_santé** · **C_retenue** |
 
+Le seuil `A_h` de **C_santé** est l'aspiration SANTÉ de l'agent, comparée à la santé relative `h / h*(a)`, pour ne pas faire échouer le critère du seul fait du vieillissement *(Amendement J53)*. Jusqu'au domaine « recours aux soins », SANTÉ et EDUC sont demandées à hauteur de l'exigence ; la part vitale d'une demande est `min(demande ALIM, φ_sub·r_ALIM)`, plus la santé en cas de maladie.
+
 **Conséquences voulues.**
-- Un agent qui anticipe un rationnement (ρ_last < 1) **sur-demande** pour l'atteindre, ce qui est réaliste et produit la tension sur le budget.
+- Un agent qui anticipe un rationnement (ρ_last < 1) **sur-demande** pour l'atteindre, ce qui est réaliste et produit la tension sur le budget. Cela ne vaut que pour un rationnement modéré (`ρ̂ ≥ A/(1 + α_asp)`) ; sous un rationnement plus fort, aucun niveau ne passe les critères de besoin et le repli retient le niveau qui passe le plus de critères, souvent « sub » quand C_retenue est actif *(précision J55)*.
 - Le bébé (K = 1, H = 0, statu quo = norm) émet une demande égale à son exigence, sans retenue. C'est le stimulus-réponse pur, **sans mandataire parental** : le foyer reçoit la demande du bébé comme celle des autres.
 
 **Aspiration.**
@@ -621,7 +630,7 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 
 **Ressources et créances**
 - `R_t = cash_t` (après encaissement des revenus de t−1 et des transferts).
-- Créances prioritaires, payées d'abord : `F_house`, puis le service de la dette `DS = min(cash, intérêts + m·debt)`. Le service impayé reste dans la dette (l'intérêt y a été ajouté à l'échéance) et est suivi dans `arrears` *(Amendement J44)*.
+- Créances prioritaires : `F_house` d'abord, financé au besoin comme le vital (actifs, puis emprunt) ; puis, **après le vital du gabarit**, le service de la dette `DS = min(trésorerie restante, intérêts + m·debt)` *(Amendement J54 : le vital passe avant la dette ; un foyer pauvre fait défaut plutôt que de se priver du vital)*. Le service impayé reste dans la dette (l'intérêt y a été ajouté à l'échéance) et est suivi dans `arrears`, impayé cumulé réduit par le remboursement supplémentaire de G4 et borné par la dette *(Amendements J44, J53)*.
 
 **Gabarits candidats** (l'espace des options du chef)
 
@@ -629,7 +638,7 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 |---|---|
 | **G1 PALIERS** | Vital pour tous → éducation (ordre selon `education_priority`) → reste au prorata des demandes |
 | **G2 VITAL_PRORATA** | Vital pour tous → reste au prorata, sans priorité à l'éducation |
-| **G3 PRORATA** | Toutes les demandes réduites d'un même facteur `R′/ΣD` |
+| **G3 PRORATA** | Toutes les demandes réduites d'un même facteur `R′/ΣD` ; puis le manque de vital de chacun est complété par les actifs, puis l'emprunt (l'emprunt reste réservé au vital), et le service de la dette est payé sur ce qui reste *(Amendement J55)* |
 | **G4 DÉSENDETTEMENT** | G1 précédé d'un remboursement supplémentaire `ρ_x·debt` |
 | **G5 EMPRUNT** | G1 en empruntant pour couvrir entièrement les paliers vital et éducation, dans la limite du crédit |
 | **G6 ÉPARGNE** | G1 en réservant `s_res·R` à l'épargne avant le palier « reste » |
@@ -647,11 +656,13 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 | C2 scolarisation | part des coûts EDUC demandés couverte | A_EDUC du chef |
 | C3 dette | dette projetée / (12 × revenu mensuel moyen mis en commun) | ≤ `D_tol` (tolérance du chef, CALIBRÉ) |
 | C4 propres besoins | satisfaction projetée du chef | ses A_k |
-| C5 coussin | trésorerie résiduelle / dépenses mensuelles | ≥ b_buf |
+| C5 coussin | (trésorerie résiduelle + actifs) / dépense mensuelle de référence *(Amendement J54)* | ≥ b_buf |
 
 **Ordre des candidats** : statu quo (`last_template`) ; puis, avec probabilité ι_chef, G5 en tête (option la plus gratifiante immédiatement) ; puis catalogue mélangé. [V2] Le plan du chef (PL7, PL8, PL10, PL11) place son gabarit en tête.
 
-**Exécution.** Paiement des créances, puis virement de l'allocation de chaque membre par catégorie, du compte `cash` du foyer vers le membre (écritures du Ledger), puis notification. Mise à jour de `ration_ratio_i = accordé_i / demandé_i`.
+**Projection** *(Amendement J53)*. Le chef rejoue le gabarit évalué sur chacun des mois 0 … ⌊H_chef⌋ (+ 1, pondéré, J40) sous anticipations naïves : revenu mis en commun du dernier mois, mêmes demandes, intérêts, revenu des actifs, balayage du coussin (SM11). Les critères se lisent chaque mois : C1 = `min_i Σ_k min(accordé, vital) / Σ vital` ; C2 = coûts EDUC accordés / demandés ; C3 = dette projetée / (12 × revenu anticipé) ; C4 = `min_k (min(1, accordé_k / r_k) − A_k)` ≥ 0. Le mois 0 de la projection est le plan exécuté. Un emprunt répété se voit ainsi dans C3 et C5, et l'horizon H agit sur l'allocation dès la V1.
+
+**Exécution.** Paiement des créances, puis virement de l'allocation de chaque membre par catégorie, du compte `cash` du foyer vers le membre (écritures du Ledger), puis notification. Mise à jour de `ration_ratio_i = accordé_i / demandé_i`. Les parts au prorata sont arrondies au centime inférieur : la somme accordée ne dépasse jamais les ressources *(Amendement J53)*.
 
 **[V2] Négociation.** Les poids du palier « reste » deviennent `w_i = 1 + θ_b·(yl_i / Σ yl adultes)` pour les adultes apporteurs. Les poids des enfants sont multipliés par `(1 + θ_m·part_mère)`, où `part_mère` est la part de la mère dans le revenu mis en commun : le revenu de la mère oriente la dépense vers les enfants (Lundberg & Pollak). θ_b et θ_m sont EXPLORÉS (E6).
 
@@ -675,7 +686,7 @@ Chaque action qui déplace de la valeur écrit **une écriture** au Ledger (SM13
 | Consommer | `x_k` = allocation reçue + dépense de la bourse (AUTRES) | `member_i` → MARCHÉ, catégorie k |
 | Se soigner | dépense SANTÉ ; effet en SM3 | `member_i` → MARCHÉ (santé) |
 | Étudier | dépense EDUC ; si inscrit 10 mois de l'année scolaire, `educ_years += 1` à la fin de l'année | `member_i` → MARCHÉ (éducation) |
-| Bourse personnelle | AUTRES personnels, puis remboursement de la dette personnelle (PL6 ou minimum m_s), le reste est conservé | `purse_i` → MARCHÉ / `personal_debt_i` *(Amendement J45 : le remboursement réduit la dette d'études, compte de passif ; I6)* |
+| Bourse personnelle | AUTRES personnels (complément de l'allocation jusqu'à la demande du membre, *Amendement J53*), puis remboursement de la dette personnelle (PL6 ou minimum m_s), le reste est conservé | `purse_i` → MARCHÉ / `personal_debt_i` *(Amendement J45 : le remboursement réduit la dette d'études, compte de passif ; I6)* |
 
 La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le coussin `c_buf` est versé en `assets` (épargne du foyer).
 
@@ -683,7 +694,7 @@ La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le
 
 - **Revenu des actifs** : `Ya = r_a·assets`, versé au foyer.
 - **Intérêts** : `r_d·debt`, dus au pas suivant ; service en SM10.
-- **Plafond de crédit** : `L = κ·Ȳ₁₂`, où `Ȳ₁₂` est la moyenne mensuelle du revenu mis en commun sur 12 mois (κ DIRECT ou EXPLORÉ).
+- **Plafond de crédit** : `L = κ·Ȳ₁₂`, où `Ȳ₁₂` est la moyenne mensuelle du revenu mis en commun sur 12 mois (κ DIRECT ou EXPLORÉ). Le revenu mis en commun d'un mois est l'ensemble des entrées de trésorerie de l'étape 0.3 (salaires mis en commun, pensions, transferts reçus), hors revenu des actifs ; en début de simulation, la moyenne porte sur les mois disponibles ; L est recalculé à chaque TEMPS 2 *(Amendement J53)*.
 - **Ordre de financement d'un déficit** : trésorerie → actifs (désépargne) → emprunt dans la limite de `L − debt`. L'emprunt est réservé au vital, sauf avec le gabarit G5.
 - **Dette d'études** de l'aîné : taux r_s, minimum de remboursement m_s, financée par la bourse personnelle.
 - **Équation de la dette** (testée en I6) : `debt_{t+1} = debt_t + emprunt_t + intérêts_t − remboursements_t`.
@@ -706,7 +717,7 @@ La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le
 | I4 | Identité NTA par personne, module imputé (SM15) |
 | I5 | Les transferts intra-ménage nets somment à zéro dans chaque foyer, pour chaque module |
 | I6 | Équation de la dette (SM12) exacte |
-| I7 | `cash`, `purse_i` ≥ 0 ; 0 ≤ `arrears` ≤ `debt` ; `debt` ≤ `L` + `arrears` *(Amendements J44, J46)* |
+| I7 | `cash`, `purse_i` ≥ 0 ; 0 ≤ `arrears` ≤ `debt` ; après chaque écriture d'emprunt, dans l'ordre du Ledger, la dette courante est ≤ `L`, qui doit exister : l'emprunt ne porte jamais la dette au-delà du plafond, mais un plafond qui baisse sous la dette (revenu en baisse) et les intérêts ne sont pas des fautes *(Amendements J44, J46, J53, J55)* |
 
 *Alternatives écartées :* calcul des NTA à partir d'instantanés d'état (fuites comptables introuvables) ; invariants en simple avertissement (fuite silencieuse, risque R7).
 
@@ -901,7 +912,8 @@ family_abm/
 │   ├── config.py                    chargement + validation (pydantic, objets immuables)
 │   ├── agents/
 │   │   ├── person.py                PersonAgent : orchestre son pas, aucune logique métier
-│   │   ├── household.py             HouseholdAgent : stocks, gabarits, exécution de l'allocation
+│   │   ├── household.py             HouseholdAgent : stocks, étape 0, TEMPS 1 de ses membres
+│   │   ├── budget.py                TEMPS 2 et 3 du foyer : décision du chef, exécution, consommation, finance — J55
 │   │   └── states.py                Economic · Physical · Needs · Cognitive [V2] · Affective [V3]
 │   ├── decision/
 │   │   ├── perception.py            SM5 : Percept en lecture seule — J50
@@ -920,6 +932,7 @@ family_abm/
 │   │   ├── environment.py           SM2
 │   │   ├── health.py                SM3
 │   │   ├── needs.py                 SM4
+│   │   ├── allocation.py            SM10 : gabarits G1–G6, créances, projection du chef (calcul pur) — J53
 │   │   ├── actions.py               SM11
 │   │   ├── finance.py               SM12
 │   │   └── ledger.py                SM13 — source unique de vérité
@@ -972,6 +985,7 @@ def step(self):
 | Q-J | Répartition des patterns non figée (J52) : la refiger avant la première campagne de calibration ? | Recommandé : la figer et la dater au lancement de la calibration, pour qu'aucun pattern ne change de rôle après avoir vu des résultats | Crédibilité de la séparation calibration / validation devant le jury |
 | Q-K | Fréquence des chocs de santé (J5, J38 (5)) : la morbidité déclarée par l'EHCVM (23,5 % sur 30 jours), prise comme `p_sick(a)`, rendrait un épisode coûteux 4 à 12 fois trop fréquent | Morbidité déclarée comme borne supérieure ; probabilité d'épisode fondée sur le recours aux soins payants déclaré | SM2, SM3 ; P6, P9 |
 | Q-L | Convention de la TVA dans les NTA (J49 (1)) : consommation hors taxe dans l'identité, au prix du marché pour P3 | À confirmer contre le manuel ONU 2013 et auprès du CREFAT | SM14 ; P3, P4 |
+| Q-N | Cohérence des valeurs provisoires (J54 (3)) : revenu mis en commun du foyer stylisé 108 618 FCFA/mois, dépense de référence 350 110 FCFA/mois dont `F_house` 69 725 ; déficit structurel dès t = 0 | Reprendre ensemble l'équation de gains, `r_k^ref` et `F_house` avec les données EHCVM ou la calibration, sans ajustement à la main | SM2, SM4, SM10 ; P3, P6 |
 | Q-M | Paramètres cognitifs de la V2 (J41, J43) : β avant 12 ans ; R avant 6 ans ; arrondi de M qui peut évincer des épisodes ; seuil d'un résultat « particulièrement satisfaisant » | À trancher avant la V2, chacun justifié par la littérature sur le développement | SM1, SM6, SM7, SM8 ; E2, E3 |
 
 *Fin du document — ODD du modèle, version 1.0, 15 novembre 2026.*

@@ -4,11 +4,12 @@ Toute l'aléa passe par ``RngStreams`` (règle 8) : le générateur propre de Me
 initialisé avec la seed mais aucune logique n'y tire. La population existe dès la V1
 (N ≥ 1, Annexe C) ; le foyer stylisé du §5.1 en est le cas N = 1.
 
-Lots L1–L3 : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieillissement et
+Lots L1–L4a : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieillissement et
 maturation, chocs d'emploi et de santé, encaissements, pensions, transferts reçus) ;
-TEMPS 1 (perception, santé) ; travail au TEMPS 3 ; invariants I1, I2, I6, I7 à la clôture.
-La décision, l'allocation du chef et la consommation viennent au lot L4, la mesure NTA et la
-collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
+TEMPS 1 (perception, santé, demande de consommation par le moteur de décision) ; TEMPS 2
+(créances, gabarit choisi par le chef, exécution) ; TEMPS 3 (travail, consommation, bourse,
+finance du foyer) ; invariants I1, I2, I6, I7 à la clôture. L'usage du temps et les soins
+viennent au lot L4b, la mesure NTA et la collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
 """
 
 import time
@@ -19,6 +20,7 @@ from typing import Any, Literal
 
 import mesa
 
+from family_abm.agents import budget
 from family_abm.agents.household import WORKING, HouseholdAgent, MemberEvent
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import (
@@ -47,6 +49,8 @@ from family_abm.core.types import (
     make_run_id,
     q,
 )
+from family_abm.decision.engine import DecisionEngine
+from family_abm.decision.satisficing import SatisficingEngine
 from family_abm.economy import environment, finance, health, needs
 from family_abm.economy.ledger import Ledger
 from family_abm.model import scheduler
@@ -88,6 +92,9 @@ class FamilyModel(mesa.Model):
         self.streams = RngStreams(config.seed)  # « rng » est réservé par Mesa
         self.ledger = Ledger()
         self.schedule_of_profiles = ProfileSchedule(config.profile_schedule, config.model.version)
+        if config.model.version != "v1":  # V2/V3 : moteurs des lots suivants
+            raise ConfigError(f"moteur de décision {config.model.version} non disponible")
+        self.engine: DecisionEngine = SatisficingEngine()  # seul point polymorphe (SM6)
         self.step_index: Step = 0
         self.events: list[ModelEvent] = []
         self._on_phase = on_phase
@@ -148,6 +155,14 @@ class FamilyModel(mesa.Model):
             finance.post_opening_personal_debt(
                 self.ledger, household.household_id, ids[member.key], member.personal_debt
             )
+        for person in household.members:  # revenu du mois −1, encaissé au pas 0 (J53)
+            econ = person.econ
+            opening_income = environment.labour_income(
+                econ.last_wage, 1.0, person.phys.work_capacity
+            )
+            finance.post_opening_receivable(
+                self.ledger, household.household_id, person.person_id, opening_income
+            )
 
     def reference_spending(self, household: HouseholdAgent) -> Money:
         """Dépense mensuelle de référence du foyer aux prix de base (SM4, J50 (9))."""
@@ -195,7 +210,9 @@ class FamilyModel(mesa.Model):
             ),
             phys=self._initial_health(age_months / MONTHS_PER_YEAR),  # personne malade
             needs=NeedsState(),
-            cog=CognitiveState(aspiration=dict.fromkeys(NeedKind, aspiration)),  # A_k = A₀(âge)
+            cog=CognitiveState(  # A_k = A₀(âge) ; statu quo de la demande : « norm » (SM6)
+                aspiration=dict.fromkeys(NeedKind, aspiration), last_choice={"demand": "norm"}
+            ),
             aff=AffectiveState(),
         )
 
@@ -239,14 +256,27 @@ class FamilyModel(mesa.Model):
             )
             # 1.2 : dépenses du pas précédent, à ses prix ; constants jusqu'aux scénarios (L6)
             self._log(household, household.update_health(params, config.needs, price))
-            # 1.5 décision : lot L4
+            household.decide_demands(self.engine, config.needs)  # 1.5 ; usage du temps : L4b
+        # dépense de référence du pas, aux prix de base : coussin du chef et de la clôture
+        reference = {h.household_id: self.reference_spending(h) for h in self.households}
         for household in self.households:
-            self._phase(Phase.TIME2, household.household_id)  # décision du chef : L4
+            self._phase(Phase.TIME2, household.household_id)
+            budget.arbitrate(
+                household,
+                step,
+                self.engine,
+                params,
+                config.household.allocation,
+                price_index=price,
+                reference_spending=reference[household.household_id],
+            )
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
-            household.work(step, params)  # 3.1–3.2 ; consommer, se soigner, étudier : L4
+            household.work(step, params)  # 3.1–3.2
+            budget.consume(household, step, params)  # 3.1 ; recours aux soins : L4b
+            budget.close_finance(household, step, params, reference[household.household_id])
         for household in self.households:
-            self._phase(Phase.CLOSE, household.household_id)  # finance du foyer : L4
+            self._phase(Phase.CLOSE, household.household_id)  # 3.6
         self.invariants.after_close(self.step_index)  # 3.6 : I1, I2, I6, I7
         self._phase(Phase.MEASURE)  # couche NTA, I3–I5 : L5
         self._phase(Phase.COLLECT)  # observation : L5

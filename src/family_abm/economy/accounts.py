@@ -133,6 +133,7 @@ ALLOWED: Mapping[FlowCategory, frozenset[tuple[AccountKind, AccountKind]]] = Map
                 (_K.FINANCE, _K.CASH),
                 (_K.FINANCE, _K.ASSETS),
                 (_K.FINANCE, _K.PURSE),
+                (_K.FINANCE, _K.RECEIVABLE),  # revenu du mois −1, encaissé au pas 0 (J53)
                 (_K.DEBT, _K.LENDERS),
                 (_K.PERSONAL_DEBT, _K.LENDERS),
             }

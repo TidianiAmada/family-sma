@@ -211,6 +211,7 @@ class ProfileScheduleSettings(ConfigModel):
     planning_horizon: ScheduledParameter  # H (mois)
     aspiration_init: ScheduledParameter  # A₀ (initialisation des aspirations, §5.1)
     impulsivity: ScheduledParameter  # ι
+    restraint: ScheduledParameter  # θ_ret : retenue de la demande, défini dès 12 ans (J53)
     memory_capacity: ScheduledParameter  # M [V2]
     reconsideration_period: ScheduledParameter  # R (mois) [V2]
     present_bias: ScheduledParameter  # β [V2]
@@ -225,6 +226,7 @@ class ProfileScheduleSettings(ConfigModel):
         self.planning_horizon.bounded("planning_horizon", 0.0)
         self.aspiration_init.bounded("aspiration_init", 0.0)
         self.impulsivity.bounded("impulsivity", 0.0, 1.0)
+        self.restraint.bounded("restraint", 0.0)
         self.memory_capacity.bounded("memory_capacity", 0.0)
         self.reconsideration_period.bounded("reconsideration_period", 1.0)
         self.present_bias.bounded("present_bias", 0.0, 1.0)
@@ -301,8 +303,32 @@ class StylizedHousehold(ConfigModel):
         return self
 
 
+HeadCriterion = Literal["vital", "schooling", "debt", "own_needs", "buffer"]
+EducationPriority = Literal["younger_first", "eldest_first", "proportional"]
+
+
+class AllocationSettings(ConfigModel):
+    """Décision d'allocation du chef (SM10) : critères C1–C5 et paramètres des gabarits."""
+
+    criteria_order: tuple[HeadCriterion, ...]  # priorité des critères (Annexe D, Q-E)
+    education_priorities: tuple[EducationPriority, ...] = Field(min_length=1)
+    debt_tolerance: float = Field(ge=0.0)  # D_tol : dette / (12 × revenu mis en commun), C3
+    debt_income_months: int = Field(ge=1)  # 12 : dénominateur de C3, en mois de revenu (SM10)
+    buffer_months: float = Field(ge=0.0)  # b_buf : trésorerie résiduelle en mois de dépenses, C5
+    extra_repayment_share: Share  # ρ_x : remboursement supplémentaire de G4, part de la dette
+    savings_reserve_share: Share  # s_res : épargne réservée par G6, part des ressources
+
+    @model_validator(mode="after")
+    def _criteria(self) -> Self:
+        if sorted(self.criteria_order) != sorted(get_args(HeadCriterion)):
+            raise ValueError(f"criteria_order : C1 à C5, une fois chacun ({self.criteria_order})")
+        _unique(self.education_priorities)
+        return self
+
+
 class HouseholdSettings(ConfigModel):
     stylized: StylizedHousehold
+    allocation: AllocationSettings
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
 
 
@@ -461,6 +487,19 @@ class Prices(ConfigModel):
     base_index: float = Field(gt=0.0)  # P_t en baseline (prix constants, FCFA 2021)
 
 
+class Finance(ConfigModel):
+    """Épargne, actifs et dette (SM11 coussin, SM12) ; taux mensuels."""
+
+    asset_rate: Share  # r_a : revenu des actifs
+    debt_rate: Share  # r_d : intérêt débiteur
+    min_repayment: Share  # m : remboursement minimal, part de la dette
+    credit_multiple: float = Field(ge=0.0)  # κ : plafond L = κ·Ȳ₁₂
+    income_window: int = Field(ge=1)  # mois de la moyenne Ȳ du revenu mis en commun (12)
+    cash_buffer_months: float = Field(ge=0.0)  # c_buf : au-delà, la trésorerie va aux actifs
+    student_debt_rate: Share  # r_s : intérêt de la dette d'études
+    student_min_repayment: Share  # m_s : remboursement minimal de la dette d'études
+
+
 class EconomicParams(ConfigModel):
     earnings: Earnings
     labour: Labour
@@ -469,6 +508,7 @@ class EconomicParams(ConfigModel):
     remittances: Remittances
     prices: Prices
     housing_cost: Amount  # F_house, charge fixe mensuelle du foyer (SM4)
+    finance: Finance
     poverty_line_per_capita_annual: Amount  # seuil national par tête (P6, J2)
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
 
@@ -494,6 +534,7 @@ class Needs(ConfigModel):
     health_routine_by_age: Table  # r_routine(a), FCFA/mois, par paliers
     education_cost_by_years: Table  # coût de scolarité du niveau, par années d'études accomplies
     subsistence_share: Share  # φ_sub : part vitale de r_ALIM
+    aspiration_margin: float = Field(ge=0.0)  # α_asp : niveau de demande « asp » = 1 + α_asp
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
 
     @model_validator(mode="after")

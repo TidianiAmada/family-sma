@@ -1,13 +1,14 @@
 """Écritures des actions qui déplacent de la valeur (ODD SM11, §3.3).
 
-Lot L2 : le revenu du travail **acquis** au pas t (créance ``receivable_i``) et son
-**encaissement** au pas t+1 — part ``π_i`` à la trésorerie du foyer, reste à la bourse du
-membre. Les autres actions (consommer, se soigner, étudier, bourse) suivent au lot L4.
+Le revenu du travail **acquis** au pas t (créance ``receivable_i``) et son **encaissement**
+au pas t+1 — part ``π_i`` à la trésorerie du foyer, reste à la bourse du membre (lot L2) ;
+la charge de logement, le virement de l'allocation du chef, la consommation sur le compte de
+passage ou sur la bourse, et le retour de l'allocation non dépensée (lot L4a).
 """
 
 from decimal import ROUND_HALF_EVEN, Decimal
 
-from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, PersonId, Step
+from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step
 from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.economy.ledger import Ledger
 
@@ -66,3 +67,77 @@ def encash(
                 FlowCategory.ENCASHMENT,
                 initiator=person_id,
             )
+
+
+def pay_housing(ledger: Ledger, step: Step, household_id: HouseholdId, amount: Money) -> None:
+    """Créance prioritaire ``F_house`` : trésorerie → MARCHÉ (SM10, SM4)."""
+    if amount > 0:
+        ledger.post(
+            step,
+            household_id,
+            AccountId(AccountKind.CASH, household_id),
+            AccountId(AccountKind.MARKET, None),
+            amount,
+            FlowCategory.HOUSING_CHARGE,
+        )
+
+
+def allocate(
+    ledger: Ledger, step: Step, household_id: HouseholdId, person_id: PersonId, amount: Money
+) -> None:
+    """Virement de l'allocation du chef : trésorerie → compte de passage du membre (TEMPS 2)."""
+    if amount > 0:
+        ledger.post(
+            step,
+            household_id,
+            AccountId(AccountKind.CASH, household_id),
+            AccountId(AccountKind.MEMBER, person_id),
+            amount,
+            FlowCategory.ALLOCATION,
+            initiator=household_id,
+        )
+
+
+def consume(
+    ledger: Ledger,
+    step: Step,
+    household_id: HouseholdId,
+    person_id: PersonId,
+    need: NeedKind,
+    amount: Money,
+    *,
+    from_purse: bool = False,
+) -> None:
+    """Consommer, se soigner, étudier : compte de passage (ou bourse) → MARCHÉ, au bénéfice
+    du titulaire (SM11)."""
+    if amount > 0:
+        kind = AccountKind.PURSE if from_purse else AccountKind.MEMBER
+        ledger.post(
+            step,
+            household_id,
+            AccountId(kind, person_id),
+            AccountId(AccountKind.MARKET, None),
+            amount,
+            FlowCategory.PRIVATE_CONSUMPTION,
+            need=need,
+            beneficiary=person_id,
+            initiator=person_id,
+        )
+
+
+def return_unspent(
+    ledger: Ledger, step: Step, household_id: HouseholdId, person_id: PersonId
+) -> None:
+    """Allocation non dépensée rendue à la trésorerie en fin de TEMPS 3."""
+    member = AccountId(AccountKind.MEMBER, person_id)
+    amount = ledger.balance(member)
+    if amount > 0:
+        ledger.post(
+            step,
+            household_id,
+            member,
+            AccountId(AccountKind.CASH, household_id),
+            amount,
+            FlowCategory.ALLOCATION_RETURN,
+            initiator=person_id,
+        )

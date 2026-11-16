@@ -119,6 +119,13 @@ type = "forbidden"
 source_modules = ["family_abm.decision"]
 forbidden_modules = ["family_abm.cognition.appraisal"]
 
+[[tool.importlinter.contracts]]
+id = "C6"
+name = "C6: L'économie ne dépend ni de la décision ni des agents"
+type = "forbidden"
+source_modules = ["family_abm.economy"]
+forbidden_modules = ["family_abm.decision", "family_abm.agents"]
+
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/
 # (90 §2.1, T-019).

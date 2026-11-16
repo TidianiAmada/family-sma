@@ -23,6 +23,10 @@ class AllocationError(FamilyAbmError):
     """Entrée incohérente pour ``allocate()``."""
 
 
+class DecisionError(FamilyAbmError):
+    """Problème de décision mal posé (aucune option, profil non défini à cet âge)."""
+
+
 class NTAError(FamilyAbmError):
     """Entrée incohérente pour la mesure NTA (écriture mal formée, foyer ou membre inconnu)."""
 

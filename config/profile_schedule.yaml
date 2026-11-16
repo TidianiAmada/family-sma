@@ -25,6 +25,10 @@ impulsivity:               # ι — FIXÉ (Steinberg) puis EXPLORÉ ; non monoto
   source: "Steinberg ; ancres de l'ODD §2.3"
   active_since: v1
   anchors: [[0, 1.0], [3, 0.9], [6, 0.8], [12, 0.6], [15, 0.7], [18, 0.5], [25, 0.3], [60, 0.3]]
+restraint:                 # θ_ret — retenue de la demande (SM6, C_retenue) ; non défini avant 12 ans (J53)
+  provenance: PLACEHOLDER  # ⚑ l'ODD ne donne pas d'ancres : valeurs provisoires (J36)
+  active_since: v1
+  anchors: [[12, 1.2], [18, 1.5], [60, 1.5]]
 memory_capacity:           # M (épisodes) — FIXÉ puis EXPLORÉ [V2]
   provenance: EXPLORED
   active_since: v2

@@ -183,7 +183,6 @@ def test_retired_member_other_than_head_keeps_the_pension_attribution(
     mother = model.households[0].members[1]
     mother.econ.sector = Sector.FORMAL
     mother.age_months = 60 * 12 - 1
-    purse_before = mother.econ.purse_cached
     for _ in range(3):
         model.step()  # invariants contrôlés à la clôture de chaque pas
     assert mother.econ.status is Status.RETIRED
@@ -198,9 +197,11 @@ def test_retired_member_other_than_head_keeps_the_pension_attribution(
         > 0
     )
     # retraitée à l'étape 0.2 du premier pas, avant tout travail : pension sur le salaire
-    # initial (J50 (8)) et rien dans sa bourse (la pension n'est pas partagée selon π)
-    assert mother.econ.purse_cached == purse_before == 0
-    assert not any(
-        e.dst.kind is AccountKind.PURSE and e.dst.owner == mother.person_id
+    # initial (J50 (8)). Sa bourse ne reçoit que sa part de son salaire du mois −1, encaissé
+    # au pas 0 (J53) : la pension n'est pas partagée selon π.
+    to_purse = [
+        e
         for e in model.ledger.all_entries()
-    )
+        if e.dst.kind is AccountKind.PURSE and e.dst.owner == mother.person_id
+    ]
+    assert [(e.step, e.category) for e in to_purse] == [(0, FlowCategory.ENCASHMENT)]

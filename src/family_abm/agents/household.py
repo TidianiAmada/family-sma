@@ -1,12 +1,13 @@
 """``HouseholdAgent`` — collectif imposé : budget commun, actifs, dette (ODD §2.1, §2.4).
 
 Il exécute pour ses membres les étapes de l'environnement (chocs d'emploi et de santé,
-encaissements, pension, transferts reçus), la perception et la santé du TEMPS 1, et le
-travail du TEMPS 3 ; les événements sont rendus à l'ordonnanceur (``MemberEvent``).
+encaissements, pension, transferts reçus), la perception, la santé et la demande du TEMPS 1,
+et le travail du TEMPS 3 ; les événements sont rendus à l'ordonnanceur (``MemberEvent``).
+Le budget (TEMPS 2, consommation et finance du TEMPS 3) est dans ``agents.budget``.
 
 Le foyer porte les stocks ; la décision d'allocation est prise par le chef de ménage avec
-son propre moteur de décision (SM10, lot L4). Le foyer dispose de ses propres flux
-aléatoires, dérivés de son indice : il produit la même trajectoire seul ou en population.
+son propre moteur de décision (SM10). Le foyer dispose de ses propres flux aléatoires,
+dérivés de son indice : il produit la même trajectoire seul ou en population.
 """
 
 from collections.abc import Mapping
@@ -18,6 +19,7 @@ import mesa
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import HouseholdState
 from family_abm.config.schemas import EconomicParams, Needs, PerceptionAges
+from family_abm.core.errors import AllocationError
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     HouseholdId,
@@ -29,9 +31,12 @@ from family_abm.core.types import (
     Status,
     Step,
 )
+from family_abm.decision import domains
+from family_abm.decision.engine import DecisionEngine, EffectiveCognitiveProfile
 from family_abm.decision.perception import HouseholdView
 from family_abm.economy import actions, environment, finance, health, needs
 from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.economy.allocation import AllocationPlan, MemberDemand
 from family_abm.economy.ledger import Ledger, LedgerEntry
 
 WORKING = frozenset({Status.EMPLOYED, Status.STUDENT_WORKER})
@@ -69,6 +74,8 @@ class HouseholdAgent(mesa.Agent):
         self.streams = streams
         self.ledger = ledger
         self.members: list[PersonAgent] = []
+        self.demands: list[MemberDemand] = []  # demandes du TEMPS 1.5 du pas courant
+        self.plan: AllocationPlan | None = None  # allocation exécutée au TEMPS 2
         ledger.subscribe(household_id, self._sync_caches)
 
     def add_member(self, person: PersonAgent) -> None:
@@ -299,3 +306,34 @@ class HouseholdAgent(mesa.Agent):
             actions.accrue_labor_income(
                 self.ledger, step, self.household_id, person.person_id, econ.yl
             )
+
+    # --- TEMPS 1.5 : demande de consommation (SM6)
+
+    def decide_demands(self, engine: DecisionEngine, needs_config: Needs) -> None:
+        """Chaque membre choisit son niveau de demande avec son propre moteur, sur sa
+        perception du TEMPS 1.1 ; le flux ``cognition`` de la personne porte les tirages."""
+        self.demands = []
+        self.plan = None  # l'allocation du pas précédent ne vaut plus
+        for person in self.members:
+            percept = person.percept
+            if percept is None:
+                raise AllocationError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
+            problem = domains.demand_problem(
+                percept,
+                aspiration=person.cog.aspiration,
+                restraint=person.profile["restraint"],
+                n_members=len(self.members),
+                config=needs_config,
+                status_quo=person.cog.last_choice.get("demand"),
+            )
+            decision = engine.decide(
+                problem,
+                EffectiveCognitiveProfile.from_profile(person.profile),
+                person.streams["cognition"],
+            )
+            person.cog.last_choice["demand"] = decision.label
+            amounts = domains.demand_amounts(decision.choice, percept.requirements, needs_config)
+            vital = domains.vital_part(
+                amounts, percept.requirements, sick=percept.sick, config=needs_config
+            )
+            self.demands.append(MemberDemand(person.person_id, person.age_years, amounts, vital))

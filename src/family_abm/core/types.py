@@ -1,15 +1,15 @@
-"""Énumérations, alias et objets-valeurs du noyau (02 §2–3).
+"""Énumérations, alias et objets-valeurs du noyau (ODD §2.2, §2.4).
 
-Toutes les énumérations, y compris celles des versions V2 et V3, sont déclarées dès la V1
-pour figer les schémas de sortie (10 §1). ``Role`` est une étiquette descriptive : elle
-n'est jamais testée dans la logique du modèle (D1).
+Toutes les énumérations, y compris celles des couches V2 et V3, sont déclarées dès la V1
+pour figer les schémas de sortie. ``RoleLabel`` est une étiquette d'initialisation : elle
+n'est jamais testée dans la logique du modèle (D-01).
 """
 
 import math
 import os
 import time
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
-from enum import IntEnum, StrEnum
+from enum import StrEnum
 
 # --------------------------------------------------------------------------- alias
 
@@ -31,8 +31,6 @@ MONTHS_PER_YEAR = 12
 
 MONEY_QUANTUM = Decimal("0.01")
 """Quantum monétaire du ``Ledger`` (convention de mesure, pas un paramètre du modèle)."""
-WEIGHT_SUM_TOLERANCE = 1e-12
-"""Tolérance de ``Σω = 1`` et ``Σ weights = 1`` (INV-10, 10 §12) : convention de mesure."""
 
 
 def q(value: Decimal | int | float | str) -> Decimal:
@@ -98,132 +96,71 @@ def make_person_id(household_id: HouseholdId, index: int) -> PersonId:
 # --------------------------------------------------------------------------- énumérations
 
 
-class Role(StrEnum):
-    """Étiquette descriptive uniquement — jamais testée dans la logique (D1)."""
+class RoleLabel(StrEnum):
+    """Étiquette d'initialisation (ODD §2.2) — jamais une clé de comportement (D-01)."""
 
     FATHER = "father"
     MOTHER = "mother"
-    YOUNG_ADULT = "young_adult"
+    ELDEST = "eldest"
     ADOLESCENT = "adolescent"
     CHILD = "child"
     BABY = "baby"
+    OTHER = "other"  # membres hors du noyau stylisé (population EHCVM, V3)
 
 
-class Capability(StrEnum):
-    """Ce que le profil autorise ; seule source de variation de comportement avec les paramètres."""
+class Sex(StrEnum):
+    FEMALE = "F"
+    MALE = "M"
 
-    WORK = "work"
-    CONSUME = "consume"
-    SAVE = "save"
-    SEEK_CARE = "seek_care"
-    STUDY = "study"
-    REST = "rest"
-    BORROW_REQUEST = "borrow_request"  # V2 — peut demander un emprunt au foyer
-    SEEK_JOB = "seek_job"  # V2
-    PLAN = "plan"  # V2 — accès à la PlanLibrary
-    REMEMBER = "remember"  # V2 — accès en écriture à la mémoire épisodique
-    APPRAISE = "appraise"  # V3
-    RISK_EVAL = "risk_eval"  # V3 — CPT sur décisions binaires
-    LEAVE_HOUSEHOLD = "leave_household"  # V2, si household_rules.young_adult_can_leave
+
+class Status(StrEnum):
+    """Statut d'activité d'une personne (ODD §2.2)."""
+
+    EMPLOYED = "employed"  # occupé
+    UNEMPLOYED = "unemployed"  # chômeur
+    INACTIVE = "inactive"
+    PUPIL = "pupil"  # scolarisé
+    STUDENT = "student"  # étudiant
+    STUDENT_WORKER = "student_worker"  # étudiant-travailleur
+    RETIRED = "retired"
+    TOO_YOUNG = "too_young"  # trop jeune
+
+
+class Sector(StrEnum):
+    FORMAL = "formal"
+    INFORMAL = "informal"
+    NONE = "none"
 
 
 class NeedKind(StrEnum):
-    FOOD = "food"
-    HEALTH = "health"
-    EDUCATION = "education"
-    HOUSING = "housing"
-    REST = "rest"
-    SECURITY = "security"
+    """Catégories de besoins (ODD SM4). Le logement et l'énergie forment une charge fixe du
+    foyer (``F_house``), pas un besoin individuel."""
 
-
-class Tier(IntEnum):
-    """Ordre d'arbitrage du foyer."""
-
-    COMMITMENT = 0  # service de la dette, loyer — prélevé avant toute demande
-    ESSENTIAL = 1  # alimentation, soins urgents
-    EDUCATION = 2
-    OTHER = 3  # repos/loisirs, soins non urgents
-    SAVING = 4
-
-
-class ActionKind(StrEnum):
-    WORK = "work"
-    CONSUME = "consume"
-    SAVE = "save"
-    SEEK_CARE = "seek_care"
-    STUDY = "study"
-    REST = "rest"
-    # V2
-    SEEK_JOB = "seek_job"
-    INCREASE_LABOR = "increase_labor"
-    REDUCE_CONSUMPTION = "reduce_consumption"
-    REQUEST_BORROW = "request_borrow"
-    REPAY_EXTRA = "repay_extra"
-    WITHDRAW_SAVINGS = "withdraw_savings"
-    CONTRIBUTE_MORE = "contribute_more"
-    LEAVE_HOUSEHOLD = "leave_household"
-    DROP_SCHOOL = "drop_school"
-    ENTER_WORK = "enter_work"
-    # V3 — décisions binaires évaluées par CPT
-    TAKE_LOAN = "take_loan"
-    JOIN_MUTUELLE = "join_mutuelle"
-    KEEP_IN_SCHOOL = "keep_in_school"
-    JOIN_TONTINE = "join_tontine"
-
-
-class EmploymentStatus(StrEnum):
-    EMPLOYED_FORMAL = "employed_formal"
-    EMPLOYED_INFORMAL = "employed_informal"
-    UNEMPLOYED = "unemployed"
-    STUDENT = "student"
-    INACTIVE = "inactive"
-
-
-class SchoolStatus(StrEnum):
-    NOT_SCHOOL_AGE = "not_school_age"
-    ENROLLED = "enrolled"
-    DROPPED_OUT = "dropped_out"
-    COMPLETED = "completed"
-
-
-class DemandStatus(StrEnum):
-    GRANTED = "granted"
-    PARTIAL = "partial"
-    REFUSED = "refused"
+    FOOD = "food"  # ALIM
+    HEALTH = "health"  # SANTÉ
+    EDUCATION = "education"  # EDUC
+    OTHER = "other"  # AUTRES
 
 
 class HouseholdRegime(StrEnum):
-    NORMAL = "normal"
-    SEPARATE_SPHERES = "separate_spheres"  # V3
-
-
-class AllocationMode(StrEnum):
-    """Paramètre d'UNE fonction ``allocate()``, pas des classes (S1)."""
-
-    UNITARY = "unitary"
-    FIXED_WEIGHTS = "fixed_weights"
-    VARIABLE_WEIGHTS = "variable_weights"
+    COMMON = "common"  # régime commun
+    SEPARATE_SPHERES = "separate_spheres"  # V3 (SM18)
 
 
 class IntentionStatus(StrEnum):
+    """V2 (SM7)."""
+
     ACTIVE = "active"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     DROPPED = "dropped"
-    SUSPENDED = "suspended"
 
 
 class Emotion(StrEnum):
-    """V3 — quatre émotions ; stress et humeur sont portés à part."""
+    """V3 — cinq émotions (ODD §2.2, SM16) ; l'humeur est portée à part."""
 
-    JOY = "joy"
-    SADNESS = "sadness"
+    STRESS = "stress"
     FEAR = "fear"
     ANGER = "anger"
-
-
-class DiscountingMode(StrEnum):
-    NONE = "none"
-    EXPONENTIAL = "exponential"
-    NAIVE_BETA_DELTA = "naive"
-    SOPHISTICATED_BETA_DELTA = "sophisticated"
+    JOY = "joy"
+    FATIGUE = "fatigue"

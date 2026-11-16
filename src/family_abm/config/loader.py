@@ -1,9 +1,9 @@
-"""Chargement, surcharge, validation et empreinte de la configuration (03, 10 §1).
+"""Chargement, surcharge, validation et empreinte de la configuration (ODD Annexe C, 03).
 
 Séquence : lecture des YAML → arbre brut unique (clés de ``simulation.yaml`` à la racine,
 un espace de noms par fichier) → surcharges par chemin pointé, couche par couche dans l'ordre
-normatif de 03 §14 → validation Pydantic de l'arbre complet. Toute erreur devient une
-``ConfigError`` qui nomme le chemin pointé fautif.
+normatif de 03 §14 → refus du marqueur ``TODO_EHCVM`` (ODD §5.1) → validation Pydantic de
+l'arbre complet. Toute erreur devient une ``ConfigError`` qui nomme le chemin pointé fautif.
 """
 
 import copy
@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
@@ -26,18 +27,21 @@ from family_abm.core.errors import ConfigError
 from family_abm.core.types import ConfigHash
 
 SIMULATION_FILE = "simulation.yaml"
-NAMESPACE_FILES: Mapping[str, str] = {
-    "profiles": "cognitive_profiles.yaml",
-    "household_rules": "household_rules.yaml",
-    "needs": "needs.yaml",
-    "economic_params": "economic_params.yaml",
-}
-"""Espaces de noms chargés par la V1 (03 §1). ``plans``, ``affect``, ``risk``,
-``population`` et ``patterns`` sont ajoutés par les tickets qui les introduisent."""
+NAMESPACE_FILES: Mapping[str, str] = MappingProxyType(
+    {
+        "profile_schedule": "profile_schedule.yaml",
+        "household": "household.yaml",
+    }
+)
+"""Espaces de noms chargés (ODD Annexe C). ``economic_params``, ``needs``, ``plans``,
+``affect``, ``population`` et ``patterns`` sont ajoutés par les lots qui les introduisent."""
 
 RESERVED_NAMESPACES = frozenset(
-    {*NAMESPACE_FILES, "plans", "affect", "risk", "population", "patterns"}
+    {*NAMESPACE_FILES, "economic_params", "needs", "plans", "affect", "population", "patterns"}
 )
+MISSING_DATA_MARKER = "TODO_EHCVM"
+"""Valeur attendue des microdonnées EHCVM et pas encore renseignée : refusée au chargement
+(ODD §5.1, J36). Une valeur provisoire s'écrit en clair et se marque ``PLACEHOLDER``."""
 REGISTRY_FILE = "parameters_registry.yaml"
 GATES_FILE = Path("docs") / "GATES.md"
 GATE_V1_PASSED = re.compile(r"^\s*gate_v1:\s*passed\s*$", re.MULTILINE)
@@ -64,24 +68,6 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return content
 
 
-def _read_profiles(path: Path) -> dict[str, Any]:
-    """Lit ``cognitive_profiles.yaml`` ; sa provenance de fichier s'applique à chaque profil
-    qui n'en déclare pas (03 §3 : ``provenance`` au niveau du fichier)."""
-    content = _read_yaml(path)
-    profiles = content.pop("profiles", None)
-    if not isinstance(profiles, dict):
-        raise ConfigError(f"{path.name} : clé racine 'profiles' absente ou invalide")
-    defaults = {key: content.pop(key) for key in ("provenance", "source") if key in content}
-    if content:
-        raise ConfigError(f"{path.name} : clés racine inconnues {sorted(content)}")
-    for name, profile in profiles.items():
-        if not isinstance(profile, dict):
-            raise ConfigError(f"{path.name} : profil {name!r} invalide")
-        for key, value in defaults.items():
-            profile.setdefault(key, value)
-    return profiles
-
-
 def read_raw_config(config_dir: Path) -> dict[str, Any]:
     """Arbre brut, non validé, de la configuration de base."""
     tree = _read_yaml(config_dir / SIMULATION_FILE)
@@ -92,9 +78,30 @@ def read_raw_config(config_dir: Path) -> dict[str, Any]:
             f"{sorted(clashes)} (03 §1, B1)"
         )
     for namespace, filename in NAMESPACE_FILES.items():
-        path = config_dir / filename
-        tree[namespace] = _read_profiles(path) if namespace == "profiles" else _read_yaml(path)
+        tree[namespace] = _read_yaml(config_dir / filename)
     return tree
+
+
+def _missing_data(node: Any, path: str = "") -> Iterator[str]:
+    """Chemins pointés dont la valeur est le marqueur ``TODO_EHCVM``."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from _missing_data(value, f"{path}.{key}" if path else str(key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _missing_data(value, f"{path}.{index}")
+    elif node == MISSING_DATA_MARKER:
+        yield path
+
+
+def check_no_missing_data(tree: Mapping[str, Any]) -> None:
+    """Refuse de démarrer si une valeur reste au marqueur ``TODO_EHCVM`` (ODD §5.1)."""
+    missing = sorted(_missing_data(dict(tree)))
+    if missing:
+        raise ConfigError(
+            f"valeurs EHCVM non renseignées ({MISSING_DATA_MARKER}) : {missing} — renseigner une "
+            "valeur, au besoin provisoire et marquée PLACEHOLDER (J36)"
+        )
 
 
 # --- chemins pointés
@@ -199,19 +206,31 @@ def _format_validation_error(error: ValidationError) -> str:
     return "configuration invalide :\n" + "\n".join(lines)
 
 
+def _is_leaf(value: Any) -> bool:
+    """Valeur unique : scalaire, ou table de valeurs (liste sans dictionnaire), pas un bloc."""
+    if isinstance(value, dict):
+        return False
+    if isinstance(value, list):
+        return all(_is_leaf(item) for item in value)
+    return True
+
+
 def _check_provenance_paths(config: SimulationConfig) -> None:
-    """Chaque chemin de ``provenance_by_path`` désigne un paramètre existant (J3)."""
-    tree = config.economic_params.model_dump(mode="json", by_alias=True)
-    for path in config.economic_params.provenance_by_path:
-        try:
-            found = resolve_path(tree, path)
-        except ConfigError as exc:
-            raise ConfigError(f"economic_params.provenance_by_path : {exc}") from exc
-        if len(found) != 1 or isinstance(found[0], dict):
-            raise ConfigError(
-                f"economic_params.provenance_by_path : {path!r} doit désigner une valeur unique "
-                "(scalaire ou table), sans joker"
-            )
+    """Chaque chemin de ``provenance_by_path`` désigne une valeur unique existante (J3)."""
+    for namespace in NAMESPACE_FILES:
+        block = getattr(config, namespace)
+        declared = getattr(block, "provenance_by_path", {})
+        tree = block.model_dump(mode="json", by_alias=True)
+        for path in declared:
+            try:
+                found = resolve_path(tree, path)
+            except ConfigError as exc:
+                raise ConfigError(f"{namespace}.provenance_by_path : {exc}") from exc
+            if len(found) != 1 or not _is_leaf(found[0]):
+                raise ConfigError(
+                    f"{namespace}.provenance_by_path : {path!r} doit désigner une valeur unique "
+                    "(scalaire ou table), sans joker"
+                )
 
 
 def _check_sampling_gate(config: SimulationConfig, gates_path: Path) -> None:
@@ -245,6 +264,7 @@ def load_config(
     tree = read_raw_config(config_dir)
     for layer in layers:
         tree = apply_overrides(tree, layer)
+    check_no_missing_data(tree)
     try:
         # Validation stricte via JSON : refuse true → 1 ou "7" → 7, accepte les énumérations.
         config = SimulationConfig.model_validate_json(json.dumps(tree), strict=True)
@@ -327,6 +347,7 @@ def _provenances(node: Any) -> Iterator[Any]:
 
 
 def is_illustrative(config: SimulationConfig) -> bool:
-    """Vrai si au moins un bloc porte ``provenance: PLACEHOLDER`` (03, 04 ``illustrative``)."""
+    """Vrai si au moins un bloc ou une valeur (``provenance_by_path``) est ``PLACEHOLDER``
+    (04 ``illustrative``, J36)."""
     tree = config.model_dump(mode="json")
     return Provenance.PLACEHOLDER.value in set(_provenances(tree))

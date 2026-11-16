@@ -1,4 +1,4 @@
-"""Flux aléatoires nommés (01 §7, S4).
+"""Flux aléatoires nommés (ODD §4.1 Stochasticity, S4).
 
 Un ``SeedSequence`` racine engendre un générateur par usage. La clé d'un flux dérive de son
 NOM (CRC-32), pas de sa position dans ``NAMES`` : ajouter un flux ou tirer dans un flux ne
@@ -16,16 +16,13 @@ class RngStreams:
     """Un ``SeedSequence`` racine → sous-générateurs nommés, stables."""
 
     NAMES: tuple[str, ...] = (
-        "scheduling",
-        "income_shocks",
-        "employment",
-        "health",
-        "prices",
-        "memory_noise",
-        "population",
-        "decision_ties",
-        "tontine",  # mois de la cagnotte tiré (V3, 30 §7)
-        "invariant_sampling",  # run vérifié à chaque pas ou périodiquement (01 §4, J28)
+        "init",  # initialisation de la population (V3)
+        "labour",  # transitions d'emploi, embauche (SM2)
+        "health",  # chocs de santé et gravité, guérison (SM2, SM3)
+        "cognition",  # arrondi stochastique (SM1), ordre des candidats et impulsivité (SM6)
+        "scenario",  # tirages des scénarios (SM2)
+        "scheduling",  # ordre du TEMPS 3, sans effet sur le résultat (ODD §3.2, J39)
+        "invariant_sampling",  # run vérifié à chaque pas ou périodiquement (J28)
     )
 
     def __init__(self, seed: int) -> None:

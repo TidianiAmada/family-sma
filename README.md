@@ -67,36 +67,40 @@ make check                # lint + typage + contrats + tests rapides
 ## Lancer une simulation
 
 La commande de référence `uv run python -m family_abm run --scenario baseline --seed 42`
-arrive avec la CLI (T-016). En attendant, le modèle se lance depuis Python :
+arrive avec la CLI (lot L6). Pendant le réalignement, le squelette se lance depuis Python ;
+au lot L1, un pas fait vieillir les membres et recalcule leur profil cognitif, les autres
+étapes du pas sont remplies par les lots L2 à L5 :
 
 ```python
 from family_abm.config.loader import load_config
-from family_abm.decision.satisficing import SatisficingEngine
 from family_abm.model.family_model import FamilyModel
 
 config = load_config("config")                          # seed et horizon : config/simulation.yaml
-model = FamilyModel(config, SatisficingEngine(config.needs))
+model = FamilyModel(config)
 model.run()                                             # 240 pas mensuels (20 ans)
-
-ledger = model.ledger                                   # toutes les écritures monétaires
-events = model.events                                   # emploi, santé, scolarité, arriérés…
 ```
 
 Une surcharge de paramètre passe par un chemin pointé :
-`load_config("config", {"economic_params.wage_scale": 0.8, "seed": 7})`.
+`load_config("config", {"household.stylized.members.1.pooling": 0.6, "seed": 7})`.
 
 ## Principes de modélisation
 
-- **Un seul type d'agent**, `PersonAgent`. Les six membres ne diffèrent que par leur
-  profil cognitif (capacités et paramètres, `config/cognitive_profiles.yaml`) : aucune
-  sous-classe ni aucun branchement par rôle.
-- **Un seul point polymorphe**, `DecisionEngine`, dont `SatisficingEngine` est
-  l'implémentation. L'allocation du foyer est une fonction pure paramétrée.
-- **Trois temps par pas mensuel** : perception et demandes des membres, arbitrage du
-  foyer, exécution ; puis mesure et vieillissement.
+Le modèle est décrit, jusqu'à la formule et à l'ordre d'exécution, par
+`odd/ODD_modele_famille_SMA.md`.
+
+- **Un seul type d'agent**, `PersonAgent`. Le bébé et le père sont la même classe ; leurs
+  capacités cognitives suivent l'âge par un calendrier de maturation continu
+  (`config/profile_schedule.yaml`, ODD SM1) : aucune sous-classe ni aucun branchement par rôle.
+- **Un seul point polymorphe**, le moteur de décision, dont le polymorphisme porte sur le
+  niveau cognitif. L'allocation du foyer est décidée par le chef de ménage avec ce même
+  moteur, appliqué à des gabarits d'allocation (ODD SM10).
+- **Un pas mensuel en quatre temps** : environnement et horloge (vieillissement, chocs,
+  encaissement des revenus du mois précédent) ; perception et demandes ; décision du chef ;
+  actions, clôture des comptes, puis mesure NTA.
 - **Le Ledger est la seule source de vérité monétaire** (montants `Decimal` au centime).
   Les NTA sont calculés ex post, en lecture seule ; un invariant violé arrête le run.
-- **Aucun paramètre dans le code** : tout est dans `config/*.yaml`, avec sa provenance.
+- **Aucun paramètre dans le code** : tout est dans `config/*.yaml`, avec sa provenance ; une
+  valeur attendue des microdonnées et non renseignée (`TODO_EHCVM`) empêche le démarrage.
 - **Reproductibilité** : tout aléa passe par des sous-flux nommés (`RngStreams`) ; même
   configuration et même seed ⇒ trajectoire identique.
 
@@ -104,11 +108,11 @@ Une surcharge de paramètre passe par un chemin pointé :
 
 | Chemin | Contenu |
 |---|---|
-| `src/family_abm/` | moteur : `core`, `config`, `agents`, `decision`, `economy`, `health`, `model`, `nta`, … |
-| `config/` | paramètres YAML (profils, règles du foyer, besoins, paramètres économiques) |
+| `src/family_abm/` | moteur : `core`, `config`, `agents`, `cognition`, `decision`, `economy`, `model`, `nta`, `io` |
+| `config/` | paramètres YAML (calendrier de maturation, foyer ; environnement, besoins et allocation aux lots L3–L4) |
 | `tests/` | `unit`, `integration`, `invariants` (propriétés), puis `architecture`, `regression`, `performance` |
-| `specs/` | spécifications normatives, en lecture seule (ordre de lecture : `CLAUDE.md`) |
-| `odd/` | description ODD du modèle, par version |
+| `odd/` | ODD consolidé, seule référence du modèle ; `odd/archive/` : les quatre ODD par version |
+| `specs/` | spécifications complémentaires de l'ODD, en lecture seule, amendées par bandeau (ordre de lecture : `CLAUDE.md`) |
 | `docs/` | décisions (`DECISIONS.md`), matrice question → modèle, règles de validation, attestations, inventaires des sources |
 | `data/` | repères agrégés dérivés des sources (`data/processed/`) ; microdonnées jamais versionnées |
 

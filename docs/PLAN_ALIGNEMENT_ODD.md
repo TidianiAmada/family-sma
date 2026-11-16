@@ -13,17 +13,17 @@ L'infrastructure livrée de T-001 à T-014 qui ne décrit pas le modèle :
 | Chargeur de configuration, Pydantic gelé, empreinte, provenance par valeur | `config/loader.py`, `config/schemas.py` | Schémas réécrits pour les nouveaux YAML ; refus de `TODO_EHCVM` (§5.1) |
 | Flux aléatoires nommés, dérivés du nom et indépendants de l'ordre des foyers | `core/rng.py` | Noms de l'ODD : `init`, `labour`, `health`, `cognition`, `scenario` (+ `invariant_sampling`, J28) |
 | Moteur du `Ledger` (partie double, `Decimal`, refus avant journalisation, abonnés) | `economy/ledger.py` | Plan de comptes de SM13 |
-| Mécanique des invariants (échec dur, échantillonnage, comptage, tests d'injection) | `nta/invariants.py` | Invariants I1–I7 de SM13 |
+| Mécanique des invariants (échec dur, échantillonnage, comptage, tests d'injection) | `nta/invariants.py`, déposé en L1 (§4) | Repris de l'historique en L2 pour I1–I7 de SM13 |
 | Séparation des deux mesures NTA (C3, imputation injectée, J25) | `nta/accounts.py`, `nta/imputation.py` | Règles de SM14 et SM15 |
 | Profils par âge et normalisation 30–49 (J26) | `nta/profiles.py` | Inchangé sur le principe |
-| Écriture Parquet, `run.json`, catalogue DuckDB, échec propre (J31–J34) | `io/`, `model/collectors.py` | Colonnes des tables selon les nouvelles variables d'état (§2.2, §2.4 de l'ODD) |
+| Écriture Parquet, `run.json`, catalogue DuckDB, échec propre (J31–J34) | `io/` ; `model/collectors.py`, déposé en L1 (§4) | Collecte reprise de l'historique en L5, colonnes selon §2.2 et §2.4 de l'ODD |
 
 ## 2. Écart sous-modèle par sous-modèle
 
 | ODD | Code actuel | Écart | Lot |
 |---|---|---|---|
 | §2.2 état de `PersonAgent` | `Role`, profil discret, `EconomicState` (wallet, pooling) | Ajouter `sex`, `status` (8 valeurs), `sector`, `educ_years`, `enrolled`, `purse`, `personal_debt`, `x[k]`, `s[k]`, `wc`, `ration_ratio`, `severity` ; retirer les capacités | L1 |
-| §2.3, SM1 maturation | Profils discrets + transitions à âge seuil (`profile_transitions`) | `ProfileSchedule` : ancres interpolées linéairement, arrondi stochastique de K, M, R (flux `cognition`) ; plus aucun saut à âge fixe | L1 |
+| §2.3, SM1 maturation | Profils discrets + transitions à âge seuil (`profile_transitions`) | `ProfileSchedule` : ancres interpolées linéairement, arrondi stochastique de K, M, R (flux `cognition`), H réel (J40) ; plus aucun saut à âge fixe | L1 |
 | §2.4 état de `HouseholdAgent` | pot, épargne, prêt, poids, ω | `cash`, `assets`, `debt`, `arrears`, `credit_limit`, `pooling[i]`, `last_template`, `alloc_log` ; ω disparaît (le chef possède le pot, SM14) | L1–L2 |
 | §3.1 ordonnancement | Âge en fin de pas ; revenu versé et consommé au même pas | Étape 0 : âge et maturation, chocs, encaissement des revenus acquis en t−1 ; TEMPS 1 synchrone ; TEMPS 2 chef ; TEMPS 3 actions, clôture, invariants, NTA | L1–L2 |
 | §3.3 revenus acquis en t, encaissés en t+1 | Versement immédiat | Comptes `receivable_i` | L2 |
@@ -49,15 +49,30 @@ Chaque lot est un commit, testé (pytest, mypy strict, ruff, contrats d'import),
 
 | Lot | Contenu | Critères de sortie |
 |---|---|---|
-| **L0** | Documents : ODD installé, anciens ODD archivés, CLAUDE.md, `00_DECISIONS` aligné sur l'Annexe A, bandeaux d'amendement des specs, statut du journal, ce plan | Aucune contradiction non signalée entre l'ODD et les documents de référence |
-| **L1** | Socle : nouveaux YAML (`profile_schedule`, `economic_params`, `needs`, `household`) et refus de `TODO_EHCVM` ; flux de l'ODD ; état de `PersonAgent` et `HouseholdAgent` ; `ProfileSchedule` et SM1 ; ordonnancement de §3.1 | Maturation testée (pas de saut à âge fixe, espérance de K continue) ; un pas vide s'exécute dans l'ordre de §3.1 |
-| **L2** | Ledger SM13 : plan de comptes, revenus acquis/encaissés, invariants I1–I7 | Chaque invariant échoue sur une faute injectée ; identité de patrimoine I2 sur flux aléatoires |
-| **L3** | SM2, SM3, SM4, SM5 | Équation de gains, transitions et retraite testées ; dynamique de santé ; exigences par échelle d'équivalence ; filtres de perception par âge |
-| **L4** | SM6 générique et domaines ; SM10 gabarits et critères du chef ; SM11 ; SM12 | K = 1 et H = 0 ⇒ réactif ; repli lexicographique ; chaque gabarit exécutable ; dette exacte (I6) ; trace d'allocation journalisée |
+| **L0** ✅ | Documents : ODD installé, anciens ODD archivés, CLAUDE.md, `00_DECISIONS` aligné sur l'Annexe A, bandeaux d'amendement des specs, statut du journal, ce plan | Aucune contradiction non signalée entre l'ODD et les documents de référence |
+| **L1** ✅ | Socle : nouveaux YAML (`profile_schedule`, `household` ; `economic_params` et `needs` reportés en L3) et refus de `TODO_EHCVM` ; flux de l'ODD ; état de `PersonAgent` et `HouseholdAgent` ; `ProfileSchedule` et SM1 ; ordonnancement de §3.1 | Maturation testée (pas de saut à âge fixe, espérance de K continue) ; un pas vide s'exécute dans l'ordre de §3.1 |
+| **L2** | Ledger SM13 : plan de comptes, revenus acquis/encaissés, invariants I1–I7 ; écritures d'ouverture des stocks de `household.yaml` (trésorerie, actifs, dette, dette d'études de l'aîné), chargés mais pas encore posés en L1 | Chaque invariant échoue sur une faute injectée ; identité de patrimoine I2 sur flux aléatoires |
+| **L3** | SM2, SM3, SM4, SM5 ; h₀ = h*(âge) et wc (non définis en L1) ; garde-fou de la borne de morbidité EHCVM (ancien test J5, J38 point 5) ; séparation de la partie globale de l'étape 0 (prix, scénarios) et de la partie par foyer | Équation de gains, transitions et retraite testées ; dynamique de santé ; exigences par échelle d'équivalence ; filtres de perception par âge |
+| **L4** | SM6 générique et domaines (H réel, J40 ; K modulé puis arrondi, tiré dans le flux du décideur) ; SM10 gabarits et critères du chef ; SM11 ; SM12 ; fiche de conception 1 à réviser | K = 1 et H = 0 ⇒ réactif ; repli lexicographique ; chaque gabarit exécutable ; dette exacte (I6) ; trace d'allocation journalisée |
 | **L5** | SM14, SM15, profils ; collecte et schémas | Identités I3, I4, I5 à chaque pas ; trace numérique d'un pas refaite à la main sur le nouveau modèle |
 | **L6** | Scénarios, CLI et point d'entrée (ex-T-015, T-016), puis indicateurs, E1 et porte V1 (ex-T-017 à T-019) | Porte V1 verte |
 
-## 4. Points de l'ODD signalés à l'auteur (J38)
+## 4. Dépose de l'ancien modèle (lot L1)
+
+Retirés au lot L1, à reprendre de l'historique git (commit `51d065f`) quand leur lot les réécrit :
+
+| Retiré | Revient en |
+|---|---|
+| `cognitive_profiles.yaml`, `household_rules.yaml` | remplacés par `profile_schedule.yaml`, `household.yaml` (L1) |
+| `economic_params.yaml`, `needs.yaml` ; `economy/labor.py`, `prices.py`, `credit.py`, `public.py` ; `health/` | L3 (`economy/environment.py`, `health.py`, `needs.py`) et L4 (`finance.py`) |
+| `decision/alternatives.py`, `satisficing.py`, contenu de `engine.py` ; `agents/allocation.py` ; `economy/actions.py` | L4 (`decision/engine.py`, `satisficing.py`, `domains.py`, `economy/actions.py`) |
+| `nta/invariants.py` | L2 (I1–I7) |
+| `nta/attribution.py`, calcul de `nta/accounts.py`, `nta/imputation.py` | L5 |
+| `model/collectors.py` (et `run.json`) | L5 |
+
+Conservés : chargeur de configuration, `core/` (types, erreurs, flux, ULID), moteur du Ledger (`economy/ledger.py`, `accounts.py`, réécrits en L2), `io/` (Parquet, catalogue), `nta/profiles.py`.
+
+## 5. Points de l'ODD signalés à l'auteur (J38)
 
 Tensions internes ou externes relevées à la lecture ; aucune n'est tranchée en silence.
 
@@ -67,3 +82,4 @@ Tensions internes ou externes relevées à la lecture ; aucune n'est tranchée e
 4. **Tolérance des invariants.** SM13 fixe `ε = 1e−9 × total des flux du pas`, alors que l'ancienne règle était 0,01 FCFA absolu. Le Ledger reste en `Decimal` exact ; pour les identités qui comportent des parts non quantifiées (répartition de `F_house`, TVA), la tolérance relative de l'ODD s'applique.
 5. **Morbidité.** SM2 tire `p_sick(a)` de la morbidité déclarée (DIRECT). J5 avait écarté cette lecture : un épisode coûteux serait alors 4 à 12 fois trop fréquent. À reconsidérer quand `c_care` et la gravité seront fixés.
 6. **Patterns figés.** §1.3 dit l'affectation des patterns figée le 2026-09-30 (RV-16), mais `config/patterns.yaml` n'existe pas encore dans le dépôt.
+7. **Adressage par position.** `parameters_registry.yaml` et `provenance_by_path` désignent les membres par leur position dans la liste (`stylized.members.1.pooling`) ; changer l'ordre des membres changerait en silence le membre visé. À adresser par clé avant la population V3.

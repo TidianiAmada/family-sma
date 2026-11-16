@@ -18,9 +18,7 @@ def test_same_seed_same_draws() -> None:
 
 
 def test_different_seeds_differ() -> None:
-    assert not np.array_equal(
-        _draws(RngStreams(42), "income_shocks"), _draws(RngStreams(43), "income_shocks")
-    )
+    assert not np.array_equal(_draws(RngStreams(42), "labour"), _draws(RngStreams(43), "labour"))
 
 
 def test_streams_are_distinct() -> None:
@@ -35,10 +33,10 @@ def test_same_name_returns_same_generator() -> None:
 
 
 def test_draws_in_one_stream_do_not_shift_another() -> None:
-    reference = _draws(RngStreams(42), "income_shocks")
+    reference = _draws(RngStreams(42), "labour")
     rng = RngStreams(42)
     rng["health"].random(1_000)
-    assert np.array_equal(_draws(rng, "income_shocks"), reference)
+    assert np.array_equal(_draws(rng, "labour"), reference)
 
 
 def test_adding_a_stream_does_not_perturb_existing_ones(monkeypatch: pytest.MonkeyPatch) -> None:

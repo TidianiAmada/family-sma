@@ -27,6 +27,8 @@ Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Uni
 3. **Développement cognitif :** maturation continue des capacités, contenu cognitif persistant (SM1). *Alternatives écartées :* paliers par stade ; apprentissage par l'expérience.
 4. **Allocation du foyer :** **décision du chef de ménage**, prise par son propre moteur de satisficing (SM10). *Alternatives écartées :* priorités par paliers puis poids fixes (conservée comme gabarit candidat et comme bras de comparaison de E6) ; poids fixes seuls.
 
+**Amendements après adoption.** Le document a été adopté comme seule référence le 2026-11-16 (journal J35). Chaque amendement ultérieur est décidé par l'auteur, marqué *(Amendement Jnn)* dans le texte et motivé dans le journal `docs/DECISIONS.md` : J40 (horizon H réel), J41 (aspiration : fixe en V1, adaptation de Simon en V2), J42 (flux aléatoires techniques).
+
 **Critère de sortie.** Un lecteur extérieur — ou un agent de code — doit pouvoir réimplémenter chaque couche à partir de ce seul document, sans autre source.
 
 ---
@@ -102,7 +104,7 @@ Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Uni
 | `sick`, `severity` | booléen, [0, 1] | — | SM2–SM3 | V1 |
 | `wc` | capacité de travail | [0, 1] | SM3 | V1 |
 | `ration_ratio` | part de la demande accordée au pas précédent | [0, 1] | SM10 | V1 |
-| `aspiration[k]` | seuil d'aspiration par besoin | [A_min, 1 + α] | fixe en V1 ; adaptatif en V2 (SM6) | V1/V2 |
+| `aspiration[k]` | seuil d'aspiration par besoin | [A_min, 1 + α] | fixe en V1 à A₀(âge initial) ; adaptatif à l'expérience en V2 (SM6) *(Amendement J41)* | V1/V2 |
 | `beliefs` | dictionnaire de prédicats valués | — | SM7 | V2 |
 | `desires` | liste de buts priorisés, filtrée par l'âge | — | SM7 | V2 |
 | `intention` | (but, plan, étape, nb d'échecs) | — | SM7, SM9 | V2 |
@@ -121,7 +123,7 @@ Le `CognitiveProfile` de la roadmap (D1) devient un **`ProfileSchedule`** : pour
 | Aspiration initiale | A₀ | Seuil de satisfaction visé | V1 | CALIBRÉ |
 | Impulsivité | ι | Probabilité d'évaluer d'abord l'option la plus gratifiante | V1 | FIXÉ (Steinberg) puis EXPLORÉ |
 | Âge de perception du budget du foyer | — | Filtre de perception (SM5) | V1 | FIXÉ |
-| Vitesse d'ajustement de l'aspiration | λ_A | Boucle B2 | V2 | CALIBRÉ |
+| Pas d'ajustement de l'aspiration, à la baisse et à la hausse ; échecs consécutifs avant une baisse | pas_baisse, pas_hausse ; k_echecs | Boucle B2 (Simon 1955) *(Amendement J41)* | V2 | CALIBRÉ ; k_echecs = 3, choix de l'auteur |
 | Capacité mémoire | M | Taille du tampon d'épisodes | V2 | FIXÉ puis EXPLORÉ |
 | Période de reconsidération des intentions (mois) | R | Persistance des intentions | V2 | EXPLORÉ |
 | Présent-biais | β | Actualisation quasi-hyperbolique | V2 (optionnel) | EXPLORÉ (E3) |
@@ -269,7 +271,7 @@ Un jury pourrait qualifier l'aspiration adaptative d'apprentissage individuel au
 
 **Interaction.** Indirecte, par messages : demandes (TEMPS 1) → décision du chef (TEMPS 2) → allocations. Les transferts intra-ménage naissent de la mise en commun des revenus et de la décision du chef. [V2] Les poids de négociation font entrer les autres adultes dans les critères du chef. Aucune interaction entre foyers dans aucune version.
 
-**Stochasticity.** Chocs d'emploi, chocs de santé et leur sévérité, arrondi stochastique de K (SM1), ordre d'évaluation des alternatives sous impulsivité (SM6), tirage de la population initiale [V3]. Une graine maître ; des flux aléatoires séparés par composant (initialisation, travail, santé, cognition, scénarios) et par foyer, dérivés par `numpy.random.SeedSequence.spawn`. Ajouter un composant ne modifie donc pas les tirages des autres, et une population donne les mêmes résultats quel que soit l'ordre des foyers.
+**Stochasticity.** Chocs d'emploi, chocs de santé et leur sévérité, arrondi stochastique de K, M et R (SM1), ordre d'évaluation des alternatives sous impulsivité (SM6), tirage de la population initiale [V3]. Une graine maître ; des flux aléatoires séparés par composant (initialisation, travail, santé, cognition, scénarios) et par foyer, dérivés par `numpy.random.SeedSequence.spawn`. Ajouter un composant ne modifie donc pas les tirages des autres, et une population donne les mêmes résultats quel que soit l'ordre des foyers. Deux flux techniques s'y ajoutent, sans effet sur les trajectoires : l'ordre du TEMPS 3 (`scheduling`) et l'échantillonnage des invariants (`invariant_sampling`) *(Amendement J42)*.
 
 **Collectives.** Le `HouseholdAgent` est un **collectif imposé, non émergent** (fermé).
 
@@ -310,7 +312,7 @@ Le foyer est **stylisé, pas modal**, pour deux raisons distinctes :
 - **Revenus :** salaire mensuel équivalent temps plein prédit par l'équation de gains (SM2) aux caractéristiques du membre. Heures : père 1,0 ; mère selon statut.
 - **Stocks du foyer :** `cash₀` = un mois de dépenses de référence ; `assets₀` et `debt₀` = médianes EHCVM des ménages de composition comparable (couple et 3 à 5 enfants dont au moins un de moins de 5 ans).
 - **Santé :** `h₀ = h*(âge)`, personne malade.
-- **Cognition :** profil = `ProfileSchedule(âge)` ; `aspiration[k] = A₀(âge)` ; [V2] croyances initialisées sur l'état observé à t = 0, mémoire vide, aucune intention ; [V3] émotions à 0, humeur à 0.
+- **Cognition :** profil = `ProfileSchedule(âge)` ; `aspiration[k] = A₀(âge)` à t = 0, puis fixe en V1 *(Amendement J41)* ; [V2] croyances initialisées sur l'état observé à t = 0, mémoire vide, aucune intention ; [V3] émotions à 0, humeur à 0.
 - **Mise en commun :** `pooling` père = 1,0 ; mère = π_m ; aîné = π_a (CALIBRÉ).
 - **Graine :** une graine maître par run, enregistrée dans les métadonnées ; flux dérivés comme en §4.1 (Stochasticity).
 - **Stochastique à l'initialisation :** rien pour le foyer stylisé. Tout l'aléa vient de la dynamique.
@@ -358,7 +360,7 @@ Chaque sous-modèle indique : **ce qu'il fait · forme · paramètres · théori
 **Forme.**
 - `age_m ← age_m + 1` ; `a = age_m / 12`.
 - Pour chaque paramètre p de `ProfileSchedule`, avec des ancres (a_j, p_j) triées : `p(a) = p_j + (p_{j+1} − p_j)·(a − a_j)/(a_{j+1} − a_j)` pour a ∈ [a_j, a_{j+1}] ; constant au-delà de la dernière ancre.
-- Paramètres entiers (K, M, R) : **arrondi stochastique** `p = ⌊p̃⌋ + Bernoulli(p̃ − ⌊p̃⌋)`, tiré à chaque usage (flux `cognition`). L'espérance varie ainsi continûment avec l'âge, sans saut à âge fixe.
+- Paramètres entiers (K, M, R) : **arrondi stochastique** `p = ⌊p̃⌋ + Bernoulli(p̃ − ⌊p̃⌋)`, tiré à chaque usage (flux `cognition`). H, qui compte des mois projetés, n'est pas arrondi : il reste réel, son dernier mois étant pondéré (SM6, *Amendement J40*). L'espérance varie ainsi continûment avec l'âge, sans saut à âge fixe.
 - [V2] **Ouverture des désirs** : un désir d est actif si `a ≥ a_min(d)` (catalogue en SM7). Un désir qui s'ouvre entre dans la liste ; rien n'est effacé.
 - [V2] Si M diminue (cas improbable), les épisodes de plus faible activation sont évincés.
 - **Transitions de statut liées à l'âge** : à 6 ans, inscription à la rentrée suivante (décision du chef, SM10) ; à 15 ans, entrée possible sur le marché du travail si non scolarisé (SM2) ; retraite (SM2).
@@ -459,6 +461,7 @@ Un même moteur sert **tous** les domaines : usage du temps, demande de consomma
 3. **Évaluation.** Pour chaque candidat j ≤ K, on projette chaque critère c sur les mois h = 0..H sous anticipations naïves (V1) ou croyances (V2). On agrège :
    `v_c = Σ_h ω_h·c_h / Σ_h ω_h`, avec `ω_0 = 1` et `ω_h = β·δ^h` pour h ≥ 1.
    En V1, β = δ = 1, soit une moyenne simple.
+   **H réel** *(Amendement J40)* : la somme porte sur h = 0..⌊H̃⌋, plus le mois ⌊H̃⌋ + 1 avec un poids multiplié par `H̃ − ⌊H̃⌋` (au numérateur et au dénominateur). L'évaluation est ainsi continue avec l'âge, déterministe, sans tirage, et compatible avec la modulation réelle `H·(1 − μ_H·σ)` de SM17. *Alternatives écartées :* arrondi stochastique de H à chaque décision (bruit et tirage supplémentaires) ; arrondi déterministe (saut à âge fixe, contraire à D-03).
 4. **Arrêt satisficing.** Le premier candidat tel que `v_c ≥ seuil_c` pour **tous** les critères actifs est retenu (raison : « seuil »). La règle est conjonctive, donc non compensatoire.
 5. **Repli.** Si aucun candidat évalué ne passe, on retient celui qui maximise, dans l'ordre lexicographique : le nombre de critères satisfaits, puis les critères pris dans leur ordre de priorité (raison : « repli »).
 6. **Journal.** Candidats évalués, valeurs des critères, choix, raison. Ce journal sert l'explicabilité et le calcul du taux de repli.
@@ -476,8 +479,8 @@ Un même moteur sert **tous** les domaines : usage du temps, demande de consomma
 - Le bébé (K = 1, H = 0, statu quo = norm) émet une demande égale à son exigence, sans retenue. C'est le stimulus-réponse pur, **sans mandataire parental** : le foyer reçoit la demande du bébé comme celle des autres.
 
 **Aspiration.**
-- [V1] Fixe : `A_k = A₀(âge)`.
-- [V2] Adaptative (boucle B2), après réalisation au TEMPS 3 : `A_k ← A_k + λ_A·(s_k − A_k)`, bornée à [A_min, 1 + α_asp]. ⚑ *Variante explorable :* vitesses asymétriques λ_up ≠ λ_down.
+- [V1] Fixe : `A_k = A₀(âge initial)`, posée à l'initialisation (§5.1). L'aspiration est un contenu cognitif : la maturation (SM1) ne la modifie pas *(Amendement J41)*.
+- [V2] Adaptative à l'expérience (boucle B2), après réalisation au TEMPS 3, selon Simon (1955) *(Amendement J41)* : après `k_echecs` échecs consécutifs sur le besoin k (`s_k < A_k`), `A_k ← A_k − pas_baisse` ; après un résultat particulièrement satisfaisant, `A_k ← A_k + pas_hausse` ; bornée à [A_min, 1 + α_asp]. `k_echecs = 3` est un choix de modélisation, pour éviter une réaction trop rapide aux premiers échecs. ⚑ Le seuil de « résultat particulièrement satisfaisant » reste à définir avant la V2. *Alternatives écartées :* lissage exponentiel `A_k ← A_k + λ_A·(s_k − A_k)` (version initiale de ce document) ; vitesses symétriques.
 - [V3] `A_eff = A × modulation` (SM17).
 
 **Actualisation β-δ** [V2]. Implémentée en version **naïve** pour tous les agents. La **sophistication** des parents passe par l'accès aux plans d'engagement (PL8 épargne à durée fixe, non reconsidérée) : la demande d'engagement est la signature comportementale de la sophistication.
@@ -847,7 +850,7 @@ family_abm/
 │   ├── nta_targets/senegal_2011.yaml
 │   └── scenarios/*.yaml
 ├── src/family_abm/
-│   ├── rng.py                       SeedSequence → flux nommés (init, labour, health, cognition, scenario)
+│   ├── rng.py                       SeedSequence → flux nommés (init, labour, health, cognition, scenario ; techniques : scheduling, invariant_sampling — J42)
 │   ├── config.py                    chargement + validation (pydantic, objets immuables)
 │   ├── agents/
 │   │   ├── person.py                PersonAgent : orchestre son pas, aucune logique métier
@@ -917,6 +920,6 @@ def step(self):
 | Q-F | Tolérances d'acceptation des patterns | ± 2 ans sur les bascules ; distance quadratique ≤ 0,15 | Verdicts de calibration et de validation |
 | Q-G | Travail des enfants de moins de 15 ans non scolarisés | Exclu | Scolarisation, P7 |
 | Q-H | Mois de rentrée scolaire | Octobre | Calendrier des décisions d'inscription |
-| Q-I | Vitesses d'aspiration asymétriques | Symétriques, asymétrie explorée | B2 |
+| Q-I | ~~Vitesses d'aspiration asymétriques~~ — **tranché** (J41) : pas asymétriques `pas_baisse`, `pas_hausse`, après `k_echecs = 3` échecs (Simon 1955) | — | B2 |
 
 *Fin du document — ODD du modèle, version 1.0, 15 novembre 2026.*

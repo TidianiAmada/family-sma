@@ -1,0 +1,29 @@
+# Foyer stylisé, stylisé et non modal (ODD §5.1) — remplace household_rules.yaml.
+# Les gabarits d'allocation G1–G6 et les critères du chef (SM10) s'ajoutent au lot L4.
+# Valeurs ⚑ : valeurs proposées par l'ODD, provisoires (Annexe D, J37). Valeurs EHCVM non
+# disponibles : provisoires et marquées PLACEHOLDER par chemin (J36).
+provenance: FIX_LIT
+source: "ODD §5.1 (foyer stylisé) ; Annexe D : Q-C (sexes), Q-D (secteur et statut des parents)"
+
+stylized:
+  head: father                   # chef de ménage : détient les actifs et la dette (convention NTA)
+  members:
+    - { key: father,     role: father,     age: 48, sex: M, status: employed,   sector: informal, educ_years: 6,  hours: 1.0, pooling: 1.0 }
+    - { key: mother,     role: mother,     age: 42, sex: F, status: employed,   sector: informal, educ_years: 3,  hours: 1.0, pooling: 0.8 }
+    - { key: eldest,     role: eldest,     age: 21, sex: M, status: student,    sector: none,     educ_years: 13, hours: 0.0, pooling: 0.5, personal_debt: 300000 }
+    - { key: adolescent, role: adolescent, age: 15, sex: F, status: pupil,      sector: none,     educ_years: 8,  hours: 0.0, pooling: 0.0 }
+    - { key: child,      role: child,      age: 8,  sex: M, status: pupil,      sector: none,     educ_years: 2,  hours: 0.0, pooling: 0.0 }
+    - { key: baby,       role: baby,       age: 1,  sex: F, status: too_young,  sector: none,     educ_years: 0,  hours: 0.0, pooling: 0.0 }
+  initial_stocks:
+    cash_months: 1.0             # trésorerie = un mois de dépenses de référence (ODD §5.1)
+    assets: 150000               # médiane EHCVM des ménages comparables (non disponible : J36)
+    debt: 0                      # idem
+
+provenance_by_path:              # J36 : valeurs EHCVM ou ⚑ non encore sourcées
+  stylized.members.0.educ_years:     { provenance: PLACEHOLDER, source: "⚑ EHCVM (ODD §5.1) ; valeur provisoire" }
+  stylized.members.1.educ_years:     { provenance: PLACEHOLDER, source: "⚑ EHCVM (ODD §5.1) ; valeur provisoire" }
+  stylized.members.1.pooling:        { provenance: PLACEHOLDER, source: "π_m, CALIBRÉ (ODD §5.1) ; ancienne valeur 0,8" }
+  stylized.members.2.pooling:        { provenance: PLACEHOLDER, source: "π_a, CALIBRÉ (ODD §5.1) ; ancienne valeur 0,5" }
+  stylized.members.2.personal_debt:  { provenance: PLACEHOLDER, source: "personal_debt₀ ⚑ (ODD §5.1) ; valeur provisoire" }
+  stylized.initial_stocks.assets:    { provenance: PLACEHOLDER, source: "médiane EHCVM (ODD §5.1) ; ancienne valeur 150 000" }
+  stylized.initial_stocks.debt:      { provenance: PLACEHOLDER, source: "médiane EHCVM (ODD §5.1) ; valeur provisoire" }

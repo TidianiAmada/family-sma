@@ -13,8 +13,7 @@ from decimal import Decimal
 from types import MappingProxyType
 
 from family_abm.core.types import MONTHS_PER_YEAR, HouseholdId, PersonId, Step
-from family_abm.nta.accounts import NTAStepRecord
-from family_abm.nta.attribution import TransferMatrix
+from family_abm.nta.accounts import NTAStepRecord, TransferMatrix
 
 NORMALIZATION_AGES = (30, 49)
 """Tranche d'âge de référence, bornes incluses (04 §2.10) : convention de mesure NTA."""

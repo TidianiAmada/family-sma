@@ -1,0 +1,63 @@
+# Calendrier de maturation (ODD §2.3, SM1) — remplace cognitive_profiles.yaml (D-02).
+# Chaque paramètre : ancres [âge en années, valeur], interpolées linéairement, constantes
+# après la dernière ; avant la première ancre, le paramètre n'est pas défini à cet âge
+# (« — » du tableau de l'ODD). integer: true ⇒ arrondi stochastique à chaque usage (D-03) ;
+# seuls K, M et R sont entiers (SM1) ; H est réel, son dernier mois pondéré (SM6, J40).
+# Points d'ancrage proposés par l'ODD : choix de conception, pas des données (criblage de
+# Morris). Provenance déclarée paramètre par paramètre.
+source: "ODD §2.3, tableau des points d'ancrage (15/11/2026)"
+
+max_alternatives:          # K — EXPLORÉ
+  provenance: EXPLORED
+  active_since: v1
+  integer: true
+  anchors: [[0, 1], [3, 1], [6, 2], [12, 3], [15, 3], [18, 4], [25, 5], [60, 5]]
+planning_horizon:          # H (mois) — EXPLORÉ ; réel (J40)
+  provenance: EXPLORED
+  active_since: v1
+  anchors: [[0, 0], [3, 0], [6, 1], [12, 3], [15, 3], [18, 6], [25, 12], [60, 12]]
+aspiration_init:           # A₀ — CALIBRÉ (pas encore calibré) ; aspirations initiales (§5.1)
+  provenance: PLACEHOLDER
+  active_since: v1
+  anchors: [[0, 1.0], [3, 1.0], [6, 0.95], [12, 0.9], [15, 0.9], [18, 0.85], [25, 0.8], [60, 0.8]]
+impulsivity:               # ι — FIXÉ (Steinberg) puis EXPLORÉ ; non monotone (pic adolescent)
+  provenance: FIX_LIT
+  source: "Steinberg ; ancres de l'ODD §2.3"
+  active_since: v1
+  anchors: [[0, 1.0], [3, 0.9], [6, 0.8], [12, 0.6], [15, 0.7], [18, 0.5], [25, 0.3], [60, 0.3]]
+memory_capacity:           # M (épisodes) — FIXÉ puis EXPLORÉ [V2]
+  provenance: EXPLORED
+  active_since: v2
+  integer: true
+  anchors: [[0, 0], [3, 2], [6, 5], [12, 10], [15, 10], [18, 15], [25, 20], [60, 20]]
+reconsideration_period:    # R (mois) — EXPLORÉ [V2] ; non défini avant 6 ans
+  provenance: EXPLORED
+  active_since: v2
+  integer: true
+  anchors: [[6, 1], [12, 1], [15, 1], [18, 2], [25, 3], [60, 3]]
+present_bias:              # β — EXPLORÉ (E3) [V2] ; non défini avant 12 ans
+  provenance: EXPLORED
+  active_since: v2
+  anchors: [[12, 0.7], [15, 0.6], [18, 0.75], [25, 0.9], [60, 0.9]]
+discount_factor:           # δ mensuel — FIXÉ [V2] ; valeur provisoire (J36)
+  provenance: PLACEHOLDER
+  active_since: v2
+  anchors: [[0, 0.995]]
+stress_sensitivity:        # ς — CALIBRÉ [V3] ; valeur provisoire (J36)
+  provenance: PLACEHOLDER
+  active_since: v3
+  anchors: [[0, 0.5]]
+
+aspiration_adaptation:     # [V2] Simon (1955), J41 — remplace λ_A de l'ODD initial
+  provenance: PLACEHOLDER  # pas provisoires (J36) ; k_echecs = 3 est un choix de l'auteur
+  source: "Simon (1955), A Behavioral Model of Rational Choice, QJE 69, 99-118 ; J41"
+  active_since: v2
+  step_down: 0.15          # pas_baisse, après k_echecs échecs consécutifs
+  step_up: 0.10            # pas_hausse, après un résultat particulièrement satisfaisant
+  failures_before_lowering: 3   # k_echecs : éviter une réaction trop rapide aux premiers échecs
+
+perception:                # SM5 et §4.1 Sensing — FIXÉ par l'ODD
+  budget_signal_age: 12    # avant : rien du budget du foyer
+  budget_exact_age: 18     # 12–17 ans : signal « serré / normal » ; ≥ 18 ans : exact
+  debt_age: 18             # dette du foyer perçue à partir de 18 ans
+  tight_coverage_threshold: 0.9   # « serré » si couverture moyenne du pas précédent < 0,9

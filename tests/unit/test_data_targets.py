@@ -21,12 +21,3 @@ def test_morbidity_bound_is_a_share_and_sourced() -> None:
     data = json.loads((TARGETS / "ehcvm_morbidity_bound.json").read_text(encoding="utf-8"))
     assert 0 < data["share_ill_or_injured_last_30_days"] < 1
     assert "p. 58" in data["source"]
-
-
-def test_morbidity_bound_is_above_configured_episode_probabilities() -> None:
-    from family_abm.config.loader import load_config
-
-    config = load_config(Path(__file__).resolve().parents[2] / "config")
-    bound = json.loads((TARGETS / "ehcvm_morbidity_bound.json").read_text(encoding="utf-8"))
-    probabilities = [p for _, p in config.economic_params.health.p_episode_monthly_by_age]
-    assert max(probabilities) <= bound["share_ill_or_injured_last_30_days"]

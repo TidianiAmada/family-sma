@@ -6,8 +6,9 @@ import pytest
 
 from family_abm.core.types import (
     MONEY_QUANTUM,
-    Role,
-    Tier,
+    NeedKind,
+    RoleLabel,
+    Status,
     make_household_id,
     make_person_id,
     q,
@@ -50,25 +51,25 @@ def test_identifiers_refuse_negative_index() -> None:
         make_person_id("h0001", -1)
 
 
-def test_tier_order_is_arbitration_order() -> None:
-    assert sorted(Tier) == [
-        Tier.COMMITMENT,
-        Tier.ESSENTIAL,
-        Tier.EDUCATION,
-        Tier.OTHER,
-        Tier.SAVING,
-    ]
-
-
-def test_roles_are_the_six_household_members() -> None:
-    assert {r.value for r in Role} == {
+def test_role_labels_cover_the_stylized_household_and_others() -> None:
+    assert {r.value for r in RoleLabel} == {
         "father",
         "mother",
-        "young_adult",
+        "eldest",
         "adolescent",
         "child",
         "baby",
+        "other",
     }
+
+
+def test_need_categories_follow_sm4() -> None:
+    # ALIM, SANTÉ, EDUC, AUTRES ; le logement est une charge fixe du foyer, pas un besoin.
+    assert [k.value for k in NeedKind] == ["food", "health", "education", "other"]
+
+
+def test_eight_activity_statuses() -> None:
+    assert len(Status) == 8
 
 
 @pytest.mark.parametrize("value", [True, False, "1e30", 1e30])

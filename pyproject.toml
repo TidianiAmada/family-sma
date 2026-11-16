@@ -96,7 +96,6 @@ source_modules = [
     "family_abm.decision",
     "family_abm.cognition",
     "family_abm.economy",
-    "family_abm.health",
 ]
 forbidden_modules = ["family_abm.nta", "family_abm.analysis"]
 

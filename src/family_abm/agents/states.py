@@ -1,10 +1,10 @@
-"""États passifs des agents (02 §4, §6).
+"""États passifs des agents (ODD §2.2, §2.4).
 
 Tous les états sont des ``@dataclass(slots=True)`` mutables mais **passifs** : aucune
-méthode métier. La logique vit dans ``economy/``, ``health/``, ``cognition/``,
-``decision/``. Les champs marqués V2/V3 portent leur valeur neutre en V1. Les champs
-``*_cached`` sont des caches du ``Ledger`` (seule source de vérité, règle 4), tenus à jour
-par abonnement et vérifiés par invariant (INV-02).
+méthode métier. La logique vit dans ``cognition/``, ``economy/`` et ``decision/``. Les
+champs V2/V3 portent leur valeur neutre tant que leur couche est inactive. Les champs
+``*_cached`` sont des caches du ``Ledger`` (seule source de vérité), tenus à jour par
+abonnement et vérifiés par invariant à partir du lot L2.
 """
 
 from dataclasses import dataclass, field
@@ -12,31 +12,17 @@ from decimal import Decimal
 
 from family_abm.core.types import (
     Emotion,
-    EmploymentStatus,
     HouseholdRegime,
     IntentionStatus,
     Money,
     NeedKind,
     PersonId,
+    Sector,
+    Status,
     Step,
 )
 
-# --- objets cognitifs (V2, 02 §6)
-
-
-@dataclass(slots=True)
-class Belief:
-    key: str  # ex. "income_stable", "job_at_risk", "debt_manageable"
-    value: float | bool
-    confidence: float  # [0, 1]
-    updated_step: Step
-
-
-@dataclass(frozen=True, slots=True)
-class Desire:
-    goal: str  # ex. "satisfy:food", "repay_debt", "build_buffer"
-    priority: float  # plus haut = plus important
-    source: str  # "need_deficit" | "long_term" | "plan_subgoal"
+# --- objets cognitifs [V2] (SM7–SM9)
 
 
 @dataclass(slots=True)
@@ -44,78 +30,71 @@ class Intention:
     goal: str
     plan_id: str
     step_index: int  # étape courante du corps du plan
+    failures: int
     status: IntentionStatus
     adopted_step: Step
-    failures: int
 
 
-# --- états de la personne (02 §4.1–4.5)
+# --- états de la personne (ODD §2.2)
 
 
 @dataclass(slots=True)
 class EconomicState:
-    employment: EmploymentStatus
-    wage_monthly: Money  # salaire mensuel à plein temps
-    labor_supply: float  # fraction de temps plein, [0, 1.25]
-    pooling_rate: float  # part du revenu versée au pot, [0, 1]
-    wallet_cached: Money = Decimal(0)  # cache du Ledger
-    spent_by_need: dict[NeedKind, Money] = field(default_factory=dict)  # remis à zéro au Temps 1
-    months_unemployed: int = 0
-    months_employed: int = 0
-    # secteur du dernier emploi (formel ou informel) ; None = jamais employé (10 §3)
-    last_sector: EmploymentStatus | None = None
-    in_mutuelle: bool = False  # V3
-    in_tontine: bool = False  # V3
+    status: Status
+    sector: Sector
+    educ_years: float  # années d'études accomplies, 0–20
+    enrolled: bool  # inscrit pour l'année scolaire en cours (décision annuelle, SM10)
+    hours: float  # offre de travail en fraction d'un temps plein
+    yl: Money = Decimal(0)  # revenu du travail acquis au pas t (encaissé en t+1)
+    purse_cached: Money = Decimal(0)  # bourse personnelle (cache du Ledger)
+    personal_debt_cached: Money = Decimal(0)  # dette d'études (cache du Ledger)
 
 
 @dataclass(slots=True)
 class PhysicalState:
-    health: float  # [0, 1], 1 = pleine santé
+    # h₀ = h*(âge) et wc = h × g(a) sont posés par SM3 (lot L3) : non définis d'ici là.
+    health: float | None = None  # h ∈ [0, 1]
     sick: bool = False
-    care_need: Money = Decimal(0)
-    labor_capacity: float = 1.0  # [0, 1]
-    # détails d'implémentation de l'épisode de santé (10 §5), non exportés
-    health_pre_episode: float = 1.0
-    cared: bool = False  # soin d'épisode obtenu au premier mois
-    episode_months: int = 0
-    fatigue: float = 0.0  # V2
+    severity: float = 0.0  # gravité de l'épisode en cours, [0, 1]
+    work_capacity: float | None = None  # wc ∈ [0, 1]
 
 
 @dataclass(slots=True)
 class NeedsState:
-    level: dict[NeedKind, float]  # niveau lissé, [0, 1]
-    satisfaction: dict[NeedKind, float]  # satisfaction instantanée du pas, [0, 1]
-    active: frozenset[NeedKind]  # besoins pertinents pour la personne
+    consumption: dict[NeedKind, Money] = field(default_factory=dict)  # x[k] réalisé au pas
+    satisfaction: dict[NeedKind, float] = field(default_factory=dict)  # s[k] ∈ [0, 1]
+    ration_ratio: float = 1.0  # part de la demande accordée au pas précédent
 
 
 @dataclass(slots=True)
 class CognitiveState:
-    aspiration: dict[NeedKind, float]  # seuils θ_k ; fixes en V1
-    beliefs: dict[str, Belief] = field(default_factory=dict)  # V2
-    desires: list[Desire] = field(default_factory=list)  # V2
+    aspiration: dict[NeedKind, float]  # seuils A_k ; fixes en V1 (A₀(âge) à t = 0)
+    beliefs: dict[str, float] = field(default_factory=dict)  # V2
+    desires: list[str] = field(default_factory=list)  # V2
     intention: Intention | None = None  # V2
-    failure_streak: dict[NeedKind, int] = field(default_factory=dict)  # V2
+    memory: list[object] = field(default_factory=list)  # V2 : épisodes (SM8)
 
 
 @dataclass(slots=True)
 class AffectiveState:
     emotions: dict[Emotion, float] = field(default_factory=dict)  # V3, [0, 1]
-    stress: float = 0.0  # V3, [0, 1]
     mood: float = 0.0  # V3, [−1, 1]
 
 
-# --- état du foyer (02 §4.6)
+# --- état du foyer (ODD §2.4)
 
 
 @dataclass(slots=True)
 class HouseholdState:
-    weights: dict[PersonId, float]  # poids d'allocation (Σ = 1)
-    ownership: dict[PersonId, float]  # parts ω du pot commun (Σ = 1)
-    head_id: PersonId  # pour l'imputation ONU uniquement
+    head_id: PersonId  # chef de ménage : décide l'allocation, possède le pot (convention NTA)
+    pooling: dict[PersonId, float]  # part du revenu de chaque membre versée au pot
+    cash_cached: Money = Decimal(0)  # trésorerie commune (cache du Ledger)
+    assets_cached: Money = Decimal(0)  # épargne et actifs financiers
+    debt_cached: Money = Decimal(0)  # dette collective
+    arrears_cached: Money = Decimal(0)  # impayés de service de la dette
     credit_limit: Money = Decimal(0)
-    arrears_months: int = 0
-    regime: HouseholdRegime = HouseholdRegime.NORMAL  # V3
-    stress_months: int = 0  # V3
-    cached_pot: Money = Decimal(0)  # caches du Ledger
-    cached_savings: Money = Decimal(0)
-    cached_loan: Money = Decimal(0)
+    last_template: str | None = None  # gabarit retenu au pas précédent (statu quo du chef)
+    # gabarits évalués, gabarit retenu, raison (journal de la décision du chef)
+    alloc_log: list[dict[str, str]] = field(default_factory=list)
+    bargaining: dict[PersonId, float] = field(default_factory=dict)  # V2
+    regime: HouseholdRegime = HouseholdRegime.COMMON  # V3

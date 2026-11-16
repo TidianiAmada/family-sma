@@ -27,7 +27,7 @@ Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Uni
 3. **Développement cognitif :** maturation continue des capacités, contenu cognitif persistant (SM1). *Alternatives écartées :* paliers par stade ; apprentissage par l'expérience.
 4. **Allocation du foyer :** **décision du chef de ménage**, prise par son propre moteur de satisficing (SM10). *Alternatives écartées :* priorités par paliers puis poids fixes (conservée comme gabarit candidat et comme bras de comparaison de E6) ; poids fixes seuls.
 
-**Amendements après adoption.** Le document a été adopté comme seule référence le 2026-11-16 (journal J35). Chaque amendement ultérieur est décidé par l'auteur, marqué *(Amendement Jnn)* dans le texte et motivé dans le journal `docs/DECISIONS.md` : J40 (horizon H réel), J41 (aspiration : fixe en V1, adaptation de Simon en V2), J42 (flux aléatoires techniques), J44 (arriérés), J45 (comptabilité du Ledger), J46 (tolérance des invariants).
+**Amendements après adoption.** Le document a été adopté comme seule référence le 2026-11-16 (journal J35). Chaque amendement ultérieur est décidé par l'auteur, marqué *(Amendement Jnn)* dans le texte et motivé dans le journal `docs/DECISIONS.md` : J40 (horizon H réel), J41 (aspiration : fixe en V1, adaptation de Simon en V2), J42 (flux aléatoires techniques), J44 (arriérés), J45 (comptabilité du Ledger), J46 (tolérance des invariants), J49 (identité NTA comportementale).
 
 **Critère de sortie.** Un lecteur extérieur — ou un agent de code — doit pouvoir réimplémenter chaque couche à partir de ce seul document, sans autre source.
 
@@ -670,14 +670,14 @@ La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le
 Calculée **à partir du Ledger seul**, en lecture seule, pour chaque personne i et chaque pas t :
 
 - `Yl_i` = revenu du travail acquis (les pensions n'en font pas partie) ;
-- `Cf_i` = consommation propre (allocation et bourse) + part de `F_house` selon `e_i / Σ e` ;
+- `Cf_i` = consommation propre (allocation et bourse) + part de `F_house` selon `e_i / Σ e`, **mesurée hors taxe** dans l'identité : `Cf_i = Cf_payé_i / (1 + tva)` ; `Cf_payé_i`, au prix du marché, est aussi enregistré pour la comparaison à P3 *(Amendement J49)* ;
 - `Cg_i` = consommation publique en nature imputée : éducation publique par élève selon le niveau, plus santé publique par âge (profil public NTA renormalisé, DIRECT) ;
-- **Transferts publics :** `τg⁺_i = Cg_i + pension_i + transferts monétaires` (ces derniers sont attribués au chef) ; `τg⁻_i = tva/(1 + tva)·Cf_i` ;
+- **Transferts publics :** `τg⁺_i = Cg_i + pension_i + transferts monétaires` (ces derniers sont attribués au chef) ; `τg⁻_i = tva/(1 + tva)·Cf_payé_i`, soit `Cf_payé_i − Cf_i` *(Amendement J49)* ;
 - **Transferts privés inter-ménages :** reçus, attribués au chef ;
 - **Transferts intra-ménage comportementaux**, sous la convention NTA selon laquelle le chef possède le pot commun :
-  - membre non chef : `τ⁻_i = revenu mis en commun`, `τ⁺_i = allocation reçue + part de F_house` ;
+  - membre non chef : `τ⁻_i = revenu mis en commun + pension versée à la trésorerie`, `τ⁺_i = allocation nette reçue (allocation − retours à la trésorerie) + part de F_house` *(Amendement J49)* ;
   - chef : la contrepartie exacte (I5) ;
-- **Réallocations par les actifs :** `Ya_i − S_i`. Pour le chef : `Ya = r_a·assets − intérêts`, et `S` = variation du patrimoine du foyer. Pour les autres : `Ya = 0`, `S_i = Δ purse_i + Δ receivable_i − Δ personal_debt_i` ;
+- **Réallocations par les actifs :** `Ya_i − S_i`. **Chacun épargne sur les comptes qu'il détient** *(Amendement J49)* : pour tout membre, `S_i = Δ purse_i + Δ receivable_i + Δ member_i − Δ personal_debt_i` et `Ya_i = − intérêts de personal_debt_i` (un intérêt payé est un revenu de la propriété négatif) ; le chef y ajoute les comptes du foyer : `S += Δ(cash + assets − debt)` et `Ya += r_a·assets − intérêts de debt`. La somme des S égale la variation du patrimoine du foyer (I2), sans double compte ;
 - **Identité contrôlée (I3) :** `Cf_i + Cg_i − Yl_i = (τ⁺_i − τ⁻_i) + (Ya_i − S_i)`, où τ regroupe les transferts publics, inter-ménages et intra-ménage ;
 - `LCD_i = Cf_i + Cg_i − Yl_i`.
 

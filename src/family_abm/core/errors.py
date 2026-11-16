@@ -36,7 +36,7 @@ class NotInV1Error(FamilyAbmError):
 
 
 class InvariantViolation(FamilyAbmError):  # noqa: N818 — nom normatif (01 §2)
-    """Violation d'un invariant comptable ``INV-xx`` : arrêt dur du run."""
+    """Violation d'un invariant ``I1``–``I7`` (ODD SM13) : arrêt dur du run."""
 
     def __init__(
         self, inv_id: str, step: Step, household_id: HouseholdId | None, detail: str

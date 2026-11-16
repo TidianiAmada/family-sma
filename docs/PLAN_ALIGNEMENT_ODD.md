@@ -51,10 +51,10 @@ Chaque lot est un commit, testé (pytest, mypy strict, ruff, contrats d'import),
 |---|---|---|
 | **L0** ✅ | Documents : ODD installé, anciens ODD archivés, CLAUDE.md, `00_DECISIONS` aligné sur l'Annexe A, bandeaux d'amendement des specs, statut du journal, ce plan | Aucune contradiction non signalée entre l'ODD et les documents de référence |
 | **L1** ✅ | Socle : nouveaux YAML (`profile_schedule`, `household` ; `economic_params` et `needs` reportés en L3) et refus de `TODO_EHCVM` ; flux de l'ODD ; état de `PersonAgent` et `HouseholdAgent` ; `ProfileSchedule` et SM1 ; ordonnancement de §3.1 | Maturation testée (pas de saut à âge fixe, espérance de K continue) ; un pas vide s'exécute dans l'ordre de §3.1 |
-| **L2** | Ledger SM13 : plan de comptes, revenus acquis/encaissés, invariants I1–I7 ; écritures d'ouverture des stocks de `household.yaml` (trésorerie, actifs, dette, dette d'études de l'aîné), chargés mais pas encore posés en L1 | Chaque invariant échoue sur une faute injectée ; identité de patrimoine I2 sur flux aléatoires |
-| **L3** | SM2, SM3, SM4, SM5 ; h₀ = h*(âge) et wc (non définis en L1) ; garde-fou de la borne de morbidité EHCVM (ancien test J5, J38 point 5) ; séparation de la partie globale de l'étape 0 (prix, scénarios) et de la partie par foyer | Équation de gains, transitions et retraite testées ; dynamique de santé ; exigences par échelle d'équivalence ; filtres de perception par âge |
-| **L4** | SM6 générique et domaines (H réel, J40 ; K modulé puis arrondi, tiré dans le flux du décideur) ; SM10 gabarits et critères du chef ; SM11 ; SM12 ; fiche de conception 1 à réviser | K = 1 et H = 0 ⇒ réactif ; repli lexicographique ; chaque gabarit exécutable ; dette exacte (I6) ; trace d'allocation journalisée |
-| **L5** | SM14, SM15, profils ; collecte et schémas | Identités I3, I4, I5 à chaque pas ; trace numérique d'un pas refaite à la main sur le nouveau modèle |
+| **L2** ✅ | Ledger SM13 : plan de comptes, revenus acquis/encaissés, invariants I1, I2, I6, I7 exacts (J46 ; borne de dette de I7 en L4, I3–I5 en L5) ; écritures d'ouverture des actifs, de la dette et de la dette d'études (trésorerie initiale en L3) | Chaque invariant échoue sur une faute injectée ; identité de patrimoine I2 sur flux aléatoires |
+| **L3** | SM2, SM3, SM4, SM5 ; trésorerie initiale `cash_months` × dépense de référence ; pension et allocation familiale (bénéficiaire : J47) ; h₀ = h*(âge) et wc (non définis en L1) ; garde-fou de la borne de morbidité EHCVM (ancien test J5, J38 point 5) ; séparation de la partie globale de l'étape 0 (prix, scénarios) et de la partie par foyer | Équation de gains, transitions et retraite testées ; dynamique de santé ; exigences par échelle d'équivalence ; filtres de perception par âge |
+| **L4** | SM6 générique et domaines (H réel, J40 ; K modulé puis arrondi, tiré dans le flux du décideur) ; SM10 gabarits et critères du chef ; SM11 (comptes de passage nuls en fin de pas, J48) ; SM12 (plafond de crédit, d'où la borne de dette de I7) ; fiche de conception 1 à réviser | K = 1 et H = 0 ⇒ réactif ; repli lexicographique ; chaque gabarit exécutable ; dette exacte (I6) ; trace d'allocation journalisée |
+| **L5** | SM14, SM15, profils ; collecte et schémas ; questions J48 tranchées avant (TVA, intérêts de la dette d'études, épargne du chef) | Identités I3, I4, I5 à chaque pas ; trace numérique d'un pas refaite à la main sur le nouveau modèle |
 | **L6** | Scénarios, CLI et point d'entrée (ex-T-015, T-016), puis indicateurs, E1 et porte V1 (ex-T-017 à T-019) | Porte V1 verte |
 
 ## 4. Dépose de l'ancien modèle (lot L1)
@@ -65,8 +65,8 @@ Retirés au lot L1, à reprendre de l'historique git (commit `51d065f`) quand le
 |---|---|
 | `cognitive_profiles.yaml`, `household_rules.yaml` | remplacés par `profile_schedule.yaml`, `household.yaml` (L1) |
 | `economic_params.yaml`, `needs.yaml` ; `economy/labor.py`, `prices.py`, `credit.py`, `public.py` ; `health/` | L3 (`economy/environment.py`, `health.py`, `needs.py`) et L4 (`finance.py`) |
-| `decision/alternatives.py`, `satisficing.py`, contenu de `engine.py` ; `agents/allocation.py` ; `economy/actions.py` | L4 (`decision/engine.py`, `satisficing.py`, `domains.py`, `economy/actions.py`) |
-| `nta/invariants.py` | L2 (I1–I7) |
+| `decision/alternatives.py`, `satisficing.py`, contenu de `engine.py` ; `agents/allocation.py` ; ancien `economy/actions.py` | L4 (`decision/engine.py`, `satisficing.py`, `domains.py`) ; `economy/actions.py` et `finance.py` recréés en L2 (encaissement, ouverture), complétés en L4 |
+| `nta/invariants.py` | L2 (I1, I2, I6, I7 réécrits) ; L5 (I3–I5) |
 | `nta/attribution.py`, calcul de `nta/accounts.py`, `nta/imputation.py` | L5 |
 | `model/collectors.py` (et `run.json`) | L5 |
 
@@ -77,7 +77,7 @@ Conservés : chargeur de configuration, `core/` (types, erreurs, flux, ULID), mo
 Tensions internes ou externes relevées à la lecture ; aucune n'est tranchée en silence.
 
 1. **Ordre invariants / NTA.** §3.1 contrôle les invariants au 3.6, avant la couche NTA du 3.7, alors que I3, I4 et I5 sont des identités NTA. Lecture appliquée : I1, I2, I6, I7 au 3.6 ; I3, I4, I5 juste après le calcul NTA du 3.7, avant la collecte.
-2. **Arriérés comptés deux fois ?** SM10 ajoute le service impayé « en `arrears`, ajoutés à la dette », alors que I2 soustrait `debt` et `arrears` et que I7 borne `debt ≤ L + arrears`. Lecture appliquée : les arriérés restent un compte distinct, non ajouté au compte `debt`, pour que I2 ne les compte pas deux fois.
+2. **Arriérés comptés deux fois ?** SM10 ajoute le service impayé « en `arrears`, ajoutés à la dette », alors que I2 soustrait `debt` et `arrears` et que I7 borne `debt ≤ L + arrears`. **Tranché par l'auteur (J44)** : les arriérés sont la part impayée de la dette, suivie dans l'état du foyer ; I2 amendé.
 3. **EHCVM 2021-2022.** L'ODD cite les microdonnées 2021-2022. Le dépôt ne contient que le rapport de l'EHCVM 2018/2019 (`docs/sources/INVENTAIRE_EHCVM_SENEGAL_2018_2019.md`), sans microdonnées. Les valeurs DIRECT sont donc provisoires (J36).
 4. **Tolérance des invariants.** SM13 fixe `ε = 1e−9 × total des flux du pas`, alors que l'ancienne règle était 0,01 FCFA absolu. Le Ledger reste en `Decimal` exact ; pour les identités qui comportent des parts non quantifiées (répartition de `F_house`, TVA), la tolérance relative de l'ODD s'applique.
 5. **Morbidité.** SM2 tire `p_sick(a)` de la morbidité déclarée (DIRECT). J5 avait écarté cette lecture : un épisode coûteux serait alors 4 à 12 fois trop fréquent. À reconsidérer quand `c_care` et la gravité seront fixés.

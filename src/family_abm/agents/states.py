@@ -47,7 +47,7 @@ class EconomicState:
     hours: float  # offre de travail en fraction d'un temps plein
     yl: Money = Decimal(0)  # revenu du travail acquis au pas t (encaissé en t+1)
     purse_cached: Money = Decimal(0)  # bourse personnelle (cache du Ledger)
-    personal_debt_cached: Money = Decimal(0)  # dette d'études (cache du Ledger)
+    personal_debt_cached: Money = Decimal(0)  # dette d'études, montant dû (cache du Ledger)
 
 
 @dataclass(slots=True)
@@ -90,9 +90,10 @@ class HouseholdState:
     pooling: dict[PersonId, float]  # part du revenu de chaque membre versée au pot
     cash_cached: Money = Decimal(0)  # trésorerie commune (cache du Ledger)
     assets_cached: Money = Decimal(0)  # épargne et actifs financiers
-    debt_cached: Money = Decimal(0)  # dette collective
-    arrears_cached: Money = Decimal(0)  # impayés de service de la dette
-    credit_limit: Money = Decimal(0)
+    debt_cached: Money = Decimal(0)  # dette collective, montant dû (cache du Ledger)
+    # part impayée du service dû, comprise dans la dette : pas un compte du Ledger (J44)
+    arrears: Money = Decimal(0)
+    credit_limit: Money | None = None  # L = κ·Ȳ₁₂ (SM12, lot L4) ; non défini d'ici là
     last_template: str | None = None  # gabarit retenu au pas précédent (statu quo du chef)
     # gabarits évalués, gabarit retenu, raison (journal de la décision du chef)
     alloc_log: list[dict[str, str]] = field(default_factory=list)

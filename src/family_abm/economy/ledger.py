@@ -1,11 +1,11 @@
-"""Ledger double entrée : source unique de vérité monétaire (S2, 02 §8.2, 10 §10).
+"""Ledger double entrée : source unique de vérité monétaire (S2, ODD SM13).
 
 Chaque écriture déplace un montant > 0, quantifié au centime, d'un compte source vers un
 compte destination : la somme des soldes de tous les comptes, externes compris, reste nulle.
 ``post`` valide l'écriture **avant** de la journaliser ; une écriture refusée (``LedgerError``)
 ne laisse aucune trace. Une écriture acceptée est acquise avant la notification des abonnés :
 si un abonné lève, l'exception se propage et le run doit être tenu pour échoué (les caches
-d'état divergent du Ledger ; INV-02 le détecterait). Stockage : liste append-only, soldes
+d'état divergent du Ledger ; I1 le détecterait). Stockage : liste append-only, soldes
 courants, index par pas.
 """
 
@@ -18,11 +18,12 @@ from family_abm.core.errors import LedgerError
 from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step
 from family_abm.economy.accounts import (
     ALLOWED,
-    CONSUMPTION_CATEGORIES,
+    BENEFICIARY_REQUIRED_CATEGORIES,
     HOUSEHOLD_ACCOUNTS,
     LIABILITY_ACCOUNTS,
     NEED_REQUIRED_CATEGORIES,
     OPENING_STEP,
+    OWN_ACCOUNT_SOURCES,
     PERSON_ACCOUNTS,
     AccountId,
     FlowCategory,
@@ -64,7 +65,8 @@ class Ledger:
         self._entries: list[LedgerEntry] = []
         self._by_step: dict[Step, list[LedgerEntry]] = {}
         self._balances: dict[AccountId, Money] = {}
-        self._subscribers: list[Callable[[LedgerEntry], None]] = []
+        self._subscribers: dict[HouseholdId, list[Callable[[LedgerEntry], None]]] = {}
+        self._members: dict[HouseholdId, frozenset[PersonId]] = {}
 
     # --- écriture
 
@@ -101,7 +103,7 @@ class Ledger:
         self._by_step.setdefault(step, []).append(entry)
         self._balances[src] = self.balance(src) - amount
         self._balances[dst] = self.balance(dst) + amount
-        for callback in self._subscribers:
+        for callback in self._subscribers.get(household_id, ()):
             callback(entry)
         return entry
 
@@ -133,18 +135,32 @@ class Ledger:
             raise LedgerError(f"{context} : couple (source, destination) incompatible")
         for account in (src, dst):
             self._check_owner(account, household_id, context)
-        if category in CONSUMPTION_CATEGORIES and beneficiary is None:
-            raise LedgerError(f"{context} : consommation sans bénéficiaire")
-        if beneficiary is not None and not _is_member(beneficiary, household_id):
+        if category in BENEFICIARY_REQUIRED_CATEGORIES and beneficiary is None:
+            raise LedgerError(f"{context} : écriture sans bénéficiaire")
+        if beneficiary is not None and not self._is_member(beneficiary, household_id):
             raise LedgerError(f"{context} : bénéficiaire {beneficiary} non membre du foyer")
+        if (
+            category is FlowCategory.PRIVATE_CONSUMPTION
+            and src.kind in OWN_ACCOUNT_SOURCES
+            and beneficiary != src.owner
+        ):
+            raise LedgerError(
+                f"{context} : consommation propre au bénéfice de {beneficiary}, pas du titulaire"
+            )
         if category in NEED_REQUIRED_CATEGORIES and need is None:
             raise LedgerError(f"{context} : consommation sans besoin")
         self._check_balances(src, dst, amount, context)
 
-    @staticmethod
-    def _check_owner(account: AccountId, household_id: HouseholdId, context: str) -> None:
+    def _is_member(self, person_id: str, household_id: HouseholdId) -> bool:
+        """Membre réel du foyer s'il est déclaré (``register_members``), sinon au format."""
+        declared = self._members.get(household_id)
+        if declared is not None:
+            return person_id in declared
+        return _is_member(person_id, household_id)
+
+    def _check_owner(self, account: AccountId, household_id: HouseholdId, context: str) -> None:
         if account.kind in PERSON_ACCOUNTS:
-            valid = account.owner is not None and _is_member(account.owner, household_id)
+            valid = account.owner is not None and self._is_member(account.owner, household_id)
         elif account.kind in HOUSEHOLD_ACCOUNTS:
             valid = account.owner == household_id
         else:
@@ -187,6 +203,12 @@ class Ledger:
     def balances_snapshot(self) -> dict[AccountId, Money]:
         return dict(self._balances)
 
-    def subscribe(self, callback: Callable[[LedgerEntry], None]) -> None:
-        """Abonne ``callback`` à chaque écriture acceptée (mise à jour des caches d'état)."""
-        self._subscribers.append(callback)
+    def subscribe(self, household_id: HouseholdId, callback: Callable[[LedgerEntry], None]) -> None:
+        """Abonne ``callback`` aux écritures acceptées d'un foyer (mise à jour des caches
+        d'état) : coût O(1) par écriture quel que soit le nombre de foyers."""
+        self._subscribers.setdefault(household_id, []).append(callback)
+
+    def register_members(self, household_id: HouseholdId, members: Sequence[PersonId]) -> None:
+        """Déclare les membres réels d'un foyer : un compte personnel ou un bénéficiaire
+        hors de cette liste est alors refusé, avant toute journalisation."""
+        self._members[household_id] = frozenset(members)

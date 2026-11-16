@@ -27,7 +27,7 @@ Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Uni
 3. **Développement cognitif :** maturation continue des capacités, contenu cognitif persistant (SM1). *Alternatives écartées :* paliers par stade ; apprentissage par l'expérience.
 4. **Allocation du foyer :** **décision du chef de ménage**, prise par son propre moteur de satisficing (SM10). *Alternatives écartées :* priorités par paliers puis poids fixes (conservée comme gabarit candidat et comme bras de comparaison de E6) ; poids fixes seuls.
 
-**Amendements après adoption.** Le document a été adopté comme seule référence le 2026-11-16 (journal J35). Chaque amendement ultérieur est décidé par l'auteur, marqué *(Amendement Jnn)* dans le texte et motivé dans le journal `docs/DECISIONS.md` : J40 (horizon H réel), J41 (aspiration : fixe en V1, adaptation de Simon en V2), J42 (flux aléatoires techniques).
+**Amendements après adoption.** Le document a été adopté comme seule référence le 2026-11-16 (journal J35). Chaque amendement ultérieur est décidé par l'auteur, marqué *(Amendement Jnn)* dans le texte et motivé dans le journal `docs/DECISIONS.md` : J40 (horizon H réel), J41 (aspiration : fixe en V1, adaptation de Simon en V2), J42 (flux aléatoires techniques), J44 (arriérés), J45 (comptabilité du Ledger), J46 (tolérance des invariants).
 
 **Critère de sortie.** Un lecteur extérieur — ou un agent de code — doit pouvoir réimplémenter chaque couche à partir de ce seul document, sans autre source.
 
@@ -153,7 +153,7 @@ L'impulsivité n'est pas monotone : elle remonte à l'adolescence, conformément
 | `cash` | FCFA, trésorerie commune | V1 |
 | `assets` | FCFA, épargne et actifs financiers | V1 |
 | `debt` | FCFA, dette collective | V1 |
-| `arrears` | FCFA, impayés de service de la dette | V1 |
+| `arrears` | FCFA, part impayée du service dû, comprise dans `debt` : variable d'état, pas un compte du Ledger *(Amendement J44)* | V1 |
 | `credit_limit` | FCFA, plafond d'emprunt (SM12) | V1 |
 | `pooling[i]` | part du revenu du membre i versée au pot commun | V1 |
 | `last_template` | gabarit d'allocation retenu au pas précédent (statu quo du chef) | V1 |
@@ -576,7 +576,7 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 
 **Ressources et créances**
 - `R_t = cash_t` (après encaissement des revenus de t−1 et des transferts).
-- Créances prioritaires, payées d'abord : `F_house`, puis le service de la dette `DS = min(cash, intérêts + m·debt)`. Le service impayé passe en `arrears`, ajoutés à la dette.
+- Créances prioritaires, payées d'abord : `F_house`, puis le service de la dette `DS = min(cash, intérêts + m·debt)`. Le service impayé reste dans la dette (l'intérêt y a été ajouté à l'échéance) et est suivi dans `arrears` *(Amendement J44)*.
 
 **Gabarits candidats** (l'espace des options du chef)
 
@@ -630,7 +630,7 @@ Chaque action qui déplace de la valeur écrit **une écriture** au Ledger (SM13
 | Consommer | `x_k` = allocation reçue + dépense de la bourse (AUTRES) | `member_i` → MARCHÉ, catégorie k |
 | Se soigner | dépense SANTÉ ; effet en SM3 | `member_i` → MARCHÉ (santé) |
 | Étudier | dépense EDUC ; si inscrit 10 mois de l'année scolaire, `educ_years += 1` à la fin de l'année | `member_i` → MARCHÉ (éducation) |
-| Bourse personnelle | AUTRES personnels, puis remboursement de la dette personnelle (PL6 ou minimum m_s), le reste est conservé | `purse_i` → MARCHÉ / PRÊTEURS |
+| Bourse personnelle | AUTRES personnels, puis remboursement de la dette personnelle (PL6 ou minimum m_s), le reste est conservé | `purse_i` → MARCHÉ / `personal_debt_i` *(Amendement J45 : le remboursement réduit la dette d'études, compte de passif ; I6)* |
 
 La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le coussin `c_buf` est versé en `assets` (épargne du foyer).
 
@@ -647,21 +647,21 @@ La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le
 
 ### SM13 — Ledger et invariants [V1]
 
-**Plan de comptes** (partie double) : `cash`, `assets`, `debt` (passif), `arrears`, `receivable_i`, `purse_i`, `member_i` (compte de passage de l'allocation), `personal_debt_i`. Comptes extérieurs : EMPLOYEURS, MARCHÉ, ÉTAT, PRÊTEURS, AUTRES_MÉNAGES, FINANCE.
+**Plan de comptes** (partie double) : `cash`, `assets`, `debt` (passif, arriérés compris), `receivable_i`, `purse_i`, `member_i` (compte de passage de l'allocation), `personal_debt_i`. Comptes extérieurs : EMPLOYEURS, MARCHÉ, ÉTAT, PRÊTEURS, AUTRES_MÉNAGES, FINANCE.
 
 **Écriture :** `(t, débit, crédit, montant, catégorie, agent)`, avec `montant ≥ 0`.
 
-**Invariants** (vérifiés à chaque pas ; une violation lève une exception et **arrête le run** ; tolérance `ε = 1e−9 × total des flux du pas`) :
+**Invariants** (vérifiés à chaque pas ; une violation lève une exception et **arrête le run** ; I1, I2, I6 et I7 sont **exacts**, le Ledger étant en montants décimaux au centime ; tolérance `ε = 1e−9 × total des flux du pas` réservée aux identités NTA I3–I5, qui comportent des parts non quantifiées *(Amendement J46)*) :
 
 | # | Invariant |
 |---|---|
 | I1 | Partie double : la somme des soldes de tous les comptes, extérieurs compris, est nulle |
-| I2 | Patrimoine : `Δ(cash + assets + Σ receivable + Σ purse − debt − arrears − Σ personal_debt) = Yl + Ya + transferts publics monétaires + transferts inter-ménages nets − C − intérêts` |
+| I2 | Patrimoine : `Δ(cash + assets + Σ receivable + Σ purse + Σ member − debt − Σ personal_debt) = Yl + Ya + transferts publics monétaires + transferts inter-ménages nets − C − intérêts`, où C comprend `F_house` *(Amendements J44 : les arriérés étant dans `debt`, ils ne sont pas soustraits une seconde fois ; J45 : comptes de passage `member_i` et `F_house`)* |
 | I3 | Identité NTA par personne, module comportemental (SM14) |
 | I4 | Identité NTA par personne, module imputé (SM15) |
 | I5 | Les transferts intra-ménage nets somment à zéro dans chaque foyer, pour chaque module |
 | I6 | Équation de la dette (SM12) exacte |
-| I7 | `cash`, `purse_i` ≥ −ε ; `debt` ≤ `L` + `arrears` |
+| I7 | `cash`, `purse_i` ≥ 0 ; 0 ≤ `arrears` ≤ `debt` ; `debt` ≤ `L` + `arrears` *(Amendements J44, J46)* |
 
 *Alternatives écartées :* calcul des NTA à partir d'instantanés d'état (fuites comptables introuvables) ; invariants en simple avertissement (fuite silencieuse, risque R7).
 

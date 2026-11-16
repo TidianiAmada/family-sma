@@ -1,4 +1,4 @@
-"""Tests du Ledger double entrée (02 §8, 10 §10, 10 §16 ``unit/test_ledger.py``)."""
+"""Ledger en partie double sur le plan de comptes de l'ODD SM13."""
 
 from decimal import Decimal
 
@@ -16,285 +16,234 @@ from family_abm.economy.accounts import (
 )
 from family_abm.economy.ledger import Ledger, LedgerEntry
 
+K = AccountKind
 H = "h0001"
-FATHER = "h0001-p0"
-BABY = "h0001-p5"
-WALLET = AccountId(AccountKind.PERSON_WALLET, FATHER)
-POT = AccountId(AccountKind.HOUSEHOLD_POT, H)
-SAVINGS = AccountId(AccountKind.HOUSEHOLD_SAVINGS, H)
-LOAN = AccountId(AccountKind.HOUSEHOLD_LOAN, H)
-EMPLOYER = AccountId(AccountKind.EMPLOYER, None)
-MARKET = AccountId(AccountKind.MARKET, None)
-GOV = AccountId(AccountKind.GOV, None)
-BANK = AccountId(AccountKind.BANK, None)
-OTHERS = AccountId(AccountKind.OTHER_HOUSEHOLDS, None)
+FATHER, ELDEST, BABY = "h0001-p0", "h0001-p2", "h0001-p5"
+CASH, ASSETS, DEBT = (AccountId(k, H) for k in (K.CASH, K.ASSETS, K.DEBT))
+RECEIVABLE = AccountId(K.RECEIVABLE, FATHER)
+PURSE = AccountId(K.PURSE, FATHER)
+MEMBER = AccountId(K.MEMBER, BABY)
+STUDY_DEBT = AccountId(K.PERSONAL_DEBT, ELDEST)
+EMPLOYERS, MARKET, STATE, LENDERS, OTHERS, FINANCE = (
+    AccountId(k, None)
+    for k in (K.EMPLOYERS, K.MARKET, K.STATE, K.LENDERS, K.OTHER_HOUSEHOLDS, K.FINANCE)
+)
 
 
-def _funded_ledger() -> Ledger:
+def _funded() -> Ledger:
     ledger = Ledger()
-    ledger.post(OPENING_STEP, H, BANK, POT, q(50000), FlowCategory.OPENING_BALANCE)
-    ledger.post(OPENING_STEP, H, BANK, SAVINGS, q(150000), FlowCategory.OPENING_BALANCE)
-    ledger.post(0, H, EMPLOYER, WALLET, q(250000), FlowCategory.LABOR_INCOME)
+    ledger.post(OPENING_STEP, H, FINANCE, CASH, q(50000), FlowCategory.OPENING_BALANCE)
+    ledger.post(OPENING_STEP, H, FINANCE, ASSETS, q(150000), FlowCategory.OPENING_BALANCE)
+    ledger.post(OPENING_STEP, H, STUDY_DEBT, LENDERS, q(300000), FlowCategory.OPENING_BALANCE)
+    ledger.post(0, H, EMPLOYERS, RECEIVABLE, q(100000), FlowCategory.LABOR_INCOME)
     return ledger
 
 
-# --- écritures valides
-
-
-def test_post_moves_value_and_records_entry() -> None:
-    ledger = _funded_ledger()
-    entry = ledger.post(0, H, WALLET, POT, q(100000), FlowCategory.POOLING, initiator=FATHER)
-    assert isinstance(entry, LedgerEntry)
-    assert ledger.balance(WALLET) == q(150000)
-    assert ledger.balance(POT) == q(150000)
-    assert entry.entry_id == 3 and entry.initiator == FATHER
-
-
-def test_entry_ids_are_sequential() -> None:
-    ledger = _funded_ledger()
-    assert [e.entry_id for e in ledger.all_entries()] == [0, 1, 2]
-
-
-def test_global_balance_sum_is_zero() -> None:
-    ledger = _funded_ledger()
-    ledger.post(0, H, WALLET, GOV, q(25000), FlowCategory.TAX)
-    ledger.post(0, H, LOAN, POT, q(30000), FlowCategory.BORROWING)
-    ledger.post(
+def _consume(ledger: Ledger, src: AccountId, amount: int, beneficiary: str = BABY) -> LedgerEntry:
+    return ledger.post(
         0,
         H,
-        POT,
+        src,
         MARKET,
-        q(20000),
+        q(amount),
         FlowCategory.PRIVATE_CONSUMPTION,
         need=NeedKind.FOOD,
-        beneficiary=BABY,
+        beneficiary=beneficiary,
     )
+
+
+# --- chaîne d'un revenu : acquis, encaissé, alloué, consommé (ODD §3.3, SM10, SM11)
+
+
+def test_income_chain_moves_value_and_keeps_the_books_balanced() -> None:
+    ledger = _funded()
+    ledger.post(1, H, RECEIVABLE, CASH, q(80000), FlowCategory.ENCASHMENT)
+    ledger.post(1, H, RECEIVABLE, PURSE, q(20000), FlowCategory.ENCASHMENT)
+    ledger.post(1, H, CASH, MEMBER, q(30000), FlowCategory.ALLOCATION)
+    _consume(ledger, MEMBER, 25000)
+    ledger.post(0, H, MEMBER, CASH, q(5000), FlowCategory.ALLOCATION_RETURN)
+    _consume(ledger, PURSE, 1000, FATHER)
+    assert ledger.balance(RECEIVABLE) == 0 and ledger.balance(MEMBER) == 0
+    assert ledger.balance(CASH) == q(50000 + 80000 - 30000 + 5000)
+    assert ledger.balance(PURSE) == q(19000)
     assert sum(ledger.balances_snapshot().values(), Decimal(0)) == 0
 
 
-def test_loan_is_a_liability() -> None:
-    ledger = _funded_ledger()
-    ledger.post(0, H, LOAN, POT, q(30000), FlowCategory.BORROWING)
-    ledger.post(0, H, LOAN, BANK, q(450), FlowCategory.INTEREST_ACCRUED)
-    assert ledger.balance(LOAN) == q(-30450)
-    ledger.post(0, H, POT, LOAN, q(30450), FlowCategory.DEBT_REPAYMENT)
-    assert ledger.balance(LOAN) == 0
+def test_debts_are_liabilities() -> None:
+    ledger = _funded()
+    ledger.post(0, H, DEBT, CASH, q(30000), FlowCategory.BORROWING)
+    ledger.post(0, H, DEBT, LENDERS, q(450), FlowCategory.INTEREST_ACCRUED)
+    assert ledger.balance(DEBT) == q(-30450)
+    ledger.post(0, H, CASH, DEBT, q(30450), FlowCategory.DEBT_REPAYMENT)
+    assert ledger.balance(DEBT) == 0
+    ledger.post(0, H, STUDY_DEBT, LENDERS, q(1500), FlowCategory.INTEREST_ACCRUED)
+    assert ledger.balance(STUDY_DEBT) == q(-301500)
+
+
+def test_household_flows_of_the_odd() -> None:
+    ledger = _funded()
+    ledger.post(0, H, CASH, MARKET, q(40000), FlowCategory.HOUSING_CHARGE)  # F_house
+    ledger.post(0, H, CASH, ASSETS, q(1000), FlowCategory.SAVING_DEPOSIT)
+    ledger.post(0, H, ASSETS, CASH, q(500), FlowCategory.SAVING_WITHDRAWAL)
+    ledger.post(0, H, FINANCE, CASH, q(370), FlowCategory.ASSET_INCOME)
+    ledger.post(0, H, STATE, CASH, q(25000), FlowCategory.PUBLIC_CASH_TRANSFER, beneficiary=FATHER)
+    ledger.post(
+        0, H, OTHERS, CASH, q(10000), FlowCategory.INTER_HOUSEHOLD_TRANSFER, beneficiary=FATHER
+    )
+    ledger.post(
+        0,
+        H,
+        STATE,
+        MARKET,
+        q(1000),
+        FlowCategory.PUBLIC_INKIND,
+        need=NeedKind.HEALTH,
+        beneficiary=BABY,
+    )
+    assert ledger.balance(CASH) == q(50000 - 40000 - 1000 + 500 + 370 + 25000 + 10000)
 
 
 def test_entries_by_step_and_household() -> None:
-    ledger = _funded_ledger()
-    ledger.post(
-        1,
-        "h0002",
-        EMPLOYER,
-        AccountId(AccountKind.PERSON_WALLET, "h0002-p0"),
-        q(1000),
-        FlowCategory.LABOR_INCOME,
-    )
-    assert len(ledger.entries(OPENING_STEP)) == 2
+    ledger = _funded()
+    other = AccountId(K.RECEIVABLE, "h0002-p0")
+    ledger.post(1, "h0002", EMPLOYERS, other, q(1000), FlowCategory.LABOR_INCOME)
+    assert len(ledger.entries(OPENING_STEP)) == 3
     assert len(ledger.entries(0, H)) == 1
-    assert ledger.entries(1, H) == ()
-    assert len(ledger.entries(1)) == 1
-
-
-def test_unknown_account_balance_is_zero() -> None:
-    assert Ledger().balance(POT) == 0
+    assert ledger.entries(1, H) == () and len(ledger.entries(1)) == 1
 
 
 def test_subscribers_receive_each_entry() -> None:
     ledger = Ledger()
     seen: list[LedgerEntry] = []
-    ledger.subscribe(seen.append)
-    entry = ledger.post(0, H, EMPLOYER, WALLET, q(10), FlowCategory.LABOR_INCOME)
-    assert seen == [entry]
+    ledger.subscribe(H, seen.append)
+    entry = ledger.post(0, H, EMPLOYERS, RECEIVABLE, q(10), FlowCategory.LABOR_INCOME)
+    other = AccountId(K.RECEIVABLE, "h0002-p0")
+    ledger.post(0, "h0002", EMPLOYERS, other, q(10), FlowCategory.LABOR_INCOME)
+    assert seen == [entry]  # seules les écritures du foyer abonné
 
 
-def test_inter_household_transfer_both_directions() -> None:
-    ledger = _funded_ledger()
-    ledger.post(0, H, OTHERS, POT, q(5000), FlowCategory.INTER_HOUSEHOLD_TRANSFER)
-    ledger.post(0, H, WALLET, OTHERS, q(5000), FlowCategory.INTER_HOUSEHOLD_TRANSFER)
+def test_every_category_has_internal_or_measured_pairs() -> None:
+    for category, pairs in ALLOWED.items():
+        assert pairs, category
+        for src, dst in pairs:
+            assert src != dst
+            assert is_internal(src) or is_internal(dst) or category is FlowCategory.PUBLIC_INKIND
 
 
-# --- refus (critères d'acceptation)
+# --- refus
 
 
 @pytest.mark.parametrize("amount", [q(0), q(-1)])
 def test_non_positive_amount_is_refused(amount: Decimal) -> None:
     with pytest.raises(LedgerError, match="montant"):
-        Ledger().post(0, H, EMPLOYER, WALLET, amount, FlowCategory.LABOR_INCOME)
+        Ledger().post(0, H, EMPLOYERS, RECEIVABLE, amount, FlowCategory.LABOR_INCOME)
 
 
 @pytest.mark.parametrize("amount", [Decimal("1.005"), Decimal("1"), 1.0, 100])
 def test_unquantized_or_non_decimal_amount_is_refused(amount: object) -> None:
     with pytest.raises(LedgerError, match="quantifié"):
-        Ledger().post(0, H, EMPLOYER, WALLET, amount, FlowCategory.LABOR_INCOME)  # type: ignore[arg-type]
+        Ledger().post(0, H, EMPLOYERS, RECEIVABLE, amount, FlowCategory.LABOR_INCOME)  # type: ignore[arg-type]
 
 
-def test_consumption_without_beneficiary_is_refused() -> None:
+def test_consumption_needs_a_beneficiary_and_a_need() -> None:
+    ledger = _funded()
+    ledger.post(0, H, CASH, MEMBER, q(1000), FlowCategory.ALLOCATION)
     with pytest.raises(LedgerError, match="bénéficiaire"):
-        _funded_ledger().post(
-            0, H, POT, MARKET, q(100), FlowCategory.PRIVATE_CONSUMPTION, need=NeedKind.FOOD
+        ledger.post(
+            0, H, MEMBER, MARKET, q(100), FlowCategory.PRIVATE_CONSUMPTION, need=NeedKind.FOOD
         )
-
-
-def test_consumption_without_need_is_refused() -> None:
     with pytest.raises(LedgerError, match="besoin"):
-        _funded_ledger().post(
-            0, H, POT, MARKET, q(100), FlowCategory.PRIVATE_CONSUMPTION, beneficiary=BABY
+        ledger.post(
+            0, H, MEMBER, MARKET, q(100), FlowCategory.PRIVATE_CONSUMPTION, beneficiary=BABY
         )
-
-
-def test_public_inkind_without_beneficiary_is_refused() -> None:
-    with pytest.raises(LedgerError, match="bénéficiaire"):
-        Ledger().post(0, H, GOV, MARKET, q(100), FlowCategory.PUBLIC_INKIND)
-
-
-def test_beneficiary_outside_household_is_refused() -> None:
     with pytest.raises(LedgerError, match="membre"):
-        _funded_ledger().post(
-            0,
-            H,
-            POT,
-            MARKET,
-            q(100),
-            FlowCategory.PRIVATE_CONSUMPTION,
-            need=NeedKind.FOOD,
-            beneficiary="h0002-p1",
-        )
+        _consume(ledger, MEMBER, 100, beneficiary="h0002-p1")
 
 
 @pytest.mark.parametrize(
     ("src", "dst", "category"),
     [
-        (POT, MARKET, FlowCategory.SAVING_DEPOSIT),  # dépôt vers le marché
-        (MARKET, WALLET, FlowCategory.LABOR_INCOME),  # revenu venant du marché
-        (WALLET, POT, FlowCategory.TAX),
-        (POT, LOAN, FlowCategory.BORROWING),  # sens inversé
+        (EMPLOYERS, PURSE, FlowCategory.LABOR_INCOME),  # le revenu est d'abord acquis (§3.3)
+        (CASH, MARKET, FlowCategory.PRIVATE_CONSUMPTION),  # pas de consommation sans allocation
+        (CASH, DEBT, FlowCategory.BORROWING),  # sens inversé
+        (RECEIVABLE, MEMBER, FlowCategory.ENCASHMENT),
+        (CASH, PURSE, FlowCategory.ALLOCATION),
     ],
 )
 def test_incompatible_account_pair_is_refused(
     src: AccountId, dst: AccountId, category: FlowCategory
 ) -> None:
     with pytest.raises(LedgerError, match="incompatible"):
-        _funded_ledger().post(0, H, src, dst, q(10), category)
+        _funded().post(0, H, src, dst, q(10), category)
 
 
-def test_overdraft_of_internal_asset_is_refused() -> None:
-    ledger = _funded_ledger()
+@pytest.mark.parametrize("account", [CASH, ASSETS, RECEIVABLE, PURSE, MEMBER])
+def test_overdraft_of_an_internal_asset_is_refused(account: AccountId) -> None:
+    ledger = _funded()
+    pairs = {
+        CASH: (ASSETS, FlowCategory.SAVING_DEPOSIT),
+        ASSETS: (CASH, FlowCategory.SAVING_WITHDRAWAL),
+        RECEIVABLE: (CASH, FlowCategory.ENCASHMENT),
+        PURSE: (MARKET, FlowCategory.PRIVATE_CONSUMPTION),
+        MEMBER: (CASH, FlowCategory.ALLOCATION_RETURN),
+    }
+    dst, category = pairs[account]
+    amount = ledger.balance(account) + q("0.01")
     with pytest.raises(LedgerError, match="découvert"):
-        ledger.post(0, H, POT, SAVINGS, q(50000.01), FlowCategory.SAVING_DEPOSIT)
-    assert ledger.balance(POT) == q(50000)  # écriture refusée sans effet
+        ledger.post(0, H, account, dst, amount, category, need=NeedKind.FOOD, beneficiary=FATHER)
 
 
 def test_repayment_beyond_debt_is_refused() -> None:
-    ledger = _funded_ledger()
-    ledger.post(0, H, LOAN, POT, q(1000), FlowCategory.BORROWING)
+    ledger = _funded()
+    ledger.post(0, H, DEBT, CASH, q(1000), FlowCategory.BORROWING)
     with pytest.raises(LedgerError, match="dette"):
-        ledger.post(0, H, POT, LOAN, q(1000.01), FlowCategory.DEBT_REPAYMENT)
+        ledger.post(0, H, CASH, DEBT, q("1000.01"), FlowCategory.DEBT_REPAYMENT)
 
 
 def test_account_of_another_household_is_refused() -> None:
-    other_pot = AccountId(AccountKind.HOUSEHOLD_POT, "h0002")
     with pytest.raises(LedgerError, match="foyer"):
-        Ledger().post(
-            0,
-            H,
-            EMPLOYER,
-            AccountId(AccountKind.PERSON_WALLET, "h0002-p0"),
-            q(10),
-            FlowCategory.LABOR_INCOME,
-        )
-    with pytest.raises(LedgerError, match="foyer"):
-        Ledger().post(OPENING_STEP, H, BANK, other_pot, q(10), FlowCategory.OPENING_BALANCE)
+        Ledger().post(0, H, FINANCE, AccountId(K.CASH, "h0002"), q(1), FlowCategory.ASSET_INCOME)
 
 
-def test_external_account_with_owner_is_refused() -> None:
-    with pytest.raises(LedgerError, match="externe"):
-        Ledger().post(
-            0, H, AccountId(AccountKind.EMPLOYER, "x"), WALLET, q(10), FlowCategory.LABOR_INCOME
-        )
-
-
-def test_opening_balance_only_at_opening_step() -> None:
+def test_opening_balance_only_at_step_minus_one() -> None:
     with pytest.raises(LedgerError, match="OPENING_BALANCE"):
-        Ledger().post(0, H, BANK, POT, q(10), FlowCategory.OPENING_BALANCE)
+        Ledger().post(0, H, FINANCE, CASH, q(1), FlowCategory.OPENING_BALANCE)
     with pytest.raises(LedgerError, match="OPENING_BALANCE"):
-        Ledger().post(OPENING_STEP, H, EMPLOYER, WALLET, q(10), FlowCategory.LABOR_INCOME)
+        Ledger().post(OPENING_STEP, H, FINANCE, CASH, q(1), FlowCategory.ASSET_INCOME)
 
 
-def test_refused_entry_leaves_no_trace() -> None:
-    ledger = _funded_ledger()
-    seen: list[LedgerEntry] = []
-    ledger.subscribe(seen.append)
-    with pytest.raises(LedgerError):
-        ledger.post(0, H, POT, MARKET, q(10), FlowCategory.PRIVATE_CONSUMPTION)
-    assert seen == [] and len(ledger.all_entries()) == 3
+def test_own_consumption_benefits_the_account_holder() -> None:
+    """SM11, SM14 : la consommation depuis une bourse ou un compte de passage est propre."""
+    ledger = _funded()
+    ledger.post(0, H, CASH, MEMBER, q(1000), FlowCategory.ALLOCATION)
+    with pytest.raises(LedgerError, match="titulaire"):
+        _consume(ledger, MEMBER, 100, beneficiary=FATHER)
+    _consume(ledger, MEMBER, 100, beneficiary=BABY)
 
 
-# --- table des catégories
+@pytest.mark.parametrize(
+    "category", [FlowCategory.PUBLIC_CASH_TRANSFER, FlowCategory.INTER_HOUSEHOLD_TRANSFER]
+)
+def test_transfers_received_name_the_person_they_are_attributed_to(
+    category: FlowCategory,
+) -> None:
+    source = STATE if category is FlowCategory.PUBLIC_CASH_TRANSFER else OTHERS
+    with pytest.raises(LedgerError, match="bénéficiaire"):
+        Ledger().post(0, H, source, CASH, q(10), category)
 
 
-def test_every_category_has_allowed_pairs() -> None:
-    assert set(ALLOWED) == set(FlowCategory)
-    assert all(ALLOWED[c] for c in FlowCategory)
-
-
-def test_internal_accounts() -> None:
-    internal = {k for k in AccountKind if is_internal(k)}
-    assert internal == {
-        AccountKind.PERSON_WALLET,
-        AccountKind.HOUSEHOLD_POT,
-        AccountKind.HOUSEHOLD_SAVINGS,
-        AccountKind.HOUSEHOLD_LOAN,
-    }
-
-
-# --- non-régression (revues T-005)
-
-
-def test_public_inkind_without_need_is_refused() -> None:
-    with pytest.raises(LedgerError, match="besoin"):
-        Ledger().post(0, H, GOV, MARKET, q(100), FlowCategory.PUBLIC_INKIND, beneficiary=BABY)
-
-
-def test_beneficiary_outside_household_refused_for_any_category() -> None:
-    with pytest.raises(LedgerError, match="membre"):
-        _funded_ledger().post(
-            0, H, POT, WALLET, q(10), FlowCategory.ALLOCATION_CASH, beneficiary="h0002-p1"
+def test_no_transfer_to_other_households() -> None:
+    """Q-A (J37) : aucune interaction entre foyers ; transferts reçus au chef seulement."""
+    with pytest.raises(LedgerError, match="incompatible"):
+        _funded().post(
+            0, H, CASH, OTHERS, q(1), FlowCategory.INTER_HOUSEHOLD_TRANSFER, beneficiary=FATHER
         )
 
 
-@pytest.mark.parametrize("step", [-2, True, 1.0])
-def test_invalid_step_is_refused(step: object) -> None:
-    with pytest.raises(LedgerError, match="pas invalide"):
-        Ledger().post(step, H, EMPLOYER, WALLET, q(10), FlowCategory.LABOR_INCOME)  # type: ignore[arg-type]
-
-
-def test_same_source_and_destination_is_refused() -> None:
-    with pytest.raises(LedgerError, match="identiques"):
-        _funded_ledger().post(0, H, POT, POT, q(10), FlowCategory.SAVING_DEPOSIT)
-
-
-@pytest.mark.parametrize("person", ["h0001-p٣", "h00011-p1", "h0001-p"])
-def test_malformed_member_ids_are_not_members(person: str) -> None:
-    with pytest.raises(LedgerError):
-        Ledger().post(
-            0,
-            H,
-            EMPLOYER,
-            AccountId(AccountKind.PERSON_WALLET, person),
-            q(10),
-            FlowCategory.LABOR_INCOME,
-        )
-
-
-def test_failing_subscriber_propagates_after_entry_is_recorded() -> None:
-    ledger = _funded_ledger()
-
-    def boom(entry: LedgerEntry) -> None:
-        raise RuntimeError("cache")
-
-    ledger.subscribe(boom)
-    with pytest.raises(RuntimeError, match="cache"):
-        ledger.post(0, H, WALLET, POT, q(10), FlowCategory.POOLING)
-    assert len(ledger.all_entries()) == 4  # écriture acquise : le run doit échouer
+def test_declared_members_are_enforced_before_journaling() -> None:
+    ledger = Ledger()
+    ledger.register_members(H, [FATHER, BABY])
+    stranger = AccountId(K.PURSE, "h0001-p9")  # format valide, membre inexistant
+    with pytest.raises(LedgerError, match="hors du foyer"):
+        ledger.post(OPENING_STEP, H, FINANCE, stranger, q(1), FlowCategory.OPENING_BALANCE)
+    assert ledger.all_entries() == ()

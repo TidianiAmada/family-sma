@@ -36,7 +36,7 @@ Un document unique, balisé par couche : **monde** (ODD), **esprits** (ODD+D), *
 | SM3 | Santé et capacité de travail | Monde | SM3 | [Repris v1.0 SM3] |
 | SM4 | Besoins, exigences, satisfaction | Monde | SM4 | [Repris v1.0 SM4] |
 | SM5 | Perception filtrée par l'âge et le statut | Monde | SM5 | [Repris v1.0 SM5] |
-| SM6 | Exécution des actions et des plans, refus motivés, déclencheurs | Monde | SM11 ; exécution du gabarit de SM10 | [À RÉDIGER — phase 1] (J64 (1)) |
+| SM6 | Exécution des actions et des plans, refus motivés, déclencheurs | Monde | SM11 ; exécution du gabarit de SM10 | Langage d'actions [Proposé] (J67) ; exécution, plans et déclencheurs [À RÉDIGER — phase 1] |
 | SM7 | Institutions du foyer (quatre règles) | Monde | SM10 (décision du chef), SM18 (sphères séparées) | [À RÉDIGER — phase 4] (Q4) |
 | SM8 | Parenté, entraide, tontines | Monde | — (D-23, rouverte) | [À RÉDIGER — phase 7] (Q5) |
 | SM9 | Épargne, actifs, dette | Monde | SM12 | [Repris v1.0 SM12] |
@@ -51,7 +51,7 @@ Un document unique, balisé par couche : **monde** (ODD), **esprits** (ODD+D), *
 | SM18 | Inférence : prompts, client, validation des sorties, reprise et repli, journal | Inférence | — | [À RÉDIGER — phase 2] |
 | SM19 | Population de foyers EHCVM | Population | SM20 (population) | [Repris v1.0 SM20, §5.2] ; personas [À RÉDIGER — phase 7] |
 | SM20 | Ajustement fin du modèle de langage (optionnel) | Population | — | [À RÉDIGER — phase 8] |
-| SM21 | Esprit à règles témoin `RuleMind` | Témoin | SM6 (satisficing), SM10 (choix du gabarit) ; SM7–SM9, SM16–SM19 non implémentés | [À RÉDIGER — phase 1] (J57, J64 (1)) |
+| SM21 | Esprit à règles témoin `RuleMind` | Témoin | SM6 (satisficing), SM10 (choix du gabarit) ; SM7–SM9, SM16–SM19 non implémentés | [À RÉDIGER — phase 1] (J57, J67) |
 
 Le sous-modèle SM17 de la v1.0 (modulation du profil cognitif par l'affect) n'a pas d'équivalent pour `LLMMind` : l'appraisal est produit et stocké par l'esprit, et le monde ne le lit pas (règle dure 7, D-17 remplacée).
 
@@ -249,8 +249,57 @@ Vieillissement : [Repris v1.0 SM1]. Profil d'échafaudage : [À RÉDIGER — pha
 #### SM5 — Perception [Repris v1.0 SM5]
 Le `Percept` devient l'observation transmise à l'esprit ; sa sérialisation dans le prompt relève de SM18.
 
-#### SM6 — Exécution des actions et des plans [À RÉDIGER — phase 1]
-À écrire avant T-111 et T-112 : le **langage d'actions** (actions typées, sans montant, avec leur schéma JSON), la traduction de chaque action en écritures du Ledger par l'exécuteur, les **refus motivés** (action impossible, ressources insuffisantes) et leur retour à l'esprit, l'application des plans compilés, la **détection des déclencheurs** de délibération. Reprend les écritures de l'ODD v1.0 SM11 et l'exécution comptable du gabarit de SM10. ⚑ Bloqué par J64 (1) : le choix d'un gabarit G1–G6 est-il une action exécutée par le monde, ou une heuristique du témoin compilée en actions plus fines ?
+#### SM6 — Exécution des actions et des plans [Langage d'actions : Proposé (J67, T-111) ; exécution : À RÉDIGER — T-112 ; plans et déclencheurs : À RÉDIGER — T-114]
+
+##### SM6.1 Langage d'actions [Proposé] *(J67)*
+
+**Principe.** Un esprit ne renvoie au monde que des **actions typées**. Chaque champ prend sa valeur dans une énumération fermée, un identifiant de membre ou un booléen : **aucun champ ne porte un montant, un taux ou une part** (règle dure 4). Les nombres qui font d'une action des montants (facteurs de niveau φ_sub et α_asp, exigences r_k, ρ_x, s_res, plafond de crédit L) sont lus par l'exécuteur dans la configuration et l'état du foyer, au moment de l'exécution. Les deux esprits émettent les mêmes actions (règle dure 2).
+
+**Schéma.** Les actions sont des modèles immuables et stricts : clé inconnue, valeur hors énumération ou conversion de type (un booléen écrit en texte, par exemple) sont refusées. Leur schéma JSON (`docs/schemas/actions.schema.json`, produit par le code) n'utilise qu'un sous-ensemble standard de JSON Schema : `type`, `enum`, `const`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `pattern`, `oneOf`, `$ref`, `$defs`. Il ne contient **ni titre ni description** : il est produit depuis `src/` (règle dure 3), et le sens des champs, pour le modèle de langage, est donné par les gabarits de prompts (SM18). ⚑ Son acceptation par le décodage contraint du serveur est à vérifier en phase 3.
+
+**Domaines de décision.** Les noms de domaine bornent aussi la portée des hypothèses comportementales (Annexe C).
+
+| Domaine | Émetteur | Action | Phase |
+|---|---|---|---|
+| `demand` | chaque membre doté d'un esprit | `demand` | 1 |
+| `allocation` | le chef de ménage (convention NTA), sous la règle « chef arbitre » (SM7, Q4) | `allocate` | 1 |
+| `time_use` | ODD v1.0 SM6 (usage du temps) | — ⚑ lot L4b (J64 (2)) | — |
+| `care` | ODD v1.0 SM6 (recours aux soins) | — ⚑ lot L4b (J64 (2)) | — |
+| `negotiation` | adultes du foyer (SM17) | messages, pas des actions | 4 |
+| `kinship` | foyers reliés (SM8) | `SOLLICITER` / `RÉPONDRE` | 7 |
+
+**Action `demand`** (TEMPS 1.5). Champs : `food`, `other` ∈ {`sub`, `norm`, `asp`}. Exécution, reprise de l'ODD v1.0 SM6 : demande_k = ℓ_k · r_k pour ALIM et AUTRES, avec `sub` = φ_sub, `norm` = 1, `asp` = 1 + α_asp ; SANTÉ et ÉDUC sont demandées à hauteur de l'exigence ; part vitale = min(demande ALIM, φ_sub · r_ALIM), plus la santé en cas de maladie. *(Amendement J67 : un niveau par besoin ; la v1.0 applique un seul ℓ aux deux. Le témoin choisit un seul ℓ et l'émet pour les deux besoins.)*
+
+**Action `allocate`** (TEMPS 2). Champs :
+
+- `granted` : une entrée par membre, `{member, food, other}`, où `member` est l'identifiant du membre et `food`, `other` ∈ {`sub`, `norm`, `asp`} le **niveau accordé**. Il fixe la cible de l'allocation du membre : cible_k = ℓ^acc_k · r_k pour ALIM et AUTRES ; SANTÉ et ÉDUC suivent la demande du membre. La part vitale ne dépend pas du niveau accordé : tous les niveaux valent au moins φ_sub, donc min(cible ALIM, φ_sub · r_ALIM) = φ_sub · r_ALIM, et le chef ne peut pas descendre sous le vital.
+- `structure`, l'une des deux formes :
+  - `{tiering: prorata}` : toutes les cibles réduites d'un même facteur sur la trésorerie, puis le manque de vital de chacun complété par les actifs puis l'emprunt ; service de la dette sur ce qui reste (v1.0 SM10, G3, J55) ;
+  - `{tiering: tiers, education, extra_repayment, savings_reserve}` : vital → service de la dette (J54) → si `extra_repayment`, remboursement supplémentaire ρ_x · (dette − service) → éducation → si `savings_reserve`, réserve s_res · trésorerie versée aux actifs, la trésorerie étant prise après `F_house` et avant le vital → reste au prorata des cibles (w_i = 1). `education` vaut `{placement: own_tier, priority, borrow}` (palier propre, servi dans l'ordre `priority` ∈ {`younger_first`, `eldest_first`, `proportional`}, et, si `borrow`, couvert au besoin par les actifs puis l'emprunt dans la limite de L − dette) ou `{placement: in_remainder}` (éducation servie dans le reste, sans priorité).
+- Ne dépendent pas de l'action, parce que ce sont des règles du monde (v1.0 SM10, SM12) : `F_house`, payé d'abord ; le financement du vital (trésorerie → actifs → emprunt dans la limite de L − dette, puis réduction au prorata) ; l'arrondi des parts au centime inférieur.
+
+**Compilation des gabarits par le témoin.** `RuleMind` choisit un gabarit G1–G6 décliné selon la priorité scolaire (SM21), puis le compile dans la structure ci-dessous ; il accorde à chaque membre le niveau que ce membre a demandé. La priorité scolaire est sans objet pour G2 et G3.
+
+| Gabarit | `tiering` | `education` | `borrow` | `extra_repayment` | `savings_reserve` |
+|---|---|---|---|---|---|
+| G1 Paliers | `tiers` | `own_tier` | non | non | non |
+| G2 Vital-prorata | `tiers` | `in_remainder` | — | non | non |
+| G3 Prorata | `prorata` | — | — | — | — |
+| G4 Désendettement | `tiers` | `own_tier` | non | oui (ρ_x) | non |
+| G5 Emprunt | `tiers` | `own_tier` | oui | non | non |
+| G6 Épargne | `tiers` | `own_tier` | non | non | oui (s_res) |
+
+**Combinaisons.** Le schéma admet des combinaisons absentes de G1–G6 (remboursement supplémentaire et réserve d'épargne, emprunt pour l'éducation et réserve, etc.), exécutées dans l'ordre des paliers ci-dessus. Il interdit par sa forme celles qui n'ont pas de sens : la structure `prorata` ne porte aucune autre option ; l'emprunt pour l'éducation n'existe que si l'éducation a son palier propre. ⚑ À valider par l'auteur (J67 (1)).
+
+**Contrôles.** *Par le schéma et la validation de la sortie* (SM18) : champs et valeurs fermés, aucune clé inconnue, discriminants `kind`, `tiering` et `placement`, identifiant de membre bien formé, un membre au plus une fois dans `granted`. *Par l'exécuteur* (SM6.2, refus motivés) : chaque membre du foyer présent exactement une fois dans `granted` ; niveau accordé au plus égal au niveau demandé ; domaine ouvert à l'émetteur.
+
+**Non représenté.** La décision d'inscription au mois de rentrée, que l'ODD v1.0 SM10 confie au gabarit, ainsi que l'usage du temps et le recours aux soins (v1.0 SM6) : lot L4b, ⚑ J64 (2).
+
+##### SM6.2 Exécution et refus motivés [À RÉDIGER — T-112]
+Traduction de chaque action en écritures du Ledger par `world/executor.py`, seul module qui écrit au Ledger (règle dure 4) : écritures de l'ODD v1.0 SM11 et exécution comptable de l'allocation (SM10 v1.0, structure de SM6.1). Refus motivés (action impossible, contrôle de SM6.1 non satisfait) et leur retour à l'esprit.
+
+##### SM6.3 Plans compilés et déclencheurs [À RÉDIGER — T-114]
+Application des plans compilés (SM16) jusqu'au prochain déclencheur ; détection des déclencheurs de délibération.
 
 #### SM7 — Institutions du foyer [À RÉDIGER — phase 4] (Q4)
 Quatre règles : chef arbitre, sphères séparées, négociation collective, foyer étendu. Proposition : « chef arbitre » comme règle de référence, les trois autres en scénarios. La règle devient un facteur expérimental.
@@ -309,7 +358,7 @@ Ajustement fin LoRA sur les paires situation → stratégies du module chocs de 
 ### 7.5 Témoin
 
 #### SM21 — Esprit à règles `RuleMind` [À RÉDIGER — phase 1]
-Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63).
+Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Le niveau de demande ℓ choisi est émis pour ALIM et AUTRES ; le gabarit retenu est compilé dans l'action `allocate` (SM6.1, tableau de compilation), avec pour chaque membre le niveau qu'il a demandé ; le monde ne connaît pas les gabarits *(J67)*. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63).
 
 ---
 
@@ -319,11 +368,11 @@ Registre D-01 à D-25 (`docs/DECISIONS.md` §0) et son statut face à l'architec
 
 ## Annexe B — Architecture logicielle
 
-Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) et `world/actions.py` (primitives d'écriture de SM11 v1.0, à absorber par `world/executor.py` en T-112) ne figurent pas dans l'arborescence cible ⚑ (J66).
+Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) et `world/actions.py` (primitives d'écriture de SM11 v1.0, à absorber par `world/executor.py` en T-112) ne figurent pas dans l'arborescence cible ⚑ (J66). Depuis T-111, `protocol/actions.py` porte le langage d'actions (SM6.1) ; il ne dépend que du noyau (contrat C9), et son schéma JSON est exporté dans `docs/schemas/actions.schema.json` (J67).
 
 ## Annexe C — Hypothèses comportementales
 
-Registre `config/hypotheses.yaml` (T-103, J65). Chaque hypothèse : identifiant `H-nn`, intitulé, texte exact injecté dans le prompt, citation (référence, passage localisé, statut de vérification), nature (théorique ou observée), portée (domaines de décision, bornes d'âge ; jamais un rôle), patterns concernés, statut (proposée, active, inactive, retirée), date et entrée du journal. Une hypothèse active exige une source vérifiée et localisée. La liste des hypothèses actives et leur empreinte (`active_hypotheses_hash`) sont enregistrées dans chaque run. Liste initiale : H-01 à H-04, toutes proposées (Q6).
+Registre `config/hypotheses.yaml` (T-103, J65). Chaque hypothèse : identifiant `H-nn`, intitulé, texte exact injecté dans le prompt, citation (référence, passage localisé, statut de vérification), nature (théorique ou observée), portée (domaines de décision de SM6.1, bornes d'âge ; jamais un rôle), patterns concernés, statut (proposée, active, inactive, retirée), date et entrée du journal. Une hypothèse active exige une source vérifiée et localisée. La liste des hypothèses actives et leur empreinte (`active_hypotheses_hash`) sont enregistrées dans chaque run. Liste initiale : H-01 à H-04, toutes proposées (Q6).
 
 ## Annexe D — ⚑ Questions ouvertes
 
@@ -341,7 +390,7 @@ Registre `config/hypotheses.yaml` (T-103, J65). Chaque hypothèse : identifiant 
 | Q11 | Réflexion périodique = apprentissage individuel au sens d'ODD | À valider | 5 |
 | Q12 | Paramètres d'échafaudage par âge | Trancher chaque valeur avant la construction des esprits, avec une justification tirée de la littérature | 2 |
 | Q13 | Cohorte fixe sur vingt ans | Cohorte fixe pour le foyer stylisé ; départ de l'aîné dans la version en réseau | 7 |
-| J64 | Points signalés par le journal : gabarits et langage d'actions ; lots L4b, L5, L6 ; hypothèses et patterns de validation ; édition de l'EHCVM | — | 0–2 |
+| J64 | Points signalés par le journal : lots L4b, L5, L6 ; hypothèses et patterns de validation ; édition de l'EHCVM. Le point (1), gabarits et langage d'actions, est tranché par J67 (option (b)) ; ses détails (combinaisons, demande à deux niveaux) restent à valider | — | 0–2 |
 
 Restent ouvertes, reprises de l'ODD v1.0 (Annexe D) : Q-B (travail domestique), Q-C (sexes), Q-D (secteur et statut à t = 0), Q-E (critères du chef, pour le témoin), Q-F (tolérances), Q-G (travail des moins de 15 ans), Q-H (mois de rentrée), Q-J (gel de la répartition des patterns), Q-K (fréquence des chocs de santé), Q-L (TVA dans les NTA), Q-M (paramètres de la V2 du témoin), Q-N (cohérence des valeurs provisoires).
 

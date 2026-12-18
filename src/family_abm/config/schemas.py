@@ -10,7 +10,6 @@ puis un espace de noms par fichier (``profile_schedule``, ``household`` ; les fi
 lots suivants s'ajoutent de même). Un chemin pointé de surcharge s'y applique donc tel quel.
 """
 
-import re
 from datetime import date
 from enum import StrEnum
 from itertools import pairwise
@@ -18,7 +17,14 @@ from typing import Annotated, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from family_abm.core.types import RoleLabel, Sector, Sex, Status
+from family_abm.core.types import (
+    DecisionDomain,
+    EducationPriority,
+    RoleLabel,
+    Sector,
+    Sex,
+    Status,
+)
 
 # --- types de base
 
@@ -306,7 +312,6 @@ class StylizedHousehold(ConfigModel):
 
 
 HeadCriterion = Literal["vital", "schooling", "debt", "own_needs", "buffer"]
-EducationPriority = Literal["younger_first", "eldest_first", "proportional"]
 
 
 class AllocationSettings(ConfigModel):
@@ -609,9 +614,8 @@ PatternId = Literal["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10",
 
 NonBlank = Annotated[str, Field(min_length=1, pattern=r"\S")]
 ALL_DOMAINS = "*"
-"""Portée sur tous les domaines de décision ; les noms de domaine suivent le langage
-d'actions (T-111)."""
-DOMAIN_NAME = r"^[a-z][a-z0-9_]*$"
+"""Portée sur tous les domaines de décision ; sinon des noms de ``DecisionDomain`` (J67)."""
+DOMAIN_NAMES = frozenset(d.value for d in DecisionDomain)
 
 
 class HypothesisStatus(StrEnum):
@@ -660,9 +664,9 @@ class HypothesisScope(RegistryModel):
     def _domain_names(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         if ALL_DOMAINS in value and len(value) > 1:
             raise ValueError(f"{ALL_DOMAINS!r} désigne tous les domaines et s'écrit seul")
-        bad = [d for d in value if d != ALL_DOMAINS and not re.fullmatch(DOMAIN_NAME, d)]
+        bad = [d for d in value if d != ALL_DOMAINS and d not in DOMAIN_NAMES]
         if bad:
-            raise ValueError(f"noms de domaine invalides {bad} (snake_case attendu)")
+            raise ValueError(f"domaines inconnus {bad} (attendus : {sorted(DOMAIN_NAMES)})")
         return _unique(value)
 
     @model_validator(mode="after")

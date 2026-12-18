@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "AllocationAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "allocate",
+          "type": "string"
+        },
+        "granted": {
+          "items": {
+            "$ref": "#/$defs/MemberGrant"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "structure": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TieredStructure"
+            },
+            {
+              "$ref": "#/$defs/ProrataStructure"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "granted",
+        "structure"
+      ],
+      "type": "object"
+    },
+    "DemandAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "demand",
+          "type": "string"
+        },
+        "food": {
+          "$ref": "#/$defs/DemandLevel"
+        },
+        "other": {
+          "$ref": "#/$defs/DemandLevel"
+        }
+      },
+      "required": [
+        "kind",
+        "food",
+        "other"
+      ],
+      "type": "object"
+    },
+    "DemandLevel": {
+      "enum": [
+        "sub",
+        "norm",
+        "asp"
+      ],
+      "type": "string"
+    },
+    "EducationInRemainder": {
+      "additionalProperties": false,
+      "properties": {
+        "placement": {
+          "const": "in_remainder",
+          "type": "string"
+        }
+      },
+      "required": [
+        "placement"
+      ],
+      "type": "object"
+    },
+    "EducationOwnTier": {
+      "additionalProperties": false,
+      "properties": {
+        "placement": {
+          "const": "own_tier",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "younger_first",
+            "eldest_first",
+            "proportional"
+          ],
+          "type": "string"
+        },
+        "borrow": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "placement",
+        "priority",
+        "borrow"
+      ],
+      "type": "object"
+    },
+    "MemberGrant": {
+      "additionalProperties": false,
+      "properties": {
+        "member": {
+          "pattern": "^h[0-9]{4,}-p[0-9]+$",
+          "type": "string"
+        },
+        "food": {
+          "$ref": "#/$defs/DemandLevel"
+        },
+        "other": {
+          "$ref": "#/$defs/DemandLevel"
+        }
+      },
+      "required": [
+        "member",
+        "food",
+        "other"
+      ],
+      "type": "object"
+    },
+    "ProrataStructure": {
+      "additionalProperties": false,
+      "properties": {
+        "tiering": {
+          "const": "prorata",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tiering"
+      ],
+      "type": "object"
+    },
+    "TieredStructure": {
+      "additionalProperties": false,
+      "properties": {
+        "tiering": {
+          "const": "tiers",
+          "type": "string"
+        },
+        "education": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/EducationOwnTier"
+            },
+            {
+              "$ref": "#/$defs/EducationInRemainder"
+            }
+          ]
+        },
+        "extra_repayment": {
+          "type": "boolean"
+        },
+        "savings_reserve": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tiering",
+        "education",
+        "extra_repayment",
+        "savings_reserve"
+      ],
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/DemandAction"
+    },
+    {
+      "$ref": "#/$defs/AllocationAction"
+    }
+  ]
+}

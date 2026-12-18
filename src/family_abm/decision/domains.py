@@ -24,7 +24,6 @@ priorité configuré (Q-E).
 import math
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-from enum import StrEnum
 
 from family_abm.config.schemas import AllocationSettings, HeadCriterion, Needs
 from family_abm.core.types import Money, NeedKind, PersonId, q
@@ -40,6 +39,7 @@ from family_abm.economy.allocation import (
     project,
     tiers,
 )
+from family_abm.protocol.actions import DemandLevel
 from family_abm.world import needs as needs_model
 from family_abm.world.perception import Percept
 
@@ -47,12 +47,6 @@ ZERO = Decimal(0)
 SCALED_NEEDS = (NeedKind.FOOD, NeedKind.OTHER)
 
 # --- demande de consommation
-
-
-class DemandLevel(StrEnum):
-    SUB = "sub"
-    NORM = "norm"
-    ASP = "asp"
 
 
 def level_factor(level: DemandLevel, config: Needs) -> float:

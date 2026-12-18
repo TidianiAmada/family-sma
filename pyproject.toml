@@ -149,6 +149,25 @@ source_modules = ["family_abm.decision", "family_abm.cognition", "family_abm.eco
 forbidden_modules = ["family_abm.world.ledger", "family_abm.world.actions", "family_abm.world.finance"]
 # agents/ en est exclu jusqu'à T-112 : budget.py et household.py écrivent encore au Ledger.
 
+[[tool.importlinter.contracts]]
+id = "C9"
+name = "C9: Le protocole ne dépend que du noyau : une action ne peut porter aucune valeur du modèle"
+type = "forbidden"
+source_modules = ["family_abm.protocol"]
+forbidden_modules = [
+    "family_abm.world",
+    "family_abm.decision",
+    "family_abm.cognition",
+    "family_abm.agents",
+    "family_abm.economy",
+    "family_abm.model",
+    "family_abm.io",
+    "family_abm.config",
+    "family_abm.nta",
+    "family_abm.analysis",
+    "family_abm.population",
+]
+
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/
 # (90 §2.1, T-019).

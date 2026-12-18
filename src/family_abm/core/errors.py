@@ -27,6 +27,10 @@ class DecisionError(FamilyAbmError):
     """Problème de décision mal posé (aucune option, profil non défini à cet âge)."""
 
 
+class ProtocolError(FamilyAbmError):
+    """Demande hors du langage d'actions (domaine qui n'a pas encore d'action, ODD v2 SM6)."""
+
+
 class NTAError(FamilyAbmError):
     """Entrée incohérente pour la mesure NTA (écriture mal formée, foyer ou membre inconnu)."""
 

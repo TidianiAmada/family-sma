@@ -10,6 +10,7 @@ import os
 import time
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from enum import StrEnum
+from typing import Literal
 
 # --------------------------------------------------------------------------- alias
 
@@ -93,6 +94,13 @@ def make_person_id(household_id: HouseholdId, index: int) -> PersonId:
     return f"{household_id}-p{index}"
 
 
+PERSON_ID_PATTERN = r"^h[0-9]{4,}-p[0-9]+$"
+"""Forme des identifiants produits par ``make_person_id`` (le langage d'actions désigne les
+membres par leur identifiant, ODD v2 SM6). ``[0-9]`` plutôt que la classe abrégée des chiffres,
+que Pydantic lit en Unicode et JSON Schema en ASCII : la classe explicite a le même sens pour
+les deux."""
+
+
 # --------------------------------------------------------------------------- énumérations
 
 
@@ -151,6 +159,25 @@ class NeedKind(StrEnum):
     HEALTH = "health"  # SANTÉ
     EDUCATION = "education"  # EDUC
     OTHER = "other"  # AUTRES
+
+
+EducationPriority = Literal["younger_first", "eldest_first", "proportional"]
+"""Ordre de service du palier éducation : cadet d'abord, aîné d'abord, au prorata (ODD v1.0
+SM10). Partagé par la configuration du témoin et le langage d'actions (ODD v2 SM6)."""
+
+
+class DecisionDomain(StrEnum):
+    """Domaines de décision d'un esprit (ODD v2 SM6, J67). Ils bornent aussi la portée des
+    hypothèses comportementales (J65 (4)). En phase 1, seuls ``DEMAND`` et ``ALLOCATION`` ont
+    une action ; les autres sont déclarés pour figer les schémas, comme les énumérations des
+    couches suivantes de ce module."""
+
+    DEMAND = "demand"  # demande de consommation (phase 1)
+    ALLOCATION = "allocation"  # allocation du foyer (phase 1)
+    TIME_USE = "time_use"  # usage du temps (ODD v1.0 SM6 ; lot L4b, J64 (2))
+    CARE = "care"  # recours aux soins (ODD v1.0 SM6 ; lot L4b, J64 (2))
+    NEGOTIATION = "negotiation"  # négociation du foyer (SM17, phase 4)
+    KINSHIP = "kinship"  # demandes d'aide et tontines entre foyers (SM8, phase 7)
 
 
 class HouseholdRegime(StrEnum):

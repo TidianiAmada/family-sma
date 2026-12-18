@@ -13,8 +13,9 @@
 #                 qui fonde l'hypothèse ; check : to_verify (pas de fiche de lecture, RV-17)
 #                 ou verified
 #   nature        theoretical (littérature) ou observed (données)
-#   scope         domains : domaines de décision couverts ("*" : tous ; noms fixés avec le
-#                 langage d'actions, T-111) ; min_age_years, max_age_years : bornes d'âge
+#   scope         domains : domaines de décision couverts ("*" : tous ; sinon demand,
+#                 allocation, time_use, care, negotiation, kinship : ODD v2 SM6.1, J67) ;
+#                 min_age_years, max_age_years : bornes d'âge
 #                 de l'esprit, incluses (null : sans borne). Jamais un rôle (règle dure 1).
 #   patterns      patterns P1–P11 dont la grandeur mesurée porte directement sur le
 #                 comportement décrit (J64 (3)) ; une hypothèse qui concerne un pattern de

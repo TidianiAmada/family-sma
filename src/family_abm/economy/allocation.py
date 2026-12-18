@@ -17,6 +17,10 @@ reste au prorata des demandes (poids ``w_i = 1`` en V1).
 
 Les montants accordés au prorata sont arrondis au centime inférieur : la somme accordée ne
 dépasse jamais les ressources.
+
+Depuis J67 (option (b) de J64 (1)), un gabarit s'exprime dans la structure de l'action
+``allocate`` du langage d'actions (``Template.structure``, ODD v2 SM6) ; la répartition de ce
+module entre l'exécuteur du monde et le témoin suit en T-112 et T-113.
 """
 
 from collections.abc import Mapping, Sequence
@@ -25,8 +29,20 @@ from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from typing import NamedTuple
 
-from family_abm.config.schemas import EducationPriority
-from family_abm.core.types import MONEY_QUANTUM, Money, NeedKind, PersonId, q
+from family_abm.core.types import (
+    MONEY_QUANTUM,
+    EducationPriority,
+    Money,
+    NeedKind,
+    PersonId,
+    q,
+)
+from family_abm.protocol.actions import (
+    EducationInRemainder,
+    EducationOwnTier,
+    ProrataStructure,
+    TieredStructure,
+)
 
 ZERO = Decimal(0)
 
@@ -48,6 +64,26 @@ class Template:
     @property
     def label(self) -> str:
         return f"{self.kind.value}/{self.priority}"
+
+    def structure(self) -> TieredStructure | ProrataStructure:
+        """Le gabarit dans la structure de l'action ``allocate`` (ODD v2 SM6, tableau de
+        compilation ; J67). La priorité scolaire est sans objet pour G2 et G3."""
+        kind = self.kind
+        if kind is TemplateKind.PRORATA:
+            return ProrataStructure(tiering="prorata")
+        education: EducationOwnTier | EducationInRemainder
+        if kind is TemplateKind.VITAL_PRORATA:
+            education = EducationInRemainder(placement="in_remainder")
+        else:
+            education = EducationOwnTier(
+                placement="own_tier", priority=self.priority, borrow=kind is TemplateKind.BORROW
+            )
+        return TieredStructure(
+            tiering="tiers",
+            education=education,
+            extra_repayment=kind is TemplateKind.DELEVERAGE,
+            savings_reserve=kind is TemplateKind.SAVE,
+        )
 
 
 def catalogue(priorities: Sequence[EducationPriority]) -> tuple[Template, ...]:

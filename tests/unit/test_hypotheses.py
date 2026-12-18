@@ -15,6 +15,7 @@ from family_abm.config.loader import (
 )
 from family_abm.config.schemas import HypothesisRegistry, HypothesisStatus
 from family_abm.core.errors import ConfigError
+from family_abm.core.types import DecisionDomain
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 
@@ -144,13 +145,26 @@ def test_inverted_age_bounds_are_refused(config_copy: Path) -> None:
         load_hypotheses(config_copy)
 
 
-@pytest.mark.parametrize("domains", [[], ["*", "allocation"], ["Allocation"], ["alloc ation"]])
+@pytest.mark.parametrize(
+    "domains",
+    [[], ["*", "allocation"], ["Allocation"], ["alloc ation"], ["budget"], ["father"]],
+)
 def test_malformed_domains_are_refused(config_copy: Path, domains: list[str]) -> None:
+    """Portée fermée sur les domaines du langage d'actions (J65 (4), J67) : un nom inconnu,
+    un nom de rôle compris, est refusé."""
     raw = _raw()
     raw["hypotheses"][0]["scope"]["domains"] = domains
     _write(config_copy, raw)
     with pytest.raises(ConfigError, match="domains"):
         load_hypotheses(config_copy)
+
+
+def test_every_decision_domain_is_accepted_in_scope(config_copy: Path) -> None:
+    raw = _raw()
+    raw["hypotheses"][0]["scope"]["domains"] = [d.value for d in DecisionDomain]
+    _write(config_copy, raw)
+    scope = load_hypotheses(config_copy).hypotheses[0].scope
+    assert scope.domains == tuple(d.value for d in DecisionDomain)
 
 
 def test_active_hypothesis_needs_verified_source(config_copy: Path) -> None:

@@ -1,5 +1,7 @@
 # Plan de réalignement du code sur l'ODD consolidé
 
+> **Clos le 2026-12-05 (J56 à J62).** L'architecture à agents LLM de la feuille de route v3 remplace ce plan à partir du lot L4a, dernier lot réalisé ; son code est conservé sur la branche `backup/architecture-explicite` (`f0da139`). Les lots L4b, L5 et L6 ne sont pas réalisés : leur répartition dans les phases de la feuille de route v3 est à arbitrer (J64 (2)). Ce document reste lisible pour l'historique.
+
 > Référence : `odd/ODD_modele_famille_SMA.md` (version 1.0 du 15 novembre 2026), adopté comme seule référence le 2026-11-16 (journal J35). Ce plan remplace les tickets V1 de `specs/95_IMPLEMENTATION_PLAN.md` (T-005 à T-019) ; les tickets V2, V3 et plateforme de `95` restent valables sous réserve de l'ODD.
 >
 > Choix de l'auteur du 2026-11-16 : réécriture par lots, un commit par lot ; valeurs manquantes provisoires et marquées (J36) ; ODD d'abord, specs amendées par bandeau ; valeurs proposées de l'Annexe D appliquées à titre provisoire (J37).

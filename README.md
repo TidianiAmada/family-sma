@@ -1,9 +1,16 @@
 # family_abm
 
 Simulation multi-agents d'un foyer sénégalais de six personnes (père, mère, jeune adulte,
-adolescent, enfant, bébé), puis d'une population de foyers. Les conséquences
-socio-économiques sont mesurées par les **National Transfer Accounts** (NTA) : déficit du
-cycle de vie, transferts intra-ménage et publics, revenus d'actifs, épargne.
+adolescent, enfant, bébé), puis d'une population de foyers reliés par la parenté. Les
+conséquences socio-économiques sont mesurées par les **National Transfer Accounts** (NTA) :
+déficit du cycle de vie, transferts intra-ménage et publics, revenus d'actifs, épargne.
+
+**Changement d'architecture (5 décembre 2026).** Les décisions des membres sont désormais
+produites par un modèle de langage (LLM) placé dans un monde déterministe et comptable ; le
+moteur de satisficing de la version précédente devient l'esprit témoin (`RuleMind`). Le code
+de l'architecture explicite (lots L0 à L4a) est conservé sur la branche
+`backup/architecture-explicite` (commit `f0da139`). Référence de l'architecture :
+`roadmap-memoire-implementation-validation.md` (feuille de route v3).
 
 Ce dépôt sert de support à un mémoire de Master (Université Iba Der Thiam de Thiès, UIDT).
 La rigueur scientifique y prime sur les fonctionnalités : chaque sous-modèle est décrit dans
@@ -12,36 +19,20 @@ paramètre est externe et sourcé.
 
 ## État d'avancement
 
-Le développement suit trois versions, séparées par des portes de validation
-(`specs/90_TEST_STRATEGY_AND_GATES.md`).
+Le développement suit les phases de la feuille de route v3, séparées par des critères de
+passage (section 5) :
 
-| Version | Contenu | État |
+| Phase | Contenu | État |
 |---|---|---|
-| **V1 — économique** | flux du foyer, Ledger, NTA, décision satisficing, allocation par le chef | **réalignement en cours** sur l'ODD consolidé du 15 novembre 2026 (`docs/PLAN_ALIGNEMENT_ODD.md`, lots L0 à L6) |
-| V2 — cognitive | croyances, mémoire, plans, aspiration adaptative | non commencée (après la porte V1) |
-| V3 — affective, population | émotions, modulation, population de foyers | non commencée |
+| 0 — Cadrer et documenter | règles dures révisées, décisions C1–C6 (journal J56–J61), squelette de l'ODD v2, matrice, registre des hypothèses | en cours |
+| 1 — Monde sans esprits | modules du monde dans `world/`, langage d'actions, exécuteur, témoin `RuleMind`, déclencheurs et plans ; 240 mois, 100 graines | à venir |
+| 2 — Esprit générique et inférence, sans GPU | `minds/`, `inference/` (client, prompts, validation, journal, LLM simulé), rejeu au bit près | à venir |
+| 3 à 10 | premier esprit réel sur Kaggle, six esprits et négociation, mémoire et appraisal, fiche comportementale, foyers reliés, données réelles, validation, rédaction | à venir |
 
-Le code livré (T-001 à T-014) implémente l'ancienne spécification V1. L'ODD consolidé
-(`odd/ODD_modele_famille_SMA.md`) en redéfinit la plupart des sous-modèles ; l'infrastructure
-(configuration, Ledger, invariants, mesure NTA, sorties Parquet) est conservée et réécrite lot par
-lot. Ancien périmètre livré :
-
-- configuration validée (YAML → Pydantic) ;
-- Ledger en partie double ;
-- agents et ordonnancement en trois temps ;
-- revenus, emploi, impôts et mise en commun ;
-- besoins, santé et scolarité ;
-- moteur de décision satisficing ;
-- allocation du foyer, crédit et épargne ;
-- exécution des consommations (Temps 3) ;
-- couche NTA (mesure comportementale, imputation ONU, profils par âge) ;
-- invariants comptables en échec dur ;
-- collecte Parquet, `run.json` et catalogue DuckDB.
-
-Restent pour la V1 :
-- scénarios ;
-- interface en ligne de commande (CLI) ;
-- expérience E1 et porte V1.
+Repris de l'architecture explicite : configuration validée (YAML → Pydantic), flux aléatoires
+nommés, Ledger en partie double et invariants en échec dur, environnement, santé, besoins,
+perception par âge, finance, mesure NTA (en lecture seule), sorties Parquet. Le moteur de
+satisficing et les gabarits d'allocation du chef deviennent le témoin.
 
 **Aucun résultat n'est encore produit.** Tant que des paramètres sont marqués
 `PLACEHOLDER`, tout run est étiqueté « illustratif » (`config_hash`, `is_illustrative`).
@@ -89,15 +80,17 @@ Une surcharge de paramètre passe par un chemin pointé :
 
 ## Principes de modélisation
 
-Le modèle est décrit, jusqu'à la formule et à l'ordre d'exécution, par
-`odd/ODD_modele_famille_SMA.md`.
+Pendant la transition, l'architecture est décrite par la feuille de route v3 et le monde par
+l'ODD v1.0 (`odd/ODD_modele_famille_SMA.md`) ; l'ODD v2 (`odd/ODD_v2_squelette.md`) décrira
+le monde en ODD, les esprits en ODD+D et l'inférence en ODD+LLM.
 
 - **Un seul type d'agent**, `PersonAgent`. Le bébé et le père sont la même classe ; leurs
   capacités cognitives suivent l'âge par un calendrier de maturation continu
   (`config/profile_schedule.yaml`, ODD SM1) : aucune sous-classe ni aucun branchement par rôle.
-- **Un seul point polymorphe**, le moteur de décision, dont le polymorphisme porte sur le
-  niveau cognitif. L'allocation du foyer est décidée par le chef de ménage avec ce même
-  moteur, appliqué à des gabarits d'allocation (ODD SM10).
+- **Un seul point polymorphe**, `Mind.deliberate()`, avec deux implémentations : `LLMMind`
+  et le témoin `RuleMind` (satisficing). Les esprits n'émettent que des actions typées ; seul
+  l'exécuteur du monde les traduit en écritures comptables, et aucune sortie de LLM n'écrit
+  de montant.
 - **Un pas mensuel en quatre temps** : environnement et horloge (vieillissement, chocs,
   encaissement des revenus du mois précédent) ; perception et demandes ; décision du chef ;
   actions, clôture des comptes, puis mesure NTA.

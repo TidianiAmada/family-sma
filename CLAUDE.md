@@ -1,53 +1,52 @@
 # CLAUDE.md — family_abm
 
 > À copier à la racine du dépôt `family_abm/`. Claude Code lit ce fichier à chaque session.
+> Révisé le 2026-12-05 (T-100) : passage à l'architecture à agents LLM (rapport de pré-soutenance n° 2, feuille de route v3).
 
 ## Le projet en une phrase
 
-Simulation multi-agents (Python 3.12, Mesa 3) d'un foyer sénégalais de six personnes — père, mère, jeune adulte, adolescent, enfant, bébé — puis d'une population de foyers, dont les conséquences socio-économiques sont mesurées par les **National Transfer Accounts** (NTA). C'est le support d'un mémoire de Master (UIDT Thiès) : **la rigueur scientifique prime sur les fonctionnalités**.
+Simulation multi-agents (Python 3.12, Mesa 3) d'un foyer sénégalais de six personnes — père, mère, jeune adulte, adolescent, enfant, bébé — puis d'une population de foyers reliés par la parenté, dont les conséquences socio-économiques sont mesurées par les **National Transfer Accounts** (NTA). **Les décisions des membres sont produites par un modèle de langage (LLM)** dans un monde déterministe et comptable ; un esprit à règles (le satisficing de la version précédente) sert de témoin. C'est le support d'un mémoire de Master (UIDT Thiès) : **la rigueur scientifique prime sur les fonctionnalités**.
 
 ## Où sont les spécifications
 
-**`odd/ODD_modele_famille_SMA.md` est la seule référence du modèle** (ODD consolidé V1 → V3, adopté le 2026-11-16, J35). Il prime sur tout autre document : sous-modèles SM1–SM20, ordonnancement, registre des décisions D-01 à D-25 (Annexe A), architecture (Annexe C), décisions ouvertes (Annexe D).
+**Période de transition.** L'architecture a changé le 2026-12-05 ; l'ODD v2 n'est pas encore écrit (ticket T-102). Le code de l'architecture explicite (lots L0–L4a, commit `f0da139`) est conservé sur la branche `backup/architecture-explicite` (journal J56). Jusqu'à l'adoption de l'ODD v2 :
 
-`specs/` complète l'ODD pour ce qu'il ne couvre pas (schémas de sortie, API, interface, stratégie de test, portes) et reste en lecture seule, sauf pour ses bandeaux d'amendement. Chaque spec qui contredit l'ODD porte en tête un bandeau « Amendement ODD consolidé » qui liste ce qu'elle ne régit plus. Ordre de lecture :
+1. `roadmap-memoire-implementation-validation.md` (v3) — **référence de l'architecture** : décisions C1–C6, organisation du code, règles, phases et critères de passage, tickets T-100 et suivants.
+2. `odd/ODD_modele_famille_SMA.md` (v1.0) — **reste la référence pour le monde** : vieillissement, environnement, santé, besoins, perception, actions, épargne et dette, Ledger, invariants, NTA, population (SM1–SM5, SM11–SM15, SM20 de la v1.0). Ses sous-modèles de décision et de cognition (SM6–SM10, SM16–SM19) ne régissent plus que l'esprit témoin `RuleMind`.
+3. `odd/ODD_v2_squelette.md` (à créer, T-102) — monde en ODD, esprits et inférence en ODD+D et ODD+LLM. Une fois adopté, il devient la seule référence du modèle.
+4. `docs/DECISIONS.md` (J1–J…) — détails tranchés, dont les décisions du 2026-12-05.
+5. `specs/` — en lecture seule ; ne régit plus que ce que ni la feuille de route v3 ni l'ODD ne couvrent (schémas de sortie, stratégie de test). Les specs V2/V3 (`20`, `30`) et le plan `95` sont remplacés par la feuille de route v3. API et interface (`60`, `70`) : reportées après la phase 9.
 
-1. `odd/ODD_modele_famille_SMA.md` — le modèle, jusqu'à la formule et à l'ordre d'exécution
-2. `docs/PLAN_ALIGNEMENT_ODD.md` — écart entre le code et l'ODD, lots de réalignement (remplace les tickets V1 de `95`)
-3. `specs/00_DECISIONS.md` — registre D-01 à D-25 aligné sur l'Annexe A, décisions logicielles S1–S10
-4. `specs/04_DATA_MODEL.md` — tables Parquet et catalogue d'indicateurs (amendé)
-5. `specs/01`, `02`, `03`, `10` — pour ce que leur bandeau ne déclare pas remplacé
-6. `40_SPEC_VALIDATION_CALIBRATION.md`, `50_SPEC_EXPERIMENTS.md`, puis V2/V3 (`20`, `30`) sous réserve de l'ODD
-7. Plateforme (après la porte V1) : `60_SPEC_API.md`, `70_SPEC_UX_UI.md`
-8. `90_TEST_STRATEGY_AND_GATES.md`, `95_IMPLEMENTATION_PLAN.md` (tickets V2/V3 et plateforme)
-
-Ordre de priorité : **ODD** > `00` > `04` > autres specs. Le journal `docs/DECISIONS.md` (J1–J…) consigne les détails tranchés et le statut de chaque entrée face à l'ODD. Signale toute contradiction à l'utilisateur au lieu de choisir silencieusement, y compris une contradiction interne à l'ODD.
+Ordre de priorité pendant la transition : **feuille de route v3** (architecture) > **ODD v1.0** (monde) > `docs/DECISIONS.md` > `specs/`. Signale toute contradiction à l'utilisateur au lieu de choisir silencieusement.
 
 ## Règles dures (un écart = arrêt et question à l'utilisateur)
 
-1. **Un seul `PersonAgent`.** Jamais de sous-classe par rôle, jamais `if role == ...` dans la logique. L'hétérogénéité vient du calendrier de maturation `ProfileSchedule(âge)`, des dotations et du statut (ODD §2.3, SM1).
-2. **Un seul point polymorphe : `DecisionEngine`**, dont le polymorphisme porte sur le niveau cognitif (V1/V2/V3), jamais sur le type de membre. L'allocation du foyer est décidée par le chef de ménage avec ce même moteur, appliqué au domaine « allocation » (SM10).
-3. **Aucun nombre du modèle dans `src/`.** Tout paramètre est dans `config/*.yaml`, validé par Pydantic.
-4. **Le `Ledger` est la seule source de vérité monétaire.** Toute variation de valeur = une écriture double entrée. Les états ne portent que des caches vérifiés par invariant.
+1. **Un seul `PersonAgent` et un seul esprit générique.** Jamais de sous-classe par rôle, jamais `if role == ...` dans la logique. L'hétérogénéité vient du profil d'échafaudage par âge (`config/profile_schedule.yaml` : perception, mémoire, actions, profondeur de délibération), des dotations et du statut.
+2. **Un seul point polymorphe : `Mind.deliberate()`**, avec deux implémentations : `LLMMind` et `RuleMind` (témoin satisficing). Toute expérience doit pouvoir se lancer avec l'une ou l'autre, à conditions initiales et chocs identiques.
+3. **Aucun nombre du modèle ni aucun texte de prompt dans `src/`.** Paramètres dans `config/*.yaml` validés par Pydantic ; gabarits dans `config/prompts/` ; hypothèses comportementales dans `config/hypotheses.yaml` (identifiant, source, portée, statut, texte exact).
+4. **Le `Ledger` est la seule source de vérité monétaire.** Toute variation de valeur = une écriture double entrée. **Aucune sortie de LLM n'écrit un montant** : les esprits émettent des actions typées, et seul `world/executor.py` les traduit en écritures.
 5. **Les invariants échouent durement** (`InvariantViolation`), jamais d'avertissement. Ne jamais affaiblir un ε ni désactiver un invariant pour faire passer un test.
-6. **`nta/` est en lecture seule.** Aucun module de `agents/`, `decision/`, `cognition/`, `economy/`, `health/` n'importe `nta/` ou `analysis/`. `nta/accounts.py` et `nta/imputation.py` ne s'importent pas mutuellement.
-7. **Le moteur de décision ne lit jamais l'affect** : il reçoit un `EffectiveCognitiveProfile`.
-8. **Tout aléa passe par `RngStreams`** (sous-flux nommés). Même seed → trajectoire identique au bit près.
-9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans `odd/ODD_modele_famille_SMA.md`. Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit** (en le signalant à l'auteur, qui en est le seul arbitre).
-10. **Portes.** Ne commence pas une version tant que les critères de sortie de la précédente ne sont pas verts (`docs/GATES.md`, `make gate-v1` etc.). Pas de code API/frontend avant la porte V1 (schémas de sortie stables).
-11. **Calibration/validation séparées.** La répartition des patterns (ODD §1.3) n'est plus figée : seul l'auteur la révise, et chaque révision est datée dans `docs/DECISIONS.md` (J52). Ne jamais mettre un pattern de rôle `validation` dans une fonction de perte. Ne jamais calibrer une variable de traitement d'une expérience.
-12. **Ne pas prédire les résultats.** N'écris jamais dans la doc, les commentaires ou les messages un résultat attendu pour E4 ou toute expérience non exécutée. Rapporte les résultats négatifs tels quels.
-13. **Le moteur reste exécutable seul** : `uv run python -m family_abm run --scenario baseline --seed 42`, sans API, frontend ni base.
+6. **`nta/` est en lecture seule.** Aucun module de `world/`, `minds/`, `inference/`, `baseline/`, `protocol/` n'importe `nta/` ou `analysis/`. `nta/accounts.py` et `nta/imputation.py` ne s'importent pas mutuellement.
+7. **Le monde ne lit jamais l'état mental d'un esprit.** L'appraisal, les croyances, désirs et intentions sont produits et stockés par l'esprit ; le monde ne reçoit que des actions typées et des messages de négociation.
+8. **Tout aléa passe par `RngStreams`** (sous-flux nommés). Chaque requête LLM reçoit une graine tirée du flux `inference`. **En mode `replay`, même seed → trajectoire identique au bit près.**
+9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans l'ODD (v1.0 pour le monde, v2 pour les esprits et l'inférence, avec ODD+D et ODD+LLM). Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit** (en le signalant à l'auteur, qui en est le seul arbitre).
+10. **Portes.** Ne commence pas une phase tant que les critères de passage de la précédente (feuille de route v3, section 5) ne sont pas verts. Pas de code API/frontend avant la phase 9.
+11. **Calibration/validation séparées.** La répartition des patterns P1–P11 n'est révisée que par l'auteur, chaque révision datée dans `docs/DECISIONS.md`. Ne jamais mettre un pattern de rôle `validation` dans une fonction de perte ni dans le choix des personas, des hypothèses ou des prompts. **Prompts et hypothèses actives sont gelés et datés avant tout run de validation.**
+12. **Ne pas prédire les résultats.** N'écris jamais dans la doc, les commentaires ou les messages un résultat attendu pour une expérience non exécutée, y compris la comparaison `LLMMind` / `RuleMind`. Rapporte les résultats négatifs tels quels.
+13. **Le moteur reste exécutable seul**, sans API, frontend ni base : `run --mind rule` et `run --mind llm --journal replay` tournent sans réseau ni GPU.
 14. **Pas d'affirmation d'originalité** dans la doc générée (« à notre connaissance », jamais « personne n'a fait »).
+15. **Tout appel LLM passe par `inference/client.py` et est journalisé** (prompt, paramètres, graine, réponse, empreinte). Aucun appel direct ailleurs.
+16. **Les tests n'appellent jamais un vrai LLM.** Ils utilisent `inference/mock.py` ou un journal enregistré.
 
 ## Conventions
 
 - Python 3.12, `uv`, `ruff` (format + lint), `mypy --strict` sur `src/`, `pytest` + `hypothesis`.
-- Code et identifiants en anglais ; docstrings, ODD et docs en français.
-- États : `@dataclass(slots=True)` passifs. Objets-valeurs : `frozen=True`.
+- Code et identifiants en anglais ; docstrings, ODD et docs en français ; prompts en français.
+- États : `@dataclass(slots=True)` passifs. Objets-valeurs : `frozen=True`. Actions, messages et plans : modèles Pydantic avec schéma JSON exporté.
 - Montants : `Decimal` (quantum 0,01) dans le `Ledger`, `float64` dans les tables.
-- Sorties : Parquet via `io/parquet.py` uniquement ; jamais de CSV pour les résultats.
-- Pas de logique dans `notebooks/`.
+- Sorties : Parquet via `io/parquet.py` uniquement, y compris `llm_calls`, `messages`, `plans`, `memories` ; jamais de CSV pour les résultats.
+- Inférence : client compatible OpenAI unique ; fournisseur, modèle, version, température et graines dans `config/inference.yaml`, recopiés dans `run.json`. Modèle principal à poids ouverts.
+- Pas de logique dans `notebooks/` ; le notebook Kaggle (`kaggle/`) ne fait qu'installer, lancer et exporter.
 - Commits : un ticket = un commit (ou une petite série), message `T-xxx: <résumé>` ; ODD et `docs/MATRICE_QUESTION_MODELE.md` mis à jour dans le même commit quand concernés.
 
 ## Commandes
@@ -55,30 +54,32 @@ Ordre de priorité : **ODD** > `00` > `04` > autres specs. Le journal `docs/DECI
 ```bash
 uv sync                                   # installer
 uv run pytest -q                          # tous les tests
-uv run pytest tests/invariants -q         # invariants (V-1/V-2)
+uv run pytest tests/invariants -q         # invariants
 uv run lint-imports                       # contrats de couches
 uv run mypy src/
 uv run python -m family_abm run --scenario baseline --seed 42
-uv run python -m family_abm experiment E1
-uv run python -m family_abm sa morris
-uv run python -m family_abm calibrate --twin        # expérience jumelle
 uv run python -m family_abm figures --all
-make gate-v1 | gate-v2 | gate-v3                     # vérifie une porte, met à jour docs/GATES.md
+# À venir (phases 1 à 3 de la feuille de route v3) :
+# uv run python -m family_abm run --scenario baseline --seed 42 --mind rule
+# uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal record
+# uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal replay
 ```
 
 ## Personas (`.claude/agents/`) — quand les appeler
 
 | Persona | Rôle | Appeler |
 |---|---|---|
-| `architecte-gardien` | couches, point polymorphe unique, config externe, matrice (lecture seule) | avant de clore tout ticket qui crée/déplace un module, une classe ou un paramètre |
-| `comptable-nta` | Ledger, identités NTA, attribution ω, imputation ONU, invariants | tout ticket `economy/`, `nta/` ; toute `InvariantViolation` |
-| `modelisateur-cognitif` | satisficing, plans, mémoire, aspiration, β-δ, appraisal, modulation, CPT | tout ticket `decision/`, `cognition/` ; expliquer une décision d'agent |
-| `ingenieur-tests` | tests d'abord, propriétés, injection, golden, portes | au début de chaque ticket ; avant une porte |
-| `methodologiste-validation` | POM, sensibilité, calibration, plans d'expérience, honnêteté des conclusions | toute expérience, calibration, rapport de résultats |
-| `redacteur-odd` | ODD, docstrings, fiches, chapitres 3–5 | après tout changement de sous-modèle ; toute rédaction pour le mémoire |
-| `bibliothecaire` | références, citations exactes, recherche systématique | toute citation ajoutée ; positionnement ; nettoyage bibliographique |
-| `relecteur-code` | qualité du code (lisibilité, typage, erreurs, performance) | fin de ticket, avant commit significatif |
-| `ingenieur-interface` | API FastAPI et interface React (piste B) | tickets T-060 à T-081 |
+| `architecte-gardien` | couches, point polymorphe unique, config externe, règles 1 à 4, 6, 7, 15, matrice (lecture seule) | avant de clore tout ticket qui crée/déplace un module, une classe, un paramètre ou un gabarit de prompt |
+| `comptable-nta` | Ledger, exécuteur d'actions, identités NTA, transferts entre foyers, imputation ONU, invariants | tout ticket `world/` qui touche aux montants, `nta/` ; toute `InvariantViolation` |
+| `modelisateur-cognitif` | esprits, échafaudage, prompts, hypothèses, mémoire, réflexion, appraisal, négociation ; esprit témoin satisficing | tout ticket `minds/`, `baseline/`, `config/prompts/`, `config/hypotheses.yaml` ; expliquer une décision d'agent |
+| `ingenieur-tests` | tests d'abord, propriétés, injection, LLM simulé, rejeu, portes | au début de chaque ticket ; avant une porte |
+| `methodologiste-validation` | POM, fiche comportementale, robustesse LLM, gel des prompts, honnêteté des conclusions | toute expérience, choix de personas ou d'hypothèses, rapport de résultats |
+| `redacteur-odd` | ODD, ODD+D, ODD+LLM, docstrings, fiches, chapitres | après tout changement de sous-modèle ou de prompt ; toute rédaction pour le mémoire |
+| `bibliothecaire` | références, citations exactes, sources du registre d'hypothèses | toute citation ou hypothèse ajoutée ; positionnement |
+| `relecteur-code` | qualité du code (lisibilité, typage, erreurs, performance, asynchrone) | fin de ticket, avant commit significatif |
+| `ingenieur-interface` | API FastAPI et interface React (piste B) | reporté après la phase 9 |
+
+Les fichiers de `.claude/agents/` décrivent encore l'architecture précédente : à mettre à jour avant la phase 2.
 
 ## Skills (`.claude/skills/`)
 
@@ -90,15 +91,17 @@ Règles de qualité de référence : `docs/REGLES_VALIDATION.md` (RV-01 à RV-20
 
 ## Commandes de session Claude Code
 
-- `/implement-ticket T-xxx` — implémente un ticket de `specs/95_IMPLEMENTATION_PLAN.md`
-- `/gate-check v1|v2|v3` — exécute la porte et rapporte case par case
-- `/odd-sync` — compare le code et l'ODD de la version courante, liste les écarts
+- `/implement-ticket T-xxx` — implémente un ticket (T-100 et suivants : feuille de route v3, section 9)
+- `/gate-check` — vérifie les critères de passage de la phase courante et rapporte case par case
+- `/odd-sync` — compare le code et l'ODD, liste les écarts
 - `/controle-regles [tout|code|doc]` — contrôle le dépôt contre RV-01 à RV-20
 - `/bilan-session` — journal de fin de session dans `docs/JOURNAL.md`
 
 ## Quand t'arrêter et demander
 
-- Une spec est ambiguë ou contradictoire sur un comportement du modèle.
+- Une spec, la feuille de route ou l'ODD est ambigu ou contradictoire sur un comportement du modèle.
 - Un invariant échoue et la cause n'est pas un bug évident.
 - Un budget de performance est dépassé de plus de 2×.
+- Le taux de repli sur `RuleMind` dépasse 1 % des décisions, ou un run rejoué ne redonne pas la même trajectoire.
+- Tu es tenté de modifier un prompt ou une hypothèse après leur gel, ou d'ajouter du texte de prompt dans `src/`.
 - Tu es tenté d'ajouter un composant absent de la matrice `docs/MATRICE_QUESTION_MODELE.md` (« tout composant sans expérience associée sort »).

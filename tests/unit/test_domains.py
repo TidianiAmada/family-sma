@@ -11,8 +11,8 @@ from family_abm.decision import domains
 from family_abm.decision.engine import EffectiveCognitiveProfile
 from family_abm.decision.satisficing import SatisficingEngine
 from family_abm.economy import allocation
-from family_abm.economy.allocation import MemberDemand, Outlook, TemplateParams
-from family_abm.protocol.actions import DemandLevel
+from family_abm.economy.allocation import Outlook
+from family_abm.world.allocation import AllocationParams, HouseholdFinances, MemberDemand
 from family_abm.world.perception import Percept
 
 F, OTHER, HEALTH = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH
@@ -56,24 +56,6 @@ def _percept(
         budget_tight=tight,
         household_debt=None,
     )
-
-
-def test_levels_scale_food_and_other_only(needs: Needs) -> None:
-    assert domains.demand_amounts(DemandLevel.SUB, REQUIRED, needs) == {
-        F: q(600),
-        OTHER: q(300),
-        HEALTH: q(100),
-    }
-    assert domains.demand_amounts(DemandLevel.ASP, REQUIRED, needs)[F] == q(1200)
-
-
-def test_vital_part_is_subsistence_food_and_care_when_sick(needs: Needs) -> None:
-    amounts = domains.demand_amounts(DemandLevel.NORM, REQUIRED, needs)
-    assert domains.vital_part(amounts, REQUIRED, sick=False, config=needs) == {F: q(600)}
-    sick = domains.vital_part(amounts, REQUIRED, sick=True, config=needs)
-    assert sick == {F: q(600), HEALTH: q(100)}
-    sub = domains.demand_amounts(DemandLevel.SUB, REQUIRED, needs)
-    assert domains.vital_part(sub, REQUIRED, sick=False, config=needs)[F] == q(600)
 
 
 def test_restraint_cap_by_perception() -> None:
@@ -129,18 +111,19 @@ def test_fallback_favours_needs_over_restraint(needs: Needs) -> None:
 
 def _outlook() -> Outlook:
     return Outlook(
-        cash=q(5000),
-        assets=q(0),
-        debt=q(0),
-        arrears=q(0),
-        interest_due=q(0),
-        credit_limit=q(10000),
+        finances=HouseholdFinances(
+            cash=q(5000),
+            assets=q(0),
+            debt=q(0),
+            arrears=q(0),
+            interest_due=q(0),
+            credit_limit=q(10000),
+        ),
         income=q(4000),
         housing=q(0),
         reference_spending=q(3000),
         debt_rate=0.01,
         asset_rate=0.0,
-        min_repayment=0.05,
         cash_buffer_months=1.0,
     )
 
@@ -154,7 +137,7 @@ def test_allocation_criteria_follow_the_configured_order(
         allocation.catalogue(settings.education_priorities),
         demands,
         outlook=_outlook(),
-        params=TemplateParams(0.05, 0.1),
+        params=AllocationParams(0.05, 0.1, 0.05),
         head_id="head",
         head_requirements=REQUIRED,
         head_aspiration=ASPIRATION,
@@ -177,7 +160,7 @@ def test_allocation_criteria_follow_the_configured_order(
         allocation.catalogue(settings.education_priorities),
         demands,
         outlook=_outlook(),
-        params=TemplateParams(0.05, 0.1),
+        params=AllocationParams(0.05, 0.1, 0.05),
         head_id="head",
         head_requirements=REQUIRED,
         head_aspiration=ASPIRATION,

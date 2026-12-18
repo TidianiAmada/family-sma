@@ -1,8 +1,8 @@
-"""Gabarits d'allocation du chef (ODD v1.0 SM10), en attente de répartition.
+"""Gabarits d'allocation du chef et sa projection, heuristique du témoin ``RuleMind`` (ODD
+v1.0 SM10 ; v2 SM6.1, SM21).
 
-Depuis T-110, les modules du monde sont dans ``world/``. ``allocation`` mêle l'ordre de
-financement d'un déficit, le service de la dette et l'exécution des paliers (monde, SM6, SM9)
-et les gabarits G1–G6 du chef (témoin ``RuleMind``). J67 a tranché J64 (1) : les gabarits sont
-compilés dans l'action ``allocate`` (``Template.structure``) ; l'exécution des paliers ira à
-l'exécuteur du monde (T-112), les gabarits et la projection du chef à ``baseline/`` (T-113).
+Depuis T-112, le calcul de l'allocation et ses écritures sont dans le monde
+(``world.allocation``, ``world.executor``) ; il ne reste ici que les gabarits G1–G6, leur
+compilation dans l'action ``allocate`` et la projection du chef, qui passent dans
+``baseline/`` avec le témoin (T-113).
 """

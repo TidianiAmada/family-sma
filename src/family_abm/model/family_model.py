@@ -7,7 +7,8 @@ initialisé avec la seed mais aucune logique n'y tire. La population existe dès
 Lots L1–L4a : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieillissement et
 maturation, chocs d'emploi et de santé, encaissements, pensions, transferts reçus) ;
 TEMPS 1 (perception, santé, demande de consommation par le moteur de décision) ; TEMPS 2
-(créances, gabarit choisi par le chef, exécution) ; TEMPS 3 (travail, consommation, bourse,
+(gabarit choisi par le chef et compilé dans l'action ``allocate``, contrôle et exécution par
+l'exécuteur du monde, T-112) ; TEMPS 3 (travail, consommation, bourse,
 finance du foyer) ; invariants I1, I2, I6, I7 à la clôture. L'usage du temps et les soins
 viennent au lot L4b, la mesure NTA et la collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
 """
@@ -55,7 +56,7 @@ from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
 from family_abm.nta.invariants import InvariantChecker
-from family_abm.world import environment, finance, health, needs
+from family_abm.world import environment, executor, health, needs
 from family_abm.world.ledger import Ledger
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
@@ -144,7 +145,7 @@ class FamilyModel(mesa.Model):
         dépenses de référence, actifs, dette, dettes d'études."""
         stocks = stylized.initial_stocks
         cash = q(self.reference_spending(household) * Decimal(repr(stocks.cash_months)))
-        finance.post_opening_household(
+        executor.post_opening_household(
             self.ledger,
             household.household_id,
             cash=cash,
@@ -152,15 +153,15 @@ class FamilyModel(mesa.Model):
             debt=q(stocks.debt),
         )
         for member in stylized.members:
-            finance.post_opening_personal_debt(
-                self.ledger, household.household_id, ids[member.key], member.personal_debt
+            executor.post_opening_personal_debt(
+                self.ledger, household.household_id, ids[member.key], q(member.personal_debt)
             )
         for person in household.members:  # revenu du mois −1, encaissé au pas 0 (J53)
             econ = person.econ
             opening_income = environment.labour_income(
                 econ.last_wage, 1.0, person.phys.work_capacity
             )
-            finance.post_opening_receivable(
+            executor.post_opening_receivable(
                 self.ledger, household.household_id, person.person_id, opening_income
             )
 
@@ -267,6 +268,7 @@ class FamilyModel(mesa.Model):
                 self.engine,
                 params,
                 config.household.allocation,
+                config.needs,
                 price_index=price,
                 reference_spending=reference[household.household_id],
             )

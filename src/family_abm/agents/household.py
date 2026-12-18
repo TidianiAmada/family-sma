@@ -8,6 +8,9 @@ Le budget (TEMPS 2, consommation et finance du TEMPS 3) est dans ``agents.budget
 Le foyer porte les stocks ; la décision d'allocation est prise par le chef de ménage avec
 son propre moteur de décision (SM10). Le foyer dispose de ses propres flux aléatoires,
 dérivés de son indice : il produit la même trajectoire seul ou en population.
+
+Le foyer n'écrit pas au Ledger : chaque écriture passe par l'exécuteur du monde
+(``world.executor``, T-112). Les membres émettent des actions typées (``protocol.actions``).
 """
 
 from collections.abc import Mapping
@@ -33,15 +36,15 @@ from family_abm.core.types import (
 )
 from family_abm.decision import domains
 from family_abm.decision.engine import DecisionEngine, EffectiveCognitiveProfile
-from family_abm.economy.allocation import AllocationPlan, MemberDemand
-from family_abm.world import actions, environment, finance, health, needs
-from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.protocol.actions import DemandAction, DemandLevel
+from family_abm.world import environment, executor, finance, health, needs
+from family_abm.world.accounts import AccountKind
+from family_abm.world.allocation import AllocationPlan, DemandBasis, MemberDemand, member_demand
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.perception import HouseholdView
 
 WORKING = frozenset({Status.EMPLOYED, Status.STUDENT_WORKER})
 ZERO = Decimal(0)
-PENSION_REF = "pension"  # repère d'écriture ; l'attribution NTA lit le bénéficiaire
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +78,8 @@ class HouseholdAgent(mesa.Agent):
         self.ledger = ledger
         self.members: list[PersonAgent] = []
         self.demands: list[MemberDemand] = []  # demandes du TEMPS 1.5 du pas courant
+        self.demand_actions: dict[PersonId, DemandAction] = {}  # actions de ces demandes
+        self.bases: list[DemandBasis] = []  # ce qui les traduit en montants (SM6.1)
         self.plan: AllocationPlan | None = None  # allocation exécutée au TEMPS 2
         ledger.subscribe(household_id, self._sync_caches)
 
@@ -95,7 +100,7 @@ class HouseholdAgent(mesa.Agent):
     def encash_receivables(self, step: Step) -> None:
         """Étape 0.3 : encaissement des revenus acquis au pas précédent (ODD §3.3, SM11)."""
         for person in self.members:
-            actions.encash(
+            executor.encash(
                 self.ledger,
                 step,
                 self.household_id,
@@ -173,18 +178,10 @@ class HouseholdAgent(mesa.Agent):
         """0.3 : pensions des retraités et transferts reçus d'autres ménages, versés à la
         trésorerie au pas où ils surviennent et attribués au retraité ou au chef (SM2, J47,
         J50 (7)). Un tirage du flux ``transfers`` du foyer par pas, versement ou non."""
-        cash = AccountId(AccountKind.CASH, self.household_id)
         for person in self.members:
-            if person.econ.status is Status.RETIRED and person.econ.pension > 0:
-                self.ledger.post(
-                    step,
-                    self.household_id,
-                    AccountId(AccountKind.STATE, None),
-                    cash,
-                    person.econ.pension,
-                    FlowCategory.PUBLIC_CASH_TRANSFER,
-                    beneficiary=person.person_id,
-                    ref=PENSION_REF,
+            if person.econ.status is Status.RETIRED:
+                executor.pay_pension(
+                    self.ledger, step, self.household_id, person.person_id, person.econ.pension
                 )
         draws = self.streams["transfers"].random(2)
         amount = environment.remittance(
@@ -192,15 +189,8 @@ class HouseholdAgent(mesa.Agent):
         )
         if amount <= 0:
             return []
-        self.ledger.post(
-            step,
-            self.household_id,
-            AccountId(AccountKind.OTHER_HOUSEHOLDS, None),
-            cash,
-            amount,
-            FlowCategory.INTER_HOUSEHOLD_TRANSFER,
-            beneficiary=self.state.head_id,
-        )
+        head_id = self.state.head_id
+        executor.receive_remittance(self.ledger, step, self.household_id, head_id, amount)
         detail = {"amount": str(amount)}
         return [MemberEvent(self.state.head_id, MemberEventType.REMITTANCE, detail)]
 
@@ -303,7 +293,7 @@ class HouseholdAgent(mesa.Agent):
             )
             econ.last_wage = environment.labour_income(wage, econ.hours, 1.0)
             econ.yl = environment.labour_income(wage, econ.hours, person.phys.work_capacity)
-            actions.accrue_labor_income(
+            executor.accrue_labor_income(
                 self.ledger, step, self.household_id, person.person_id, econ.yl
             )
 
@@ -311,8 +301,10 @@ class HouseholdAgent(mesa.Agent):
 
     def decide_demands(self, engine: DecisionEngine, needs_config: Needs) -> None:
         """Chaque membre choisit son niveau de demande avec son propre moteur, sur sa
-        perception du TEMPS 1.1 ; le flux ``cognition`` de la personne porte les tirages."""
-        self.demands = []
+        perception du TEMPS 1.1, et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; le
+        monde le traduit en montants (SM6.1). Le flux ``cognition`` de la personne porte les
+        tirages."""
+        self.demands, self.demand_actions, self.bases = [], {}, []
         self.plan = None  # l'allocation du pas précédent ne vaut plus
         for person in self.members:
             percept = person.percept
@@ -332,8 +324,11 @@ class HouseholdAgent(mesa.Agent):
                 person.streams["cognition"],
             )
             person.cog.last_choice["demand"] = decision.label
-            amounts = domains.demand_amounts(decision.choice, percept.requirements, needs_config)
-            vital = domains.vital_part(
-                amounts, percept.requirements, sick=percept.sick, config=needs_config
+            level: DemandLevel = decision.choice
+            action = DemandAction(kind="demand", food=level, other=level)
+            basis = DemandBasis(
+                person.person_id, person.age_years, percept.requirements, percept.sick
             )
-            self.demands.append(MemberDemand(person.person_id, person.age_years, amounts, vital))
+            self.demand_actions[person.person_id] = action
+            self.bases.append(basis)
+            self.demands.append(member_demand(basis, action.food, action.other, needs_config))

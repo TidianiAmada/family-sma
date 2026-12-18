@@ -39,8 +39,8 @@ parameters:
   - { path: needs.aspiration_margin,                          bounds: [0.1, 0.4],       treatment: EXPLORE,   sa: true }
   - { path: household.allocation.debt_tolerance,              bounds: [0.5, 2.0],       treatment: CALIBRATE, sa: true }
   - { path: household.allocation.buffer_months,               bounds: [0.0, 2.0],       treatment: EXPLORE,   sa: true }
-  - { path: household.allocation.extra_repayment_share,       bounds: [0.0, 0.2],       treatment: EXPLORE,   sa: true }
-  - { path: household.allocation.savings_reserve_share,       bounds: [0.0, 0.3],       treatment: EXPLORE,   sa: true }
+  - { path: economic_params.finance.extra_repayment_share,    bounds: [0.0, 0.2],       treatment: EXPLORE,   sa: true }
+  - { path: economic_params.finance.savings_reserve_share,    bounds: [0.0, 0.3],       treatment: EXPLORE,   sa: true }
   - { path: economic_params.finance.credit_multiple,          bounds: [1.0, 6.0],       treatment: EXPLORE,   sa: true }
   - { path: economic_params.finance.min_repayment,            bounds: [0.02, 0.1],      treatment: EXPLORE,   sa: true }
   - { path: economic_params.finance.cash_buffer_months,       bounds: [0.5, 3.0],       treatment: EXPLORE,   sa: true }

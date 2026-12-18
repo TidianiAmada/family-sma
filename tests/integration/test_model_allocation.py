@@ -9,9 +9,9 @@ from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import NeedKind, q
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
-from family_abm.world import actions, finance
+from family_abm.world import executor, finance
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.world.actions import accrue_labor_income
+from family_abm.world.executor import accrue_labor_income
 
 LEVELS = {"sub", "norm", "asp"}
 
@@ -72,7 +72,7 @@ def test_opening_receivables_are_encashed_at_step_zero(baseline_config: Simulati
     household = model.households[0]
     expected = sum(
         (
-            actions.pooled_share(p.econ.last_wage, household.state.pooling[p.person_id])
+            executor.pooled_share(p.econ.last_wage, household.state.pooling[p.person_id])
             for p in household.members
         ),
         q(0),
@@ -100,7 +100,15 @@ def test_interest_due_and_cash_buffer_at_close(baseline_config: SimulationConfig
             for e in model.ledger.entries(model.step_index - 1, household.household_id)
             if e.category is FlowCategory.INTEREST_ACCRUED and e.src.kind is AccountKind.DEBT
         ]
-        assert budget.interest_due(household, model.step_index) == sum(interest, q(0))
+        finances = executor.household_finances(
+            model.ledger,
+            model.step_index,
+            household.household_id,
+            arrears=state.arrears,
+            credit_limit=state.credit_limit,
+        )
+        assert finances.interest_due == sum(interest, q(0))
+        assert (finances.cash, finances.debt) == (state.cash_cached, state.debt_cached)
         assert 0 <= state.arrears <= state.debt_cached
 
 

@@ -1,6 +1,7 @@
 # Foyer stylisé, stylisé et non modal (ODD §5.1) — remplace household_rules.yaml.
-# Les gabarits d'allocation G1–G6 sont des règles (code) ; leurs paramètres et les critères
-# du chef (SM10) sont ci-dessous (lot L4).
+# Les gabarits d'allocation G1–G6 sont des règles du témoin (code) ; ses critères (SM10) sont
+# ci-dessous. ρ_x et s_res, lus par l'exécuteur du monde, sont dans economic_params.yaml
+# (finance, J69).
 # Valeurs ⚑ : valeurs proposées par l'ODD, provisoires (Annexe D, J37). Valeurs EHCVM non
 # disponibles : provisoires et marquées PLACEHOLDER par chemin (J36).
 provenance: FIX_LIT
@@ -20,14 +21,12 @@ stylized:
     assets: 150000               # médiane EHCVM des ménages comparables (non disponible : J36)
     debt: 0                      # idem
 
-allocation:                      # SM10 — décision du chef
+allocation:                      # SM10 — décision du chef par le témoin RuleMind
   criteria_order: [vital, schooling, debt, own_needs, buffer]   # Q-E : ordre proposé par l'ODD
   education_priorities: [younger_first, eldest_first, proportional]
   debt_tolerance: 1.0            # D_tol (CALIBRÉ) — ⚑ provisoire : dette ≤ 12 mois de revenu mis en commun
   debt_income_months: 12         # C3 = dette / (12 × revenu mensuel moyen mis en commun) (ODD SM10)
   buffer_months: 0.5             # b_buf — ⚑ provisoire
-  extra_repayment_share: 0.05    # ρ_x (G4) — ⚑ provisoire
-  savings_reserve_share: 0.1     # s_res (G6) — ⚑ provisoire
 
 provenance_by_path:              # J36 : valeurs EHCVM ou ⚑ non encore sourcées
   stylized.members.0.educ_years:     { provenance: PLACEHOLDER, source: "⚑ EHCVM (ODD §5.1) ; valeur provisoire" }
@@ -40,5 +39,3 @@ provenance_by_path:              # J36 : valeurs EHCVM ou ⚑ non encore sourcé
   allocation.debt_income_months:     { provenance: FIX_LIT, source: "ODD SM10, critère C3" }
   allocation.debt_tolerance:         { provenance: PLACEHOLDER, source: "D_tol, CALIBRÉ (ODD SM10) ; valeur provisoire" }
   allocation.buffer_months:          { provenance: PLACEHOLDER, source: "b_buf (ODD SM10) ; valeur provisoire" }
-  allocation.extra_repayment_share:  { provenance: PLACEHOLDER, source: "ρ_x (ODD SM10) ; valeur provisoire" }
-  allocation.savings_reserve_share:  { provenance: PLACEHOLDER, source: "s_res (ODD SM10) ; valeur provisoire" }

@@ -3,9 +3,10 @@
 Lot L4a : demande de consommation (chaque personne) et allocation du foyer (le chef). L'usage
 du temps et le recours aux soins suivent au lot L4b.
 
-**Demande de consommation.** Niveau ℓ ∈ {sub = φ_sub ; norm = 1 ; asp = 1 + α_asp}, appliqué
-à ALIM et AUTRES ; SANTÉ et EDUC sont demandées à hauteur de l'exigence (le recours aux soins
-devient une décision au lot L4b). Critères, dans l'ordre :
+**Demande de consommation.** Le témoin choisit un seul niveau ℓ ∈ {sub = φ_sub ; norm = 1 ;
+asp = 1 + α_asp} et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; SANTÉ et EDUC sont
+demandées à hauteur de l'exigence (le recours aux soins devient une décision au lot L4b). Le
+monde traduit les niveaux en montants (``world.needs``). Critères, dans l'ordre :
 
 - ``C_besoin_k`` : ``min(1, ρ̂·ℓ) ≥ A_k`` pour ALIM et AUTRES, ``ρ̂`` étant le ``ration_ratio``
   du pas précédent (anticipation naïve) ;
@@ -14,7 +15,7 @@ devient une décision au lot L4b). Critères, dans l'ordre :
   demande totale ≤ ``θ_ret × Σ r_k`` ; signal « normal » ⇒ satisfait (J53).
 
 **Allocation (chef).** Options : gabarits G1–G6 × ``education_priority``. Le chef rejoue le
-gabarit sur son horizon (``economy.allocation.project``) et lit, chaque mois projeté :
+gabarit compilé sur son horizon (``economy.allocation.project``) et lit, chaque mois projeté :
 C1 couverture vitale ``min_i``, C2 part des coûts EDUC couverte, C3 dette /
 (12 × revenu mis en commun anticipé) ≤ ``D_tol``, C4 ``min_k (s_k − A_k)`` du chef ≥ 0,
 C5 coussin (trésorerie résiduelle + actifs, J54) en mois de dépenses ≥ ``b_buf`` ; ordre de
@@ -29,60 +30,20 @@ from family_abm.config.schemas import AllocationSettings, HeadCriterion, Needs
 from family_abm.core.types import Money, NeedKind, PersonId, q
 from family_abm.decision.engine import Criterion, DecisionProblem
 from family_abm.economy.allocation import (
-    MemberDemand,
     MonthOutcome,
     Outlook,
     Template,
     TemplateKind,
-    TemplateParams,
-    Tiers,
     project,
-    tiers,
 )
 from family_abm.protocol.actions import DemandLevel
 from family_abm.world import needs as needs_model
+from family_abm.world.allocation import AllocationParams, MemberDemand, Tiers, tiers
 from family_abm.world.perception import Percept
 
 ZERO = Decimal(0)
-SCALED_NEEDS = (NeedKind.FOOD, NeedKind.OTHER)
 
 # --- demande de consommation
-
-
-def level_factor(level: DemandLevel, config: Needs) -> float:
-    if level is DemandLevel.SUB:
-        return config.subsistence_share
-    if level is DemandLevel.NORM:
-        return 1.0
-    return 1.0 + config.aspiration_margin
-
-
-def demand_amounts(
-    level: DemandLevel, requirements: Mapping[NeedKind, Money], config: Needs
-) -> dict[NeedKind, Money]:
-    """Demande ``ℓ·r_k`` pour ALIM et AUTRES, exigence pour SANTÉ et EDUC."""
-    factor = Decimal(repr(level_factor(level, config)))
-    return {
-        need: q(amount * factor) if need in SCALED_NEEDS else amount
-        for need, amount in requirements.items()
-    }
-
-
-def vital_part(
-    amounts: Mapping[NeedKind, Money],
-    requirements: Mapping[NeedKind, Money],
-    *,
-    sick: bool,
-    config: Needs,
-) -> dict[NeedKind, Money]:
-    """Part vitale de la demande : ``φ_sub·r_ALIM`` (dans la limite de la demande) et, en cas
-    de maladie, la santé (SM4)."""
-    vital = {
-        NeedKind.FOOD: min(amounts[NeedKind.FOOD], needs_model.subsistence(requirements, config))
-    }
-    if sick:
-        vital[NeedKind.HEALTH] = amounts.get(NeedKind.HEALTH, ZERO)
-    return vital
 
 
 def restraint_cap(percept: Percept, restraint: float | None, n_members: int) -> Money | None:
@@ -109,16 +70,17 @@ def demand_problem(
     """Domaine « demande de consommation » d'une personne au TEMPS 1.5."""
     expected_ratio = percept.ration_ratio
     cap = restraint_cap(percept, restraint, n_members)
-    criteria = [Criterion(f"need_{k.value}", aspiration[k]) for k in SCALED_NEEDS]
+    criteria = [Criterion(f"need_{k.value}", aspiration[k]) for k in needs_model.SCALED_NEEDS]
     restrained = restraint is not None  # θ_ret n'est défini qu'à partir de 12 ans
     if restrained:
         criteria.append(Criterion("restraint", 1.0, at_most=True))
 
     def evaluate(level: DemandLevel, months: int) -> list[Sequence[float]]:
-        coverage = min(1.0, expected_ratio * level_factor(level, config))
-        values = [coverage] * len(SCALED_NEEDS)
+        coverage = min(1.0, expected_ratio * needs_model.level_factor(level, config))
+        values = [coverage] * len(needs_model.SCALED_NEEDS)
         if restrained:
-            total = sum(demand_amounts(level, percept.requirements, config).values(), ZERO)
+            amounts = needs_model.demand_amounts(level, level, percept.requirements, config)
+            total = sum(amounts.values(), ZERO)
             values.append(_ratio(total, cap))
         return [values] * months
 
@@ -191,7 +153,7 @@ def allocation_problem(
     demands: Sequence[MemberDemand],
     *,
     outlook: Outlook,
-    params: TemplateParams,
+    params: AllocationParams,
     head_id: PersonId,
     head_requirements: Mapping[NeedKind, Money],
     head_aspiration: Mapping[NeedKind, float],

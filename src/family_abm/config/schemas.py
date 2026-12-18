@@ -315,15 +315,14 @@ HeadCriterion = Literal["vital", "schooling", "debt", "own_needs", "buffer"]
 
 
 class AllocationSettings(ConfigModel):
-    """Décision d'allocation du chef (SM10) : critères C1–C5 et paramètres des gabarits."""
+    """Décision d'allocation du chef par le témoin (SM10) : critères C1–C5 et priorités
+    scolaires des gabarits. ρ_x et s_res, lus par le monde, sont dans ``Finance`` (J69)."""
 
     criteria_order: tuple[HeadCriterion, ...]  # priorité des critères (Annexe D, Q-E)
     education_priorities: tuple[EducationPriority, ...] = Field(min_length=1)
     debt_tolerance: float = Field(ge=0.0)  # D_tol : dette / (12 × revenu mis en commun), C3
     debt_income_months: int = Field(ge=1)  # 12 : dénominateur de C3, en mois de revenu (SM10)
     buffer_months: float = Field(ge=0.0)  # b_buf : trésorerie résiduelle en mois de dépenses, C5
-    extra_repayment_share: Share  # ρ_x : remboursement supplémentaire de G4, part de la dette
-    savings_reserve_share: Share  # s_res : épargne réservée par G6, part des ressources
 
     @model_validator(mode="after")
     def _criteria(self) -> Self:
@@ -505,6 +504,8 @@ class Finance(ConfigModel):
     cash_buffer_months: float = Field(ge=0.0)  # c_buf : au-delà, la trésorerie va aux actifs
     student_debt_rate: Share  # r_s : intérêt de la dette d'études
     student_min_repayment: Share  # m_s : remboursement minimal de la dette d'études
+    extra_repayment_share: Share  # ρ_x : remboursement supplémentaire (allocate), part de la dette
+    savings_reserve_share: Share  # s_res : réserve d'épargne (allocate), part de la trésorerie
 
 
 class EconomicParams(ConfigModel):

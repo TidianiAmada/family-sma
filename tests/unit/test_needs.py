@@ -1,11 +1,13 @@
-"""Besoins, exigences par âge et satisfaction (SM4)."""
+"""Besoins, exigences par âge, satisfaction (SM4) et traduction des niveaux du langage
+d'actions en montants (ODD v2 SM6.1)."""
 
 from decimal import Decimal
 
 import pytest
 
 from family_abm.config.schemas import Needs, SimulationConfig
-from family_abm.core.types import NeedKind
+from family_abm.core.types import NeedKind, q
+from family_abm.protocol.actions import DemandLevel
 from family_abm.world import needs
 
 
@@ -93,3 +95,32 @@ def test_subsistence_is_a_share_of_food(config: Needs) -> None:
 )
 def test_satisfaction_is_capped_ratio(consumed: str, required: str, share: float) -> None:
     assert needs.satisfaction(Decimal(consumed), Decimal(required)) == share
+
+
+F, OTHER, HEALTH = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH
+REQUIRED = {F: q(1000), OTHER: q(500), HEALTH: q(100)}
+SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
+
+
+def test_levels_scale_food_and_other_only(config: Needs) -> None:
+    assert needs.demand_amounts(SUB, SUB, REQUIRED, config) == {
+        F: q(600),
+        OTHER: q(300),
+        HEALTH: q(100),
+    }
+    assert needs.demand_amounts(ASP, ASP, REQUIRED, config)[F] == q(1200)
+
+
+def test_each_need_has_its_own_level(config: Needs) -> None:
+    """J67 (2) : un niveau pour ALIM, un pour AUTRES."""
+    amounts = needs.demand_amounts(NORM, SUB, REQUIRED, config)
+    assert (amounts[F], amounts[OTHER], amounts[HEALTH]) == (q(1000), q(300), q(100))
+
+
+def test_vital_part_is_subsistence_food_and_care_when_sick(config: Needs) -> None:
+    amounts = needs.demand_amounts(NORM, NORM, REQUIRED, config)
+    assert needs.vital_part(amounts, REQUIRED, sick=False, config=config) == {F: q(600)}
+    sick = needs.vital_part(amounts, REQUIRED, sick=True, config=config)
+    assert sick == {F: q(600), HEALTH: q(100)}
+    sub = needs.demand_amounts(SUB, ASP, REQUIRED, config)
+    assert needs.vital_part(sub, REQUIRED, sick=False, config=config)[F] == q(600)

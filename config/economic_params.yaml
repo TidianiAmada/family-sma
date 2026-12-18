@@ -66,6 +66,8 @@ finance:                         # SM11 (coussin), SM12 ; taux mensuels — ⚑ 
   cash_buffer_months: 1.0        # c_buf : trésorerie au-delà d'un mois de dépenses → actifs
   student_debt_rate: 0.005       # r_s — DIRECT attendu
   student_min_repayment: 0.02    # m_s — DIRECT attendu
+  extra_repayment_share: 0.05    # ρ_x : remboursement supplémentaire de l'action allocate (G4 du témoin) — ⚑ provisoire
+  savings_reserve_share: 0.1     # s_res : réserve d'épargne de l'action allocate (G6 du témoin) — ⚑ provisoire
 poverty_line_per_capita_annual: 333440   # seuil national par tête (P6, J2)
 
 provenance_by_path:
@@ -81,6 +83,12 @@ provenance_by_path:
   finance.income_window:
     provenance: FIX_LIT
     source: "ODD SM12 : Ȳ₁₂, moyenne mensuelle du revenu mis en commun sur 12 mois"
+  finance.extra_repayment_share:
+    provenance: PLACEHOLDER
+    source: "ρ_x (ODD v1.0 SM10 ; v2 SM6.2, J69) ; valeur provisoire"
+  finance.savings_reserve_share:
+    provenance: PLACEHOLDER
+    source: "s_res (ODD v1.0 SM10 ; v2 SM6.2, J69) ; valeur provisoire"
   earnings.school_start_age:
     provenance: FIX_LIT
     source: "ODD SM2 : exp = max(0, a − educ − 6)"

@@ -159,6 +159,30 @@ class ActionPayload(RootModel[Action]):
     model_config = ConfigDict(frozen=True)
 
 
+# --- réponse du monde : refus motivés (ODD v2 SM6.2)
+
+
+class RefusalCode(StrEnum):
+    """Motif d'un refus de l'exécuteur."""
+
+    NOT_AUTHORIZED = "not_authorized"  # domaine fermé à l'émetteur
+    MEMBER_UNKNOWN = "member_unknown"  # identifiant hors du foyer
+    MEMBER_MISSING = "member_missing"  # membre du foyer absent de ``granted``
+    ABOVE_DEMAND = "above_demand"  # niveau accordé au-dessus du niveau demandé
+
+
+class Refusal(BaseModel):
+    """Refus d'une action valide par l'exécuteur : un motif et les membres en cause, sans
+    texte, puisque le retour au modèle de langage est rédigé par les gabarits de prompts
+    (SM18 ; règle dure 3)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    domain: DecisionDomain
+    code: RefusalCode
+    members: tuple[str, ...] = ()
+
+
 _ANNOTATIONS = frozenset({"title", "description", "discriminator"})
 """Retirés du schéma exporté : textes produits depuis ``src/`` (règle dure 3) et mot-clé
 OpenAPI ``discriminator``, étranger à JSON Schema (les constantes ``kind``, ``tiering`` et

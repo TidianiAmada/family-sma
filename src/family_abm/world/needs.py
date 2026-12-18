@@ -8,6 +8,8 @@ EDUC (si inscrit), AUTRES. Le logement et l'énergie forment une charge fixe du 
   ``e_k(a) = e0_k + (1 − e0_k)·min(1, a/a_ad)`` avant 60 ans, ``1 − e_old·(a − 60)`` après.
 - EDUC : coût de scolarité du niveau, si inscrit. SANTÉ : ``r_routine(a) + [sick]·c_care·severity``.
 - Satisfaction réalisée : ``s_k = min(1, x_k / r_k)``.
+- Niveaux du langage d'actions (ODD v2 SM6.1, J67) : ``sub`` = φ_sub, ``norm`` = 1,
+  ``asp`` = 1 + α_asp, appliqués à ALIM et AUTRES ; SANTÉ et ÉDUC à hauteur de l'exigence.
 """
 
 from collections.abc import Iterable, Mapping
@@ -16,6 +18,10 @@ from decimal import Decimal
 from family_abm.config.schemas import Needs, ScaledNeed
 from family_abm.core.curves import step_lookup
 from family_abm.core.types import Money, NeedKind, q
+from family_abm.protocol.actions import DemandLevel
+
+SCALED_NEEDS = (NeedKind.FOOD, NeedKind.OTHER)
+ZERO_MONEY = Decimal(0)
 
 
 def equivalence(age_years: float, need: ScaledNeed, needs: Needs) -> float:
@@ -77,3 +83,45 @@ def satisfaction(consumed: Money, required: Money) -> float:
     if required <= 0:
         return 1.0
     return min(1.0, float(consumed / required))
+
+
+def level_factor(level: DemandLevel, config: Needs) -> float:
+    """Facteur d'un niveau, en part de l'exigence (SM6.1)."""
+    if level is DemandLevel.SUB:
+        return config.subsistence_share
+    if level is DemandLevel.NORM:
+        return 1.0
+    return 1.0 + config.aspiration_margin
+
+
+def demand_amounts(
+    food: DemandLevel,
+    other: DemandLevel,
+    requirements_of: Mapping[NeedKind, Money],
+    config: Needs,
+) -> dict[NeedKind, Money]:
+    """Montants ``ℓ_k·r_k`` pour ALIM et AUTRES, exigence pour SANTÉ et ÉDUC (SM6.1)."""
+    levels = {NeedKind.FOOD: food, NeedKind.OTHER: other}
+    return {
+        need: (
+            q(amount * Decimal(repr(level_factor(levels[need], config))))
+            if need in SCALED_NEEDS
+            else amount
+        )
+        for need, amount in requirements_of.items()
+    }
+
+
+def vital_part(
+    amounts: Mapping[NeedKind, Money],
+    requirements_of: Mapping[NeedKind, Money],
+    *,
+    sick: bool,
+    config: Needs,
+) -> dict[NeedKind, Money]:
+    """Part vitale : ``φ_sub·r_ALIM`` (dans la limite du montant ALIM) et, en cas de
+    maladie, la santé (SM4, SM6.1)."""
+    vital = {NeedKind.FOOD: min(amounts[NeedKind.FOOD], subsistence(requirements_of, config))}
+    if sick:
+        vital[NeedKind.HEALTH] = amounts.get(NeedKind.HEALTH, ZERO_MONEY)
+    return vital

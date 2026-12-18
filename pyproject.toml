@@ -146,8 +146,9 @@ id = "C8"
 name = "C8: Règle 4 : décision, cognition et gabarits n'écrivent pas au Ledger"
 type = "forbidden"
 source_modules = ["family_abm.decision", "family_abm.cognition", "family_abm.economy"]
-forbidden_modules = ["family_abm.world.ledger", "family_abm.world.actions", "family_abm.world.finance"]
-# agents/ en est exclu jusqu'à T-112 : budget.py et household.py écrivent encore au Ledger.
+forbidden_modules = ["family_abm.world.ledger", "family_abm.world.executor", "family_abm.world.finance"]
+# agents/ orchestre le foyer et appelle l'exécuteur ; que seul world/executor.py écrive au Ledger
+# est garanti par tests/architecture/test_single_writer.py (T-112).
 
 [[tool.importlinter.contracts]]
 id = "C9"

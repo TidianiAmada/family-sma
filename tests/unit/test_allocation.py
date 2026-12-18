@@ -1,4 +1,7 @@
-"""Gabarits d'allocation, créances et projection du chef (ODD SM10, SM12 ; J53, J54)."""
+"""Calcul de l'allocation d'une structure (ODD v2 SM6.2), gabarits du témoin compilés dans
+l'action ``allocate`` (SM6.1), créances et projection du chef (v1.0 SM10, SM12 ; J53, J54,
+J67). Les montants attendus sont ceux des gabarits avant T-112 : l'exécution de la structure
+compilée les reproduit."""
 
 from dataclasses import replace
 from decimal import Decimal
@@ -7,20 +10,21 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from family_abm.core.types import NeedKind, q
+from family_abm.core.types import EducationPriority, NeedKind, q
 from family_abm.economy import allocation
-from family_abm.economy.allocation import (
-    AllocationPlan,
-    Funding,
-    MemberDemand,
-    Outlook,
-    Template,
-    TemplateKind,
-    TemplateParams,
+from family_abm.economy.allocation import Outlook, Template, TemplateKind
+from family_abm.protocol.actions import (
+    EducationInRemainder,
+    EducationOwnTier,
+    ProrataStructure,
+    TieredStructure,
 )
+from family_abm.world import allocation as world
+from family_abm.world.allocation import AllocationParams, AllocationPlan, Funding, MemberDemand
 
 F, E, OTHER = NeedKind.FOOD, NeedKind.EDUCATION, NeedKind.OTHER
-PARAMS = TemplateParams(extra_repayment_share=0.1, savings_reserve_share=0.2)
+PARAMS = AllocationParams(extra_repayment_share=0.1, savings_reserve_share=0.2, min_repayment=0.05)
+PRIORITIES: tuple[EducationPriority, ...] = ("younger_first", "eldest_first", "proportional")
 ZERO = Decimal(0)
 
 
@@ -44,8 +48,10 @@ def _funding(cash: int, assets: int = 0, room: int = 0, debt: int = 0, due: int 
     return Funding(q(cash), q(assets), q(room), q(debt), q(due))
 
 
-def _apply(kind: TemplateKind, funding: Funding, priority: str = "younger_first") -> AllocationPlan:
-    return allocation.apply_template(Template(kind, priority), DEMANDS, funding, PARAMS)  # type: ignore[arg-type]
+def _apply(
+    kind: TemplateKind, funding: Funding, priority: EducationPriority = "younger_first"
+) -> AllocationPlan:
+    return world.allocate(Template(kind, priority).structure(), DEMANDS, funding, PARAMS)
 
 
 def _total(plan: AllocationPlan) -> Decimal:
@@ -88,7 +94,7 @@ def test_debt_service_comes_after_the_vital() -> None:
     """J54 : le vital passe avant le service de la dette ; l'impayé va aux arriérés."""
     tight = _apply(TemplateKind.TIERS, _funding(1500, debt=1000, due=200))
     assert (tight.service_paid, _total(tight) - q(1440)) == (q(60), ZERO)
-    assert allocation.next_arrears(q(0), q(200), tight, q(940)) == q(140)
+    assert world.next_arrears(q(0), q(200), tight, q(940)) == q(140)
     ample = _apply(TemplateKind.TIERS, _funding(5000, debt=1000, due=200))
     assert ample.service_paid == q(200) and _total(ample) == q(3700)
 
@@ -148,7 +154,7 @@ DEMAND_LISTS = st.lists(
 @given(
     DEMAND_LISTS,
     st.sampled_from(list(TemplateKind)),
-    st.sampled_from(["younger_first", "eldest_first", "proportional"]),
+    st.sampled_from(PRIORITIES),
     st.integers(0, 20000),
     st.integers(0, 5000),
     st.integers(0, 5000),
@@ -157,7 +163,7 @@ DEMAND_LISTS = st.lists(
 def test_every_template_is_executable_and_conserves_money(
     raw: list[tuple[int, int, int, int]],
     kind: TemplateKind,
-    priority: str,
+    priority: EducationPriority,
     cash: int,
     assets: int,
     room: int,
@@ -173,7 +179,7 @@ def test_every_template_is_executable_and_conserves_money(
         for i, (food, vital, educ, other) in enumerate(raw)
     ]
     funding = _funding(cash, assets, room, debt=due * 4, due=due)
-    plan = allocation.apply_template(Template(kind, priority), demands, funding, PARAMS)  # type: ignore[arg-type]
+    plan = world.allocate(Template(kind, priority).structure(), demands, funding, PARAMS)
     granted = _total(plan)
     outflows = granted + plan.service_paid + plan.extra_repayment + plan.savings + plan.cash_left
     assert outflows == funding.cash + plan.withdrawal + plan.borrowing  # rien ne se crée
@@ -185,33 +191,39 @@ def test_every_template_is_executable_and_conserves_money(
 
 
 def test_housing_is_financed_like_the_vital() -> None:
-    claim = allocation.settle_housing(
+    claim = world.settle_housing(
         cash=q(100), assets=q(50), debt=q(0), housing=q(300), credit_limit=q(100)
     )
     assert (claim.withdrawal, claim.borrowing, claim.paid) == (q(50), q(100), q(250))
 
 
 def test_service_due_is_interest_plus_minimum_repayment() -> None:
-    assert allocation.service_due(q(1000), q(15), 0.05) == q(65)
-    assert allocation.service_due(q(10), q(15), 0.05) == q(10)  # borné par la dette
+    assert world.service_due(q(1000), q(15), 0.05) == q(65)
+    assert world.service_due(q(10), q(15), 0.05) == q(10)  # borné par la dette
 
 
 BASE_OUTLOOK = Outlook(
-    cash=q(1500),
-    assets=q(0),
-    debt=q(0),
-    arrears=q(0),
-    interest_due=q(0),
-    credit_limit=q(100000),
+    finances=world.HouseholdFinances(
+        cash=q(1500),
+        assets=q(0),
+        debt=q(0),
+        arrears=q(0),
+        interest_due=q(0),
+        credit_limit=q(100000),
+    ),
     income=q(1000),
     housing=q(0),
     reference_spending=q(3700),
     debt_rate=0.01,
     asset_rate=0.0,
-    min_repayment=0.05,
     cash_buffer_months=1.0,
 )
 G1 = Template(TemplateKind.TIERS, "younger_first")
+
+
+def _with(**finances: Decimal) -> Outlook:
+    """``BASE_OUTLOOK`` avec un autre état financier de départ."""
+    return replace(BASE_OUTLOOK, finances=replace(BASE_OUTLOOK.finances, **finances))
 
 
 def test_month_zero_of_the_projection_is_the_executed_plan() -> None:
@@ -222,7 +234,7 @@ def test_month_zero_of_the_projection_is_the_executed_plan() -> None:
 
 def test_repeated_borrowing_raises_projected_debt() -> None:
     """J53 : le gabarit rejoué sur l'horizon fait apparaître l'endettement cumulé."""
-    outlook = replace(BASE_OUTLOOK, cash=q(0))
+    outlook = _with(cash=q(0))
     months = allocation.project(
         Template(TemplateKind.BORROW, "younger_first"), DEMANDS, outlook, PARAMS, 6
     )
@@ -232,7 +244,7 @@ def test_repeated_borrowing_raises_projected_debt() -> None:
 
 def test_reserves_count_cash_and_assets() -> None:
     """J54 : le coussin de C5 = trésorerie résiduelle + actifs ; G6 l'accroît."""
-    outlook = replace(BASE_OUTLOOK, cash=q(5000), assets=q(1000))
+    outlook = _with(cash=q(5000), assets=q(1000))
     tiers = allocation.project(G1, DEMANDS, outlook, PARAMS, 1)[0]
     assert tiers.reserves == q(5000 - 3700 + 1000)
     saving = allocation.project(
@@ -244,8 +256,8 @@ def test_reserves_count_cash_and_assets() -> None:
 @pytest.mark.parametrize("arrears", [0, 50])
 def test_arrears_are_reduced_by_extra_repayment_and_bounded_by_debt(arrears: int) -> None:
     plan = AllocationPlan(grants={}, service_paid=q(30), extra_repayment=q(40))
-    assert allocation.next_arrears(q(arrears), q(100), plan, q(1000)) == q(max(0, arrears + 30))
-    assert allocation.next_arrears(q(arrears), q(100), plan, q(10)) == q(min(10, arrears + 30))
+    assert world.next_arrears(q(arrears), q(100), plan, q(1000)) == q(max(0, arrears + 30))
+    assert world.next_arrears(q(arrears), q(100), plan, q(10)) == q(min(10, arrears + 30))
 
 
 @given(
@@ -260,11 +272,7 @@ def test_projection_keeps_stocks_signed_and_borrowing_within_limit(
     kind: TemplateKind, cash: int, assets: int, debt: int, limit: int, income: int
 ) -> None:
     outlook = replace(
-        BASE_OUTLOOK,
-        cash=q(cash),
-        assets=q(assets),
-        debt=q(debt),
-        credit_limit=q(limit),
+        _with(cash=q(cash), assets=q(assets), debt=q(debt), credit_limit=q(limit)),
         income=q(income),
     )
     opening = q(debt)
@@ -275,3 +283,146 @@ def test_projection_keeps_stocks_signed_and_borrowing_within_limit(
         if plan.borrowing > 0:  # l'emprunt du gabarit ne dépasse jamais le plafond
             assert plan.borrowing <= max(q(0), q(limit) - opening)
         opening = month.debt
+
+
+# --- combinaisons absentes de G1–G6, admises par le langage d'actions (J67 (1))
+
+
+def _tiers(
+    *,
+    extra: bool = False,
+    save: bool = False,
+    borrow: bool = False,
+    in_remainder: bool = False,
+    priority: EducationPriority = "younger_first",
+) -> TieredStructure:
+    education: EducationOwnTier | EducationInRemainder = (
+        EducationInRemainder(placement="in_remainder")
+        if in_remainder
+        else EducationOwnTier(placement="own_tier", priority=priority, borrow=borrow)
+    )
+    return TieredStructure(
+        tiering="tiers", education=education, extra_repayment=extra, savings_reserve=save
+    )
+
+
+def test_extra_repayment_and_savings_reserve_combine_in_tier_order() -> None:
+    """Vital 1 440 → service 100 → ρ_x·(1 000 − 100) = 90 → éducation 500 → réserve
+    s_res·5 000 = 1 000 → reste 1 760 ; il reste 110 en trésorerie."""
+    plan = world.allocate(
+        _tiers(extra=True, save=True), DEMANDS, _funding(5000, debt=1000, due=100), PARAMS
+    )
+    assert (plan.service_paid, plan.extra_repayment, plan.savings) == (q(100), q(90), q(1000))
+    assert _total(plan) == q(3700) and plan.cash_left == q(110)
+
+
+def test_savings_reserve_comes_after_borrowed_education() -> None:
+    """Emprunt pour l'éducation et réserve : l'éducation est couverte d'abord (par l'emprunt),
+    la réserve ensuite, sur ce qui reste de la trésorerie."""
+    plan = world.allocate(
+        _tiers(borrow=True, save=True), DEMANDS, _funding(1440, room=1000), PARAMS
+    )
+    assert plan.borrowing == q(500) and plan.grants["teen"][E] == q(300)
+    assert plan.savings == q(0)  # rien ne reste pour la réserve
+
+
+def test_prorata_structure_carries_no_option() -> None:
+    plan = world.allocate(ProrataStructure(tiering="prorata"), DEMANDS, _funding(1850), PARAMS)
+    assert plan == _apply(TemplateKind.PRORATA, _funding(1850))
+
+
+STRUCTURES = st.one_of(
+    st.just(ProrataStructure(tiering="prorata")),
+    st.builds(
+        _tiers,
+        extra=st.booleans(),
+        save=st.booleans(),
+        borrow=st.booleans(),
+        in_remainder=st.booleans(),
+        priority=st.sampled_from(PRIORITIES),
+    ),
+)
+
+
+@given(DEMAND_LISTS, STRUCTURES, st.integers(0, 20000), st.integers(0, 5000), st.integers(0, 5000))
+def test_every_structure_is_executable_and_conserves_money(
+    raw: list[tuple[int, int, int, int]],
+    structure: TieredStructure | ProrataStructure,
+    cash: int,
+    assets: int,
+    room: int,
+) -> None:
+    demands = [
+        MemberDemand(f"p{i}", float(i * 7), {F: q(f), E: q(e), OTHER: q(o)}, {F: q(min(v, f))})
+        for i, (f, v, e, o) in enumerate(raw)
+    ]
+    funding = _funding(cash, assets, room, debt=2000, due=300)
+    plan = world.allocate(structure, demands, funding, PARAMS)
+    outflows = (
+        _total(plan) + plan.service_paid + plan.extra_repayment + plan.savings + plan.cash_left
+    )
+    assert outflows == funding.cash + plan.withdrawal + plan.borrowing
+    assert min(plan.cash_left, plan.withdrawal, plan.borrowing, plan.savings) >= 0
+    assert plan.withdrawal <= funding.assets and plan.borrowing <= funding.borrowing_room
+    for d in demands:  # aucune part au-delà de sa cible
+        assert all(v <= d.amounts[k] for k, v in plan.grants.get(d.person_id, {}).items())
+    vital = sum((sum(d.vital.values(), ZERO) for d in demands), ZERO)
+    if isinstance(structure, TieredStructure) and vital <= cash + assets + room:
+        # par paliers, le vital finançable est servi en entier (faux pour prorata : J55)
+        for d in demands:
+            grants = plan.grants.get(d.person_id, {})
+            assert all(grants.get(k, ZERO) >= v for k, v in d.vital.items())
+
+
+@given(
+    DEMAND_LISTS,
+    STRUCTURES,
+    st.integers(0, 20000),
+    st.integers(0, 5000),
+    st.integers(0, 5000),
+    st.integers(0, 3000),
+    st.integers(0, 4000),
+)
+def test_month_allocation_conserves_money_and_bounds_arrears(
+    raw: list[tuple[int, int, int, int]],
+    structure: TieredStructure | ProrataStructure,
+    cash: int,
+    assets: int,
+    debt: int,
+    housing: int,
+    arrears: int,
+) -> None:
+    """``F_house`` puis le plan : la trésorerie se conserve, et les arriérés restent bornés par
+    la dette (J53 (7))."""
+    demands = [
+        MemberDemand(f"p{i}", float(i * 7), {F: q(f), E: q(e), OTHER: q(o)}, {F: q(min(v, f))})
+        for i, (f, v, e, o) in enumerate(raw)
+    ]
+    finances = world.HouseholdFinances(q(cash), q(assets), q(debt), q(arrears), q(20), q(6000))
+    month = world.allocate_month(structure, demands, finances, housing=q(housing), params=PARAMS)
+    claim, plan = month.housing, month.plan
+    inflows = finances.cash + claim.withdrawal + claim.borrowing + plan.withdrawal + plan.borrowing
+    outflows = (
+        claim.paid
+        + _total(plan)
+        + plan.service_paid
+        + plan.extra_repayment
+        + plan.savings
+        + plan.cash_left
+    )
+    assert inflows == outflows
+    assert month.assets == finances.assets - claim.withdrawal - plan.withdrawal + plan.savings
+    assert ZERO <= month.arrears <= month.debt
+
+
+def test_month_allocation_pays_housing_before_the_structure() -> None:
+    finances = world.HouseholdFinances(q(2000), q(0), q(0), q(0), q(0), q(10000))
+    month = world.allocate_month(
+        Template(TemplateKind.TIERS, "younger_first").structure(),
+        DEMANDS,
+        finances,
+        housing=q(300),
+        params=PARAMS,
+    )
+    assert month.housing.paid == q(300)
+    assert month.plan == _apply(TemplateKind.TIERS, _funding(1700, room=10000))

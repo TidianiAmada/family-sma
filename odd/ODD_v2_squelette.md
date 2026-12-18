@@ -36,7 +36,7 @@ Un document unique, balisé par couche : **monde** (ODD), **esprits** (ODD+D), *
 | SM3 | Santé et capacité de travail | Monde | SM3 | [Repris v1.0 SM3] |
 | SM4 | Besoins, exigences, satisfaction | Monde | SM4 | [Repris v1.0 SM4] |
 | SM5 | Perception filtrée par l'âge et le statut | Monde | SM5 | [Repris v1.0 SM5] |
-| SM6 | Exécution des actions et des plans, refus motivés, déclencheurs | Monde | SM11 ; exécution du gabarit de SM10 | Langage d'actions [Proposé] (J67) ; exécution, plans et déclencheurs [À RÉDIGER — phase 1] |
+| SM6 | Exécution des actions et des plans, refus motivés, déclencheurs | Monde | SM11 ; exécution du gabarit de SM10 | Langage d'actions [Proposé ; (1), (2), (4) validés] (J67, J68) ; exécution et refus [Proposé] (J69) ; plans et déclencheurs [À RÉDIGER — phase 1] |
 | SM7 | Institutions du foyer (quatre règles) | Monde | SM10 (décision du chef), SM18 (sphères séparées) | [À RÉDIGER — phase 4] (Q4) |
 | SM8 | Parenté, entraide, tontines | Monde | — (D-23, rouverte) | [À RÉDIGER — phase 7] (Q5) |
 | SM9 | Épargne, actifs, dette | Monde | SM12 | [Repris v1.0 SM12] |
@@ -249,9 +249,9 @@ Vieillissement : [Repris v1.0 SM1]. Profil d'échafaudage : [À RÉDIGER — pha
 #### SM5 — Perception [Repris v1.0 SM5]
 Le `Percept` devient l'observation transmise à l'esprit ; sa sérialisation dans le prompt relève de SM18.
 
-#### SM6 — Exécution des actions et des plans [Langage d'actions : Proposé (J67, T-111) ; exécution : À RÉDIGER — T-112 ; plans et déclencheurs : À RÉDIGER — T-114]
+#### SM6 — Exécution des actions et des plans [Langage d'actions : Proposé (J67, T-111 ; J68) ; exécution : Proposé (J69, T-112) ; plans et déclencheurs : À RÉDIGER — T-114]
 
-##### SM6.1 Langage d'actions [Proposé] *(J67)*
+##### SM6.1 Langage d'actions [Proposé ; combinaisons, demande à deux niveaux et domaines validés par l'auteur] *(J67, J68)*
 
 **Principe.** Un esprit ne renvoie au monde que des **actions typées**. Chaque champ prend sa valeur dans une énumération fermée, un identifiant de membre ou un booléen : **aucun champ ne porte un montant, un taux ou une part** (règle dure 4). Les nombres qui font d'une action des montants (facteurs de niveau φ_sub et α_asp, exigences r_k, ρ_x, s_res, plafond de crédit L) sont lus par l'exécuteur dans la configuration et l'état du foyer, au moment de l'exécution. Les deux esprits émettent les mêmes actions (règle dure 2).
 
@@ -289,14 +289,39 @@ Le `Percept` devient l'observation transmise à l'esprit ; sa sérialisation dan
 | G5 Emprunt | `tiers` | `own_tier` | oui | non | non |
 | G6 Épargne | `tiers` | `own_tier` | non | non | oui (s_res) |
 
-**Combinaisons.** Le schéma admet des combinaisons absentes de G1–G6 (remboursement supplémentaire et réserve d'épargne, emprunt pour l'éducation et réserve, etc.), exécutées dans l'ordre des paliers ci-dessus. Il interdit par sa forme celles qui n'ont pas de sens : la structure `prorata` ne porte aucune autre option ; l'emprunt pour l'éducation n'existe que si l'éducation a son palier propre. ⚑ À valider par l'auteur (J67 (1)).
+**Combinaisons.** Le schéma admet des combinaisons absentes de G1–G6 (remboursement supplémentaire et réserve d'épargne, emprunt pour l'éducation et réserve, etc.), exécutées dans l'ordre des paliers ci-dessus. Il interdit par sa forme celles qui n'ont pas de sens : la structure `prorata` ne porte aucune autre option ; l'emprunt pour l'éducation n'existe que si l'éducation a son palier propre. Validé par l'auteur (J68).
 
 **Contrôles.** *Par le schéma et la validation de la sortie* (SM18) : champs et valeurs fermés, aucune clé inconnue, discriminants `kind`, `tiering` et `placement`, identifiant de membre bien formé, un membre au plus une fois dans `granted`. *Par l'exécuteur* (SM6.2, refus motivés) : chaque membre du foyer présent exactement une fois dans `granted` ; niveau accordé au plus égal au niveau demandé ; domaine ouvert à l'émetteur.
 
 **Non représenté.** La décision d'inscription au mois de rentrée, que l'ODD v1.0 SM10 confie au gabarit, ainsi que l'usage du temps et le recours aux soins (v1.0 SM6) : lot L4b, ⚑ J64 (2).
 
-##### SM6.2 Exécution et refus motivés [À RÉDIGER — T-112]
-Traduction de chaque action en écritures du Ledger par `world/executor.py`, seul module qui écrit au Ledger (règle dure 4) : écritures de l'ODD v1.0 SM11 et exécution comptable de l'allocation (SM10 v1.0, structure de SM6.1). Refus motivés (action impossible, contrôle de SM6.1 non satisfait) et leur retour à l'esprit.
+##### SM6.2 Exécution et refus motivés [Proposé] *(J69)*
+
+**Un seul écrivain.** `world/executor.py` est le seul module qui écrit au Ledger (règle dure 4 ; vérifié par un test d'architecture, statique et dynamique). Un montant nul n'écrit rien ; un montant négatif est une erreur. Il écrit les actions des esprits et les écritures des processus du monde, dont les montants viennent de leurs sous-modèles : stocks d'ouverture (§5.1), revenu du travail acquis au pas t puis encaissé au pas t+1 (§3.3), pensions et transferts reçus (SM2), revenu des actifs, intérêts et versement au-delà du coussin (SM9). Il relit dans le Ledger la trésorerie, les actifs, les dettes et les intérêts dus ; les arriérés et le plafond de crédit sont l'état financier du foyer (SM9). Il ne lit aucun état d'esprit (règle dure 7) : le chef témoin reçoit, pour sa projection, l'état financier que l'exécuteur a relu.
+
+**Contrôle de l'action `allocate` (refus motivés).** L'action passe par une seule entrée de l'exécuteur, qui la contrôle, puis calcule et écrit le mois seulement si elle est acceptée ; sinon il rend la liste des refus et n'écrit rien. Un refus porte le domaine, un code fermé et les membres en cause, sans texte (le retour au LLM est rédigé par les gabarits de prompts, SM18 ; règle dure 3) :
+
+| Code | Motif |
+|---|---|
+| `not_authorized` | l'émetteur n'est pas le chef de ménage (règle « chef arbitre », SM7, Q4) ; aucun autre contrôle n'est fait |
+| `member_unknown` | un membre de `granted` n'appartient pas au foyer |
+| `member_missing` | un membre du foyer est absent de `granted` |
+| `above_demand` | un niveau accordé dépasse, pour ALIM ou AUTRES, le niveau demandé par le membre (ordre `sub` < `norm` < `asp`) |
+
+*Phase 1.* Le témoin accorde à chaque membre le niveau demandé : son action est toujours recevable, et un refus est une erreur dure, non un repli. Un membre du foyer sans demande au pas est un cas non défini, qui lève une erreur (⚑ J69 (3), à trancher avant `LLMMind`). La journalisation des refus et leur retour à l'esprit, avec la reprise de SM18, sont à écrire avec la collecte et `LLMMind` (phase 2) ⚑.
+
+**Exécution de l'allocation (TEMPS 2).** Calculée par des fonctions pures (`world/allocation.py`), sans tirage ni écriture, que la projection du témoin rejoue sur son horizon (SM21) :
+
+1. *Cibles* : pour chaque membre, les montants des niveaux accordés (SM6.1, action `demand`) et sa part vitale, calculés sur ses exigences, son âge et son état de santé tels que perçus au TEMPS 1.1 (SM5, perception exacte).
+2. *`F_house`*, payé d'abord sur la trésorerie, puis sur les actifs, puis par l'emprunt dans la limite de L − dette ; un loyer impayé est perdu (v1.0 SM10).
+3. *Plan de la structure* (SM6.1) : vital → service de la dette → options de la structure dans l'ordre des paliers → reste. Les paramètres ρ_x, s_res et m sont lus dans `economic_params.finance` ; L dans l'état financier du foyer (SM9).
+4. *Arriérés* : impayé du service dû, cumulé, réduit par le remboursement supplémentaire, borné par la dette (J53 (7)).
+
+Écritures, dans cet ordre : retrait d'actifs, emprunt, charge de logement (`F_house`) ; puis retrait d'actifs, emprunt et remboursement (service et remboursement supplémentaire) du plan ; virement de l'allocation de chaque membre vers son compte de passage ; réserve d'épargne vers les actifs.
+
+**Consommation (TEMPS 3.1).** Chaque membre dépense son allocation par besoin, complète ses AUTRES sur sa bourse jusqu'à sa demande, rembourse le minimum m_s de sa dette d'études, puis rend à la trésorerie l'allocation non dépensée (v1.0 SM11, J53 (11)).
+
+**Clôture financière (TEMPS 3.3).** Revenu des actifs, intérêts dus au pas suivant, intérêts des dettes d'études, puis trésorerie au-delà du coussin c_buf versée aux actifs (v1.0 SM12, J53 (12)).
 
 ##### SM6.3 Plans compilés et déclencheurs [À RÉDIGER — T-114]
 Application des plans compilés (SM16) jusqu'au prochain déclencheur ; détection des déclencheurs de délibération.
@@ -308,6 +333,7 @@ Quatre règles : chef arbitre, sphères séparées, négociation collective, foy
 Liens de parenté, `SOLLICITER` / `RÉPONDRE`, puis tontines.
 
 #### SM9 — Épargne, actifs et dette [Repris v1.0 SM12]
+Amendement J69 : ρ_x et s_res, lus par le monde quand il exécute la structure de l'action `allocate`, sont des paramètres de la finance (`economic_params.finance`) et non plus des réglages du chef ; les écritures de SM12 v1.0 passent par l'exécuteur (SM6.2).
 
 #### SM10 — Ledger et invariants [Repris v1.0 SM13]
 Invariants des transferts entre foyers : [À RÉDIGER — phase 7].
@@ -358,7 +384,7 @@ Ajustement fin LoRA sur les paires situation → stratégies du module chocs de 
 ### 7.5 Témoin
 
 #### SM21 — Esprit à règles `RuleMind` [À RÉDIGER — phase 1]
-Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Le niveau de demande ℓ choisi est émis pour ALIM et AUTRES ; le gabarit retenu est compilé dans l'action `allocate` (SM6.1, tableau de compilation), avec pour chaque membre le niveau qu'il a demandé ; le monde ne connaît pas les gabarits *(J67)*. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63).
+Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Le niveau de demande ℓ choisi est émis pour ALIM et AUTRES ; le gabarit retenu est compilé dans l'action `allocate` (SM6.1, tableau de compilation), avec pour chaque membre le niveau qu'il a demandé ; le monde ne connaît pas les gabarits *(J67)*. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63). Pour évaluer un gabarit, le chef rejoue sur son horizon le calcul même du monde (`world/allocation.py`, J53 (e), J69) : le témoin connaît exactement la mécanique d'allocation, que `LLMMind` ne connaîtra que par la description des gabarits de prompts. ⚑ Asymétrie à prendre en compte dans l'interprétation de M2 (avis de `methodologiste-validation`).
 
 ---
 
@@ -368,7 +394,7 @@ Registre D-01 à D-25 (`docs/DECISIONS.md` §0) et son statut face à l'architec
 
 ## Annexe B — Architecture logicielle
 
-Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) et `world/actions.py` (primitives d'écriture de SM11 v1.0, à absorber par `world/executor.py` en T-112) ne figurent pas dans l'arborescence cible ⚑ (J66). Depuis T-111, `protocol/actions.py` porte le langage d'actions (SM6.1) ; il ne dépend que du noyau (contrat C9), et son schéma JSON est exporté dans `docs/schemas/actions.schema.json` (J67).
+Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) ne figure pas dans l'arborescence cible ⚑ (J66). Depuis T-112, `world/executor.py` est le seul module qui écrit au Ledger (SM6.2 ; `tests/architecture/test_single_writer.py`) ; il a absorbé `world/actions.py`. Le calcul de l'allocation, en fonctions pures, est dans `world/allocation.py`, que la projection du témoin réutilise ; ce module ne figure pas non plus dans l'arborescence cible ⚑ (J69). Depuis T-111, `protocol/actions.py` porte le langage d'actions (SM6.1) ; il ne dépend que du noyau (contrat C9), et son schéma JSON est exporté dans `docs/schemas/actions.schema.json` (J67).
 
 ## Annexe C — Hypothèses comportementales
 

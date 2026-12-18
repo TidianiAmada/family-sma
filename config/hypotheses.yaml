@@ -1,0 +1,132 @@
+# Registre des hypothèses comportementales (décision C4, journal J59 ; ticket T-103).
+#
+# Chaque hypothèse est une phrase injectée telle quelle dans le prompt des esprits dont la
+# portée la couvre (constructeur de prompts, phase 2). Elle se lit, s'active et se retire ici,
+# jamais dans src/ (règle dure 3) ; la liste des hypothèses actives et son empreinte sont
+# enregistrées dans chaque run.
+#
+# Champs :
+#   id            H-nn, unique
+#   title         intitulé court
+#   text          texte exact injecté dans le prompt (français)
+#   citation      reference : référence complète ; location : page ou section du passage
+#                 qui fonde l'hypothèse ; check : to_verify (pas de fiche de lecture, RV-17)
+#                 ou verified
+#   nature        theoretical (littérature) ou observed (données)
+#   scope         domains : domaines de décision couverts ("*" : tous ; noms fixés avec le
+#                 langage d'actions, T-111) ; min_age_years, max_age_years : bornes d'âge
+#                 de l'esprit, incluses (null : sans borne). Jamais un rôle (règle dure 1).
+#   patterns      patterns P1–P11 dont la grandeur mesurée porte directement sur le
+#                 comportement décrit (J64 (3)) ; une hypothèse qui concerne un pattern de
+#                 validation est rapportée avec et sans elle
+#   status        proposed, active, inactive, retired ; une hypothèse active exige une
+#                 source vérifiée et localisée
+#   status_date   date du dernier changement de statut
+#   decision      entrée du journal docs/DECISIONS.md qui motive ce statut
+#   note          remarque libre, jamais injectée dans le prompt
+#
+# ⚑ Liste initiale proposée le 2026-12-18 (J65), à valider par l'auteur (Q6). Toutes les
+# sources sont déjà citées par l'ODD v1.0 ; aucune n'est tirée des données qui construisent
+# un pattern de validation (P4–P6, P8–P11), conformément à la règle dure 11.
+
+version: 1
+
+hypotheses:
+  - id: H-01
+    title: Rationalité limitée
+    text: >-
+      Vous ne cherchez pas la meilleure option possible : vous retenez la première option
+      qui vous paraît suffisante au regard de ce que vous jugez acceptable.
+    citation:
+      reference: >-
+        Simon, H. A. (1955). A Behavioral Model of Rational Choice. The Quarterly Journal
+        of Economics, 69(1), 99-118.
+      location: null
+      check: to_verify
+    nature: theoretical
+    scope:
+      domains: ["*"]
+      min_age_years: null
+      max_age_years: null
+    patterns: []
+    status: proposed
+    status_date: "2026-12-18"
+    decision: J65
+    note: >-
+      Référence complète déjà donnée par J41 et l'ODD v1.0 (SM6) ; le passage cité (seuil
+      d'aspiration au lieu de la recherche du maximum) reste à localiser.
+
+  - id: H-02
+    title: Persistance des intentions
+    text: >-
+      Une fois un plan arrêté, vous le suivez tant qu'aucun événement nouveau ne vous
+      oblige à le reconsidérer.
+    citation:
+      reference: >-
+        Bratman, M. E. (1987). Intention, Plans, and Practical Reason. Cambridge (MA),
+        Harvard University Press.
+      location: null
+      check: to_verify
+    nature: theoretical
+    scope:
+      domains: ["*"]
+      min_age_years: null
+      max_age_years: null
+    patterns: []
+    status: proposed
+    status_date: "2026-12-18"
+    decision: J65
+    note: >-
+      Citée par l'ODD v1.0 (§4.1, BDI dégradé). Recoupe le mécanisme des plans compilés et
+      des déclencheurs (SM6, SM16) : à garder comme hypothèse de prompt seulement si son
+      effet se distingue de celui des plans.
+
+  - id: H-03
+    title: Préférence pour le présent
+    text: >-
+      Les besoins du mois en cours pèsent plus lourd dans votre décision que ceux des mois
+      suivants.
+    citation:
+      reference: >-
+        Laibson, D. (1997). Golden Eggs and Hyperbolic Discounting. The Quarterly Journal
+        of Economics, 112(2), 443-477.
+      location: null
+      check: to_verify
+    nature: theoretical
+    scope:
+      domains: ["*"]
+      min_age_years: null
+      max_age_years: null
+    patterns: [P5]
+    status: proposed
+    status_date: "2026-12-18"
+    decision: J65
+    note: >-
+      Citée par l'ODD v1.0 (SM6, actualisation quasi-hyperbolique du témoin). Concerne P5
+      (dette / revenu, validation).
+
+  - id: H-04
+    title: Influence liée aux ressources apportées
+    text: >-
+      Votre influence sur les décisions du foyer dépend en partie des ressources que vous
+      y apportez.
+    citation:
+      reference: >-
+        Lundberg, S. et Pollak, R. A. (1993). Separate Spheres Bargaining and the Marriage
+        Market. Journal of Political Economy, 101(6), 988-1010.
+      location: null
+      check: to_verify
+    nature: theoretical
+    scope:
+      domains: [negotiation]
+      min_age_years: 18
+      max_age_years: null
+    patterns: [P4]
+    status: proposed
+    status_date: "2026-12-18"
+    decision: J65
+    note: >-
+      L'ODD v1.0 (SM10 [V2], SM18) rattache à cette référence l'effet du revenu de la mère
+      sur la dépense pour les enfants ; l'hypothèse retient l'idée plus générale d'une
+      influence liée aux ressources. À vérifier contre le texte (bibliothécaire). Domaine
+      de la négociation du foyer (SM17, phase 4). Concerne P4 (validation).

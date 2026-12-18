@@ -10,6 +10,8 @@ puis un espace de noms par fichier (``profile_schedule``, ``household`` ; les fi
 lots suivants s'ajoutent de même). Un chemin pointé de surcharge s'y applique donc tel quel.
 """
 
+import re
+from datetime import date
 from enum import StrEnum
 from itertools import pairwise
 from typing import Annotated, Literal, Self, get_args
@@ -597,3 +599,119 @@ class ParametersRegistry(ConfigModel):
     def _unique_paths(self) -> Self:
         _unique(tuple(p.path for p in self.parameters))
         return self
+
+
+# --- registre des hypothèses comportementales (décision C4, J59, J65 ; ODD v2 Annexe C)
+
+
+PatternId = Literal["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11"]
+"""Patterns de l'ODD v2 §1.3."""
+
+NonBlank = Annotated[str, Field(min_length=1, pattern=r"\S")]
+ALL_DOMAINS = "*"
+"""Portée sur tous les domaines de décision ; les noms de domaine suivent le langage
+d'actions (T-111)."""
+DOMAIN_NAME = r"^[a-z][a-z0-9_]*$"
+
+
+class HypothesisStatus(StrEnum):
+    """Seule une hypothèse ``ACTIVE`` est injectée dans les prompts."""
+
+    PROPOSED = "proposed"
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    RETIRED = "retired"
+
+
+class SourceCheck(StrEnum):
+    """``TO_VERIFY`` : pas de fiche de lecture ni de passage vérifié (RV-17)."""
+
+    TO_VERIFY = "to_verify"
+    VERIFIED = "verified"
+
+
+class HypothesisNature(StrEnum):
+    THEORETICAL = "theoretical"  # tirée de la littérature
+    OBSERVED = "observed"  # tirée de données
+
+
+class RegistryModel(BaseModel):
+    """Base des registres hors arbre de simulation : immuable, clés inconnues refusées."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+
+class Citation(RegistryModel):
+    reference: NonBlank
+    location: NonBlank | None  # page ou section du passage qui fonde l'hypothèse
+    check: SourceCheck
+
+
+class HypothesisScope(RegistryModel):
+    """Esprits couverts : domaines de décision et bornes d'âge incluses, jamais un rôle."""
+
+    domains: tuple[str, ...] = Field(min_length=1)
+    min_age_years: Age | None
+    max_age_years: Age | None
+
+    @field_validator("domains")
+    @classmethod
+    def _domain_names(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if ALL_DOMAINS in value and len(value) > 1:
+            raise ValueError(f"{ALL_DOMAINS!r} désigne tous les domaines et s'écrit seul")
+        bad = [d for d in value if d != ALL_DOMAINS and not re.fullmatch(DOMAIN_NAME, d)]
+        if bad:
+            raise ValueError(f"noms de domaine invalides {bad} (snake_case attendu)")
+        return _unique(value)
+
+    @model_validator(mode="after")
+    def _ordered_ages(self) -> Self:
+        low, high = self.min_age_years, self.max_age_years
+        if low is not None and high is not None and low > high:
+            raise ValueError(f"bornes d'âge inversées : {low} > {high}")
+        return self
+
+
+class Hypothesis(RegistryModel):
+    """Une hypothèse comportementale : texte exact injecté dans le prompt et sa source."""
+
+    id: str = Field(pattern=r"^H-\d{2,}$")
+    title: NonBlank
+    text: NonBlank
+    citation: Citation
+    nature: HypothesisNature
+    scope: HypothesisScope
+    patterns: tuple[PatternId, ...]
+    status: HypothesisStatus
+    status_date: date
+    decision: Annotated[str, Field(pattern=r"^J\d+$")] | None
+    note: str | None = None
+
+    @field_validator("patterns")
+    @classmethod
+    def _unique_patterns(cls, value: tuple[PatternId, ...]) -> tuple[PatternId, ...]:
+        return _unique(value)
+
+    @model_validator(mode="after")
+    def _active_needs_checked_source(self) -> Self:
+        if self.status is not HypothesisStatus.ACTIVE:
+            return self
+        if self.citation.check is not SourceCheck.VERIFIED:
+            raise ValueError(f"{self.id} active : la source doit être vérifiée (RV-17)")
+        if self.citation.location is None:
+            raise ValueError(f"{self.id} active : le passage cité doit être localisé")
+        return self
+
+
+class HypothesisRegistry(RegistryModel):
+    version: int = Field(ge=1)
+    hypotheses: tuple[Hypothesis, ...]
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> Self:
+        _unique(tuple(h.id for h in self.hypotheses))
+        return self
+
+    def active(self) -> tuple[Hypothesis, ...]:
+        """Hypothèses actives, dans l'ordre du registre."""
+        return tuple(h for h in self.hypotheses if h.status is HypothesisStatus.ACTIVE)

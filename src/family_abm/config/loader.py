@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Iterator, Mapping
+from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -19,6 +20,7 @@ import yaml
 from pydantic import ValidationError
 
 from family_abm.config.schemas import (
+    HypothesisRegistry,
     ParametersRegistry,
     Provenance,
     SimulationConfig,
@@ -43,6 +45,10 @@ MISSING_DATA_MARKER = "TODO_EHCVM"
 """Valeur attendue des microdonnées EHCVM et pas encore renseignée : refusée au chargement
 (ODD §5.1, J36). Une valeur provisoire s'écrit en clair et se marque ``PLACEHOLDER``."""
 REGISTRY_FILE = "parameters_registry.yaml"
+HYPOTHESES_FILE = "hypotheses.yaml"
+"""Registre des hypothèses comportementales (C4, J59, J65), chargé hors de l'arbre de
+simulation : il est lu par le constructeur de prompts (phase 2) ; ses hypothèses actives
+sont enregistrées dans chaque run avec leur empreinte (``active_hypotheses_hash``)."""
 GATES_FILE = Path("docs") / "GATES.md"
 GATE_V1_PASSED = re.compile(r"^\s*gate_v1:\s*passed\s*$", re.MULTILINE)
 HASH_EXCLUDED_ROOT_KEYS = frozenset({"seed"})
@@ -299,6 +305,36 @@ def load_registry(config_dir: Path | str, config: SimulationConfig) -> Parameter
         if not found:
             raise ConfigError(f"{REGISTRY_FILE} : {spec.path!r} ne désigne aucun paramètre")
     return registry
+
+
+def _json_scalar(value: Any) -> str:
+    """Dates YAML non citées (``2026-12-18``) rendues au format ISO pour la validation JSON."""
+    if isinstance(value, date):
+        return value.isoformat()
+    raise TypeError(f"valeur non sérialisable : {value!r}")
+
+
+def load_hypotheses(config_dir: Path | str) -> HypothesisRegistry:
+    """Charge et valide le registre des hypothèses comportementales (C4, J59, J65)."""
+    raw = _read_yaml(Path(config_dir) / HYPOTHESES_FILE)
+    try:
+        return HypothesisRegistry.model_validate_json(
+            json.dumps(raw, default=_json_scalar), strict=True
+        )
+    except ValidationError as exc:
+        raise ConfigError(f"{HYPOTHESES_FILE} : {_format_validation_error(exc)}") from exc
+
+
+def active_hypotheses_hash(registry: HypothesisRegistry) -> ConfigHash:
+    """SHA-256 des hypothèses actives : identifiant, texte injecté et portée, dans l'ordre du
+    registre. Les hypothèses non actives, les sources et les notes n'y entrent pas : elles ne
+    changent pas les prompts."""
+    payload = [
+        hypothesis.model_dump(mode="json", include={"id", "text", "scope"})
+        for hypothesis in registry.active()
+    ]
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 # --- empreinte et provenance

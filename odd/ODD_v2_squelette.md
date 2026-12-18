@@ -92,7 +92,7 @@ Le sous-modèle SM17 de la v1.0 (modulation du profil cognitif par l'affect) n'a
 | P10 | Scolarisation par âge et sexe, âge de sortie de l'école | Individu | Validation |
 | P11 | Stratégies d'adaptation déclarées face à un choc, sur les ménages réservés de l'EHCVM | Ménage | Validation |
 
-Les règles de comparaison de l'ODD v1.0 (§1.3 : grandeurs sans unité, P1 qualitatif sur un seul foyer, trois niveaux d'organisation) restent en vigueur. **Sens de « calibrer ».** Sans paramètres comportementaux au sens classique, calibrer désigne le choix des personas, des hypothèses actives et, le cas échéant, l'ajustement fin du modèle de langage (Q7). **Séparation.** Aucun pattern de validation n'entre dans une fonction de perte, ni dans le choix des personas, des hypothèses ou des prompts ; prompts et hypothèses actives sont gelés et datés avant tout run de validation (règle dure 11). Une hypothèse dont la portée touche un pattern de validation le déclare dans le registre (`patterns_concernes`, J64 (3)).
+Les règles de comparaison de l'ODD v1.0 (§1.3 : grandeurs sans unité, P1 qualitatif sur un seul foyer, trois niveaux d'organisation) restent en vigueur. **Sens de « calibrer ».** Sans paramètres comportementaux au sens classique, calibrer désigne le choix des personas, des hypothèses actives et, le cas échéant, l'ajustement fin du modèle de langage (Q7). **Séparation.** Aucun pattern de validation n'entre dans une fonction de perte, ni dans le choix des personas, des hypothèses ou des prompts ; prompts et hypothèses actives sont gelés et datés avant tout run de validation (règle dure 11). Une hypothèse dont le comportement décrit porte sur un pattern de validation le déclare dans le registre (champ `patterns`, J64 (3), J65) et est rapportée avec et sans elle.
 
 ### 1.4 Usage des patterns et fiche comportementale [À RÉDIGER — phase 6]
 
@@ -323,7 +323,7 @@ Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/
 
 ## Annexe C — Hypothèses comportementales
 
-Registre `config/hypotheses.yaml` (T-103). Chaque hypothèse : identifiant `H-nn`, titre, texte exact injecté dans le prompt, source et statut de vérification, nature (théorique ou observée), portée, patterns concernés, statut (proposée, active, inactive, retirée). La liste des hypothèses actives et leur empreinte sont enregistrées dans chaque run.
+Registre `config/hypotheses.yaml` (T-103, J65). Chaque hypothèse : identifiant `H-nn`, intitulé, texte exact injecté dans le prompt, citation (référence, passage localisé, statut de vérification), nature (théorique ou observée), portée (domaines de décision, bornes d'âge ; jamais un rôle), patterns concernés, statut (proposée, active, inactive, retirée), date et entrée du journal. Une hypothèse active exige une source vérifiée et localisée. La liste des hypothèses actives et leur empreinte (`active_hypotheses_hash`) sont enregistrées dans chaque run. Liste initiale : H-01 à H-04, toutes proposées (Q6).
 
 ## Annexe D — ⚑ Questions ouvertes
 

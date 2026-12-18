@@ -1,0 +1,352 @@
+# ODD v2 — La cellule familiale comme système multi-agents génératif × NTA
+
+**Modèle : version 2 — squelette (ticket T-102), non adopté**
+Squelette du 18 décembre 2026 · Protocole ODD (Grimm et al. 2020) pour le monde, extension ODD+D (Müller et al. 2013) pour la décision, extension ODD+LLM (Downes, Milletich & Hirst 2026) pour l'inférence
+Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master 2 MSDA, IIA, Université Iba Der Thiam de Thiès
+Références de conception : rapport de pré-soutenance n° 2 (5 décembre 2026) ; feuille de route v3 (`roadmap-memoire-implementation-validation.md`) ; journal `docs/DECISIONS.md` J56 à J64
+
+---
+
+## 0. Mode d'emploi du document
+
+### 0.1 Statut
+
+Ce document est un **squelette** : il fixe le plan de l'ODD v2, reprend ce qui est déjà décidé et marque ce qui reste à rédiger. Tant qu'il n'est pas adopté par l'auteur, l'ordre de priorité est celui de `CLAUDE.md` : feuille de route v3 (architecture) > ODD v1.0 `odd/ODD_modele_famille_SMA.md` (monde) > `docs/DECISIONS.md` > `specs/`. Une fois adopté, il devient la seule référence du modèle, et l'ODD v1.0 passe dans `odd/archive/`.
+
+**Critère de sortie** (repris du rapport n° 2) : un lecteur extérieur doit pouvoir réimplémenter le monde et l'échafaudage sans lire le code, et vérifier qu'un autre modèle de langage reproduit la fiche comportementale.
+
+### 0.2 Conventions
+
+Les conventions de l'ODD v1.0 (§0) sont reprises : **Choix** / *Alternatives écartées*, ⚑ **À TRANCHER**, **[À VÉRIFIER]**, traitements FIXÉ · DIRECT · CALIBRÉ · EXPLORÉ, amendements *(Amendement Jnn)*. S'y ajoutent les marques de statut des sections :
+
+| Marque | Sens |
+|---|---|
+| **[Repris v1.0 §x]** | Le texte de l'ODD v1.0 s'applique tel quel ; il sera recopié à l'adoption |
+| **[Proposé]** | Contenu tiré du rapport n° 2 ou de la feuille de route v3, à valider par l'auteur |
+| **[À RÉDIGER — phase n]** | Section vide ; à écrire avant le code de la phase indiquée (règle dure 9) |
+
+Un document unique, balisé par couche : **monde** (ODD), **esprits** (ODD+D), **inférence** (ODD+LLM), **population** et **témoin**. *(D-25 étendue, J63.)*
+
+### 0.3 Correspondance des sous-modèles v1.0 → v2
+
+| v2 | Sous-modèle v2 | Couche | Origine v1.0 | Statut |
+|---|---|---|---|---|
+| SM1 | Vieillissement et profils d'échafaudage | Monde | SM1 (maturation) | Vieillissement repris ; échafaudage [À RÉDIGER — phase 2] (Q12) |
+| SM2 | Environnement : emploi, chocs, prix, transferts publics | Monde | SM2 | [Repris v1.0 SM2] |
+| SM3 | Santé et capacité de travail | Monde | SM3 | [Repris v1.0 SM3] |
+| SM4 | Besoins, exigences, satisfaction | Monde | SM4 | [Repris v1.0 SM4] |
+| SM5 | Perception filtrée par l'âge et le statut | Monde | SM5 | [Repris v1.0 SM5] |
+| SM6 | Exécution des actions et des plans, refus motivés, déclencheurs | Monde | SM11 ; exécution du gabarit de SM10 | [À RÉDIGER — phase 1] (J64 (1)) |
+| SM7 | Institutions du foyer (quatre règles) | Monde | SM10 (décision du chef), SM18 (sphères séparées) | [À RÉDIGER — phase 4] (Q4) |
+| SM8 | Parenté, entraide, tontines | Monde | — (D-23, rouverte) | [À RÉDIGER — phase 7] (Q5) |
+| SM9 | Épargne, actifs, dette | Monde | SM12 | [Repris v1.0 SM12] |
+| SM10 | Ledger et invariants | Monde | SM13 | [Repris v1.0 SM13] ; invariants entre foyers [À RÉDIGER — phase 7] |
+| SM11 | NTA, comptes observés (transferts comportementaux) | Monde | SM14 | [Repris v1.0 SM14] (J49) |
+| SM12 | NTA, imputation (règle du manuel) | Monde | SM15 | [Repris v1.0 SM15] |
+| SM13 | Esprit générique et cycle cognitif | Esprits | SM6–SM7 (remplacés) | [À RÉDIGER — phase 2] |
+| SM14 | Mémoire et réflexion | Esprits | SM8 (remplacé) | [À RÉDIGER — phase 5] |
+| SM15 | Appraisal | Esprits | SM16 (remplacé), SM17 (abandonné pour `LLMMind`) | [À RÉDIGER — phase 5] |
+| SM16 | Délibération et plans compilés | Esprits | SM9 (remplacé) | [À RÉDIGER — phase 1 pour le format, phase 2 pour `LLMMind`] |
+| SM17 | Négociation du foyer | Esprits | SM10 [V2] (poids de négociation) | [À RÉDIGER — phase 4] |
+| SM18 | Inférence : prompts, client, validation des sorties, reprise et repli, journal | Inférence | — | [À RÉDIGER — phase 2] |
+| SM19 | Population de foyers EHCVM | Population | SM20 (population) | [Repris v1.0 SM20, §5.2] ; personas [À RÉDIGER — phase 7] |
+| SM20 | Ajustement fin du modèle de langage (optionnel) | Population | — | [À RÉDIGER — phase 8] |
+| SM21 | Esprit à règles témoin `RuleMind` | Témoin | SM6 (satisficing), SM10 (choix du gabarit) ; SM7–SM9, SM16–SM19 non implémentés | [À RÉDIGER — phase 1] (J57, J64 (1)) |
+
+Le sous-modèle SM17 de la v1.0 (modulation du profil cognitif par l'affect) n'a pas d'équivalent pour `LLMMind` : l'appraisal est produit et stocké par l'esprit, et le monde ne le lit pas (règle dure 7, D-17 remplacée).
+
+---
+
+## 1. Purpose and patterns
+
+### 1.1 Question à laquelle le modèle répond [Proposé]
+
+> Comment une architecture multi-agents dont les décisions sont produites par des modèles de langage, dans un monde comptable déterministe, produit-elle des flux économiques dont la mesure NTA reproduit les signatures par âge observées ? Et comment la négociation familiale et l'entraide entre foyers façonnent-elles ces flux ?
+
+**Type de modèle.** Modèle de compréhension et de mesure, pas de prévision : aucune trajectoire simulée n'est présentée comme une projection du Sénégal réel. Le modèle de langage est traité comme un **instrument**, caractérisé par une fiche comportementale (§1.4), et chaque résultat se lit contre le témoin satisficing, à conditions initiales et chocs identiques (J57).
+
+### 1.2 Sous-questions du mémoire [Proposé]
+
+| Sous-question | Élément du modèle qui y répond | Sous-modèles |
+|---|---|---|
+| **SQ1** (reformulée) — « Quelle architecture d'agent générique, dont la décision est produite par un modèle de langage, permet de représenter des membres aussi différents qu'un bébé et un adulte par le seul paramétrage de son échafaudage cognitif, et dans quelle mesure ce paramétrage produit-il la gradation cognitive attendue ? » | Un seul `PersonAgent`, un seul esprit générique, un profil d'échafaudage par âge ; la gradation réactif → délibératif est une **hypothèse testée** (phase 6), plus une propriété garantie par construction | SM1, SM5, SM13, SM16 |
+| **SQ2** (précisée) — Articuler le « dur » et le « mou » | Le dur est calculé par le monde ; le mou est généré dans un schéma (BDI, satisficing, appraisal comme grammaire de sortie) ; ils se rencontrent à l'interface actions / observations | SM6, SM13–SM17 |
+| **SQ3** — Réinterpréter les NTA à l'échelle du foyer | Ledger et couche NTA à deux modules, identités vérifiées à chaque pas ; transferts intra-foyer issus de la négociation | SM9–SM12, SM7, SM17 |
+| **SQ4** (précisée) — Phénomènes au passage à la population | Émergence par interaction entre foyers reliés (parenté, entraide, tontines) — réponse à la question Q1 du rapport n° 1 | SM8, SM19 |
+
+⚑ La formulation exacte de SQ2 et SQ4 est à reprendre du mémoire.
+
+### 1.3 Patterns [Proposé — répartition à valider (Q10)]
+
+| # | Pattern | Niveau | Rôle |
+|---|---|---|---|
+| P1 | Âges de bascule et forme du déficit du cycle de vie par âge | Population | Calibration |
+| P2 | Profil du revenu du travail par âge | Population | Calibration |
+| P3 | Profil de la consommation privée par âge | Population | Calibration |
+| P4 | Transferts privés par âge ; ratio de revenu femmes/hommes | Population | Validation |
+| P5 | Distribution du ratio dette/revenu entre foyers | Population | Validation |
+| P6 | Reste-à-vivre et pauvreté | Foyer / population | Validation |
+| P7 | Trajectoires intergénérationnelles | Foyer | Exploratoire, jamais une cible |
+| P8 | Scolarisation des 6–15 ans selon le niveau de vie et les chocs | Foyer | Validation |
+| P9 | Hiérarchie des réponses d'un foyer à un choc | Foyer | Validation |
+| P10 | Scolarisation par âge et sexe, âge de sortie de l'école | Individu | Validation |
+| P11 | Stratégies d'adaptation déclarées face à un choc, sur les ménages réservés de l'EHCVM | Ménage | Validation |
+
+Les règles de comparaison de l'ODD v1.0 (§1.3 : grandeurs sans unité, P1 qualitatif sur un seul foyer, trois niveaux d'organisation) restent en vigueur. **Sens de « calibrer ».** Sans paramètres comportementaux au sens classique, calibrer désigne le choix des personas, des hypothèses actives et, le cas échéant, l'ajustement fin du modèle de langage (Q7). **Séparation.** Aucun pattern de validation n'entre dans une fonction de perte, ni dans le choix des personas, des hypothèses ou des prompts ; prompts et hypothèses actives sont gelés et datés avant tout run de validation (règle dure 11). Une hypothèse dont la portée touche un pattern de validation le déclare dans le registre (`patterns_concernes`, J64 (3)).
+
+### 1.4 Usage des patterns et fiche comportementale [À RÉDIGER — phase 6]
+
+Reprend les trois usages du POM de l'ODD v1.0 (§1.4 : filtre de conception, comparaison de structures, ensemble acceptable), avec le tableau sous-modèle → patterns réécrit pour SM1–SM21. Ajoute la **fiche comportementale** du modèle de langage : banc fixe de situations contrôlées (un facteur varié à la fois), répétitions et reformulations, surfaces de réponse, seuils de bascule, variabilité, sensibilité aux formulations ; même banc pour `RuleMind`.
+
+---
+
+## 2. Entities, state variables, and scales
+
+### 2.1 Entités [Proposé]
+
+| Entité | Variables (résumé) | Couche |
+|---|---|---|
+| `PersonAgent` (personne) | Âge en mois, sexe, statut, éducation, santé, revenu du travail, consommation et satisfaction par besoin | Monde |
+| Esprit (`Mind`) | Persona figée, profil d'échafaudage ; croyances, désirs, intentions ; mémoire et leçons ; dernier appraisal ; plan courant. **Pas d'esprit pour le bébé** : ses besoins sont lus par un parent | Esprits |
+| `HouseholdAgent` (foyer) | Trésorerie, actifs, dette, règle institutionnelle, poids de négociation | Monde |
+| Réseau | Liens de parenté entre foyers, tontines, historique des demandes d'aide | Monde (phase 7) |
+| Environnement (`FamilyModel`) | Salaires, emploi, chocs de santé, prix, transferts publics, scénarios | Monde |
+| `Ledger` | Journal en partie double de tout mouvement de valeur | Monde |
+
+Le rôle (père, mère…) reste une étiquette d'initialisation et d'observation, jamais une clé de comportement, ni dans le monde ni dans l'esprit (règle dure 1). Un esprit est rattaché à une personne ; il n'est pas un agent Mesa distinct ⚑ (à confirmer en phase 2).
+
+### 2.2 Variables d'état de `PersonAgent` [Repris v1.0 §2.2, amendé]
+
+Variables économiques, physiques et de satisfaction de l'ODD v1.0 §2.2. Les variables cognitives et affectives de la v1.0 (`last_choice`, `aspiration`, `beliefs`, `desires`, `intention`, `memory`, `emotions`, `mood`) quittent la personne : elles appartiennent à l'esprit (§2.3), sauf pour le témoin, qui garde les siennes (SM21).
+
+### 2.3 Variables d'état de l'esprit [À RÉDIGER — phase 2]
+
+Persona (identité observée, normes et hypothèses actives, consigne cognitive), profil d'échafaudage courant, état BDI (croyances, désirs, intentions), mémoire épisodique et leçons de réflexion (phase 5), dernier appraisal (phase 5), plan courant (SM16). Le monde ne lit aucune de ces variables (règle dure 7).
+
+### 2.4 Profil d'échafaudage par âge [À RÉDIGER — phase 2 ; valeurs : Q12]
+
+Remplace le calendrier de maturation de l'ODD v1.0 §2.3 (D-02 conservée : ancres interpolées, contenu cognitif persistant). Paramètres annoncés par la feuille de route v3 : perception, taille de la mémoire, actions possibles, profondeur de délibération (nombre d'options examinées, horizon en mois), fréquence de réflexion, température tirée de l'impulsivité. **Maturation de l'échafaudage, pas de la persona** : la persona ne change pas avec l'âge ; ce sont les bornes de l'esprit qui changent. ⚑ Chaque valeur est à trancher avant la construction des esprits, avec une justification tirée de la littérature sur le développement (Q12) ; l'arrondi des paramètres entiers est à revoir (D-03, J63).
+
+### 2.5 Variables d'état de `HouseholdAgent` [Repris v1.0 §2.4, amendé]
+
+Variables de l'ODD v1.0 §2.4, plus la **règle institutionnelle** du foyer (SM7) et les poids de négociation (SM17). `last_template` et `alloc_log` ne concernent que le témoin.
+
+### 2.6 Réseau entre foyers [À RÉDIGER — phase 7] (Q5)
+
+### 2.7 Variables globales de l'environnement [Repris v1.0 §2.5]
+
+### 2.8 Échelles [Repris v1.0 §2.6]
+
+Pas mensuel ; 240 pas (20 ans) ; FCFA constants de 2021 ; pas d'espace.
+
+---
+
+## 3. Process overview and scheduling
+
+### 3.1 Déroulé d'un pas de temps t [Proposé — détail à rédiger en phase 1]
+
+Repris du rapport n° 2 (§3) ; la position exacte de chaque étape face aux TEMPS 0 à 3 de l'ODD v1.0 reste à écrire (D-06 rouverte) :
+
+```
+MONDE        vieillissement, mise à jour des profils d'échafaudage (SM1), chocs (SM2–SM3),
+             encaissement des revenus de t−1, perception (SM5)
+DÉCLENCHEURS le monde repère les déclencheurs de délibération (choc, rentrée, refus…) ;
+             sans déclencheur, les plans en cours s'appliquent (SM6, SM16)
+ESPRITS      délibérations du mois envoyées en lot à l'inférence, tous foyers confondus (SM18) ;
+             tours de négociation d'un même foyer séquentiels (SM17, SM7)
+ACTIONS      exécution des actions et des plans, refus motivés (SM6), écritures du Ledger
+CLÔTURE      invariants (SM10), couche NTA (SM11, SM12), mémoire (SM14)
+```
+
+**Règle fermée maintenue** : aucun agent ne consomme avant la décision d'allocation du foyer.
+
+### 3.2 Simultané, séquentiel, par lots [À RÉDIGER — phase 2]
+
+Ordonnancement par lots : collecte des délibérations du mois, résolution groupée, application. L'ordre de résolution d'un lot ne doit pas changer la trajectoire (graine par requête, rejeu).
+
+### 3.3 Convention temporelle des revenus [Repris v1.0 §3.3]
+
+### 3.4 Les quatre boucles de rétroaction [Proposé]
+
+| Boucle | Chemin |
+|---|---|
+| **B1 économique** | action → revenus et dette → négociation |
+| **B2 cognitive** | résultat → mémoire → réflexion → plan |
+| **B3 affective** | contrainte → appraisal → délibération plus courte → contrainte |
+| **B4 sociale** | refus d'aide → mémoire du foyer sollicité → réciprocité future |
+
+---
+
+## 4. Design concepts
+
+### 4.1 Les onze concepts [Proposé]
+
+| Concept | Dans ce modèle |
+|---|---|
+| Principes | Cycle de vie économique (NTA) · agents de langage (CoALA, Sumers et al. 2024) · BDI, satisficing et appraisal comme structure de sortie · ménage non unitaire |
+| Émergence | LCD par membre, transferts intra et inter-foyers, dette, scolarisation, pouvoir de négociation |
+| Adaptation | Actions, plans, négociation, demandes et réponses d'aide |
+| Objectifs | Formulés par l'esprit, sous des seuils d'aspiration déclarés |
+| Apprentissage | Leçons tirées par réflexion périodique ; poids du modèle inchangés pendant la simulation. ⚑ Au sens d'ODD, apprentissage individuel, ce que l'ODD v1.0 excluait (Q11) |
+| Prédiction | Anticipations formulées par l'esprit sur un horizon borné par l'âge |
+| Perception | Filtrée par l'âge et le statut (SM5) |
+| Interaction | Messages typés dans le foyer ; demandes d'aide et tontines entre foyers |
+| Stochasticité | Chocs par flux aléatoires séparés (ODD v1.0 §4.1, conservé) ; échantillonnage du modèle de langage avec une graine par requête, tirée du flux `inference`, et un journal rejouable (règle dure 8) |
+| Collectifs | Foyer, tontines et réseau de parenté, imposés à l'initialisation |
+| Observation | Variables d'état, Ledger, NTA ; pour chaque décision : prompt, réponse, plan et messages (tables `llm_calls`, `plans`, `messages`, `memories`) |
+
+### 4.2 ODD+D — les six questions sur la décision [À RÉDIGER — phase 2]
+
+| Question | Réponse (ébauche, à rédiger) |
+|---|---|
+| Quelle théorie de la décision ? | Politique générée par un modèle de langage conditionné par une persona, une situation et des hypothèses déclarées, dans un schéma de sortie BDI ; comparée à un satisficing explicite (SM21). Cette réponse est la moins déterminée de l'ODD, et l'écrire ainsi |
+| Quelle rationalité ? | ⚑ |
+| D'où viennent les préférences ? | ⚑ Persona (observée), hypothèses du registre (théoriques), modèle de langage (implicite) |
+| Quelle information ? | Perception filtrée par l'âge et le statut (SM5) ⚑ |
+| Comment l'hétérogénéité est-elle représentée ? | Profil d'échafaudage par âge, dotations, statut, persona ; un seul esprit générique ⚑ |
+| Apprentissage ou adaptation ? | Réflexion périodique (Q11) ⚑ |
+
+---
+
+## 5. Initialization
+
+### 5.1 Foyer stylisé [Repris v1.0 §5.1, amendé]
+
+Cas de référence : père de 48 ans, mère de 42 ans, aîné de 21 ans, adolescent de 15 ans, enfant de 8 ans, bébé d'un an. Valeurs et règles de l'ODD v1.0 §5.1. ⚑ Initialisation des esprits (persona, échafaudage, état BDI initial, mémoire vide) [À RÉDIGER — phase 2].
+
+### 5.2 Population et personas [À RÉDIGER — phase 7]
+
+Population tirée de l'EHCVM avec les compositions réelles des ménages (ODD v1.0 §5.2). Les personas sont produites par du code à partir des variables de l'enquête, **jamais par le modèle de langage** ; personas synthétiques, simulations marquées « illustratives », tant que les microdonnées ne sont pas disponibles (Q8).
+
+---
+
+## 6. Input data [Repris v1.0 §6, amendé]
+
+Sources de l'ODD v1.0 §6, plus :
+
+| Source | Usage | Remarque |
+|---|---|---|
+| Registre `config/hypotheses.yaml` | Hypothèses comportementales injectées dans les prompts (C4, J59) : identifiant, texte exact, source, portée, statut, patterns concernés | Liste initiale à valider (Q6) ; aucune hypothèse sourcée sur les données d'un pattern de validation (J64 (3)) |
+| Gabarits `config/prompts/*.j2` | Texte des prompts, versionné, empreinte dans `run.json` | Gelés et datés avant tout run de validation |
+| Poids du modèle de langage | Modèle à poids ouverts, identifiant exact et version dans `config/inference.yaml` (C6, J61) | Modèle proposé : Qwen3-8B (Q9) |
+| EHCVM, module chocs | Personas ; paires situation → stratégies pour l'ajustement fin ; un tiers des ménages réservé à la validation (P11) | Accès à obtenir (Q8) ; le dépôt ne contient que le rapport de l'édition 2018/2019 (J64 (4)) |
+
+---
+
+## 7. Submodels
+
+### 7.1 Monde (ODD)
+
+#### SM1 — Vieillissement et profils d'échafaudage
+Vieillissement : [Repris v1.0 SM1]. Profil d'échafaudage : [À RÉDIGER — phase 2] (§2.4, Q12).
+
+#### SM2 — Environnement [Repris v1.0 SM2]
+
+#### SM3 — Santé et capacité de travail [Repris v1.0 SM3]
+
+#### SM4 — Besoins, exigences et satisfaction [Repris v1.0 SM4]
+
+#### SM5 — Perception [Repris v1.0 SM5]
+Le `Percept` devient l'observation transmise à l'esprit ; sa sérialisation dans le prompt relève de SM18.
+
+#### SM6 — Exécution des actions et des plans [À RÉDIGER — phase 1]
+À écrire avant T-111 et T-112 : le **langage d'actions** (actions typées, sans montant, avec leur schéma JSON), la traduction de chaque action en écritures du Ledger par l'exécuteur, les **refus motivés** (action impossible, ressources insuffisantes) et leur retour à l'esprit, l'application des plans compilés, la **détection des déclencheurs** de délibération. Reprend les écritures de l'ODD v1.0 SM11 et l'exécution comptable du gabarit de SM10. ⚑ Bloqué par J64 (1) : le choix d'un gabarit G1–G6 est-il une action exécutée par le monde, ou une heuristique du témoin compilée en actions plus fines ?
+
+#### SM7 — Institutions du foyer [À RÉDIGER — phase 4] (Q4)
+Quatre règles : chef arbitre, sphères séparées, négociation collective, foyer étendu. Proposition : « chef arbitre » comme règle de référence, les trois autres en scénarios. La règle devient un facteur expérimental.
+
+#### SM8 — Parenté, entraide, tontines [À RÉDIGER — phase 7] (Q5)
+Liens de parenté, `SOLLICITER` / `RÉPONDRE`, puis tontines.
+
+#### SM9 — Épargne, actifs et dette [Repris v1.0 SM12]
+
+#### SM10 — Ledger et invariants [Repris v1.0 SM13]
+Invariants des transferts entre foyers : [À RÉDIGER — phase 7].
+
+#### SM11 — Couche NTA, module `accounts` [Repris v1.0 SM14] (J49)
+
+#### SM12 — Couche NTA, module `imputation` [Repris v1.0 SM15]
+
+### 7.2 Esprits (ODD+D)
+
+#### SM13 — Esprit générique et cycle cognitif [À RÉDIGER — phase 2]
+Un seul esprit générique ; point polymorphe unique `Mind.deliberate()` (règle dure 2), deux implémentations : `LLMMind` et `RuleMind` (SM21). Entrée : observation (SM5), persona, profil d'échafaudage, plan courant, déclencheur ; sortie : actions typées et plan compilé (SM16), jamais un montant (règle dure 4).
+
+#### SM14 — Mémoire et réflexion [À RÉDIGER — phase 5]
+Mémoire épisodique (récence, importance, pertinence), réflexion tous les 6 ou 12 mois selon l'âge ⚑ (Q12), leçons réinjectées dans les prompts suivants.
+
+#### SM15 — Appraisal [À RÉDIGER — phase 5]
+Schéma d'appraisal produit par l'esprit et stocké dans son état ; le monde ne le lit jamais (règle dure 7). Dimensions : ⚑ (D-18 rouverte).
+
+#### SM16 — Délibération et plans compilés [À RÉDIGER — phase 1 (format), phase 2 (`LLMMind`)]
+Après une délibération, l'esprit écrit un plan sous forme de règles, que le monde applique jusqu'au prochain déclencheur. Format des plans et leur validation (`protocol/plans.py`, T-114).
+
+#### SM17 — Négociation du foyer [À RÉDIGER — phase 4]
+Messages typés `DEMANDER`, `PROPOSER`, `ACCEPTER`, `REFUSER`, `CÉDER`, `CONDITIONNER` ; tours séquentiels dans un foyer ; règle de clôture selon l'institution (SM7).
+
+### 7.3 Inférence (ODD+LLM)
+
+#### SM18 — Prompts, client, validation des sorties, reprise et repli, journal [À RÉDIGER — phase 2]
+Plan imposé par ODD+LLM :
+
+| Bloc | Contenu à rédiger |
+|---|---|
+| A. Architecture cognitive | Place du modèle de langage dans le cycle de SM13 ; ce qui est généré, ce qui est calculé |
+| B. Identité | Persona : blocs, origine déclarée de chaque ligne (observée, théorique, calculée), figée à l'initialisation ; aucun attribut sans rôle dans les sous-modèles |
+| C. Configuration d'inférence | Fournisseur, modèle et version, date, température, top-p, nombre maximal de jetons, graine par requête (flux `inference`), mode réflexion désactivé (`config/inference.yaml`) |
+| D. Sous-modèle comportemental | Gabarits de prompts in extenso (Annexe E), ordre des blocs, schéma JSON de sortie, sortie contrainte, reprise unique, repli journalisé sur `RuleMind` |
+| E. Validation | Taux de sorties valides au premier essai, taux de repli (alerte au-delà de 1 % des décisions), robustesse aux prompts, au modèle et aux personas, cohérence temporelle, fuite de connaissances |
+
+Journal : modes `live`, `record`, `replay` ; empreinte de chaque appel (prompt, paramètres, graine, réponse) ; en mode `replay`, même graine → trajectoire identique au bit près, sans réseau ni GPU (règles dures 8, 13, 15, 16).
+
+### 7.4 Population
+
+#### SM19 — Population de foyers EHCVM [Repris v1.0 SM20 (population) et §5.2] ; personas [À RÉDIGER — phase 7]
+
+#### SM20 — Ajustement fin (optionnel) [À RÉDIGER — phase 8]
+Ajustement fin LoRA sur les paires situation → stratégies du module chocs de l'EHCVM, un tiers des ménages réservé à la validation (P11).
+
+### 7.5 Témoin
+
+#### SM21 — Esprit à règles `RuleMind` [À RÉDIGER — phase 1]
+Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63).
+
+---
+
+## Annexe A — Registre des décisions
+
+Registre D-01 à D-25 (`docs/DECISIONS.md` §0) et son statut face à l'architecture à agents LLM (§7, J63) ; décisions de cadrage C1–C6 (J56 à J61) ; branche de sauvegarde (J62).
+
+## Annexe B — Architecture logicielle
+
+Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`).
+
+## Annexe C — Hypothèses comportementales
+
+Registre `config/hypotheses.yaml` (T-103). Chaque hypothèse : identifiant `H-nn`, titre, texte exact injecté dans le prompt, source et statut de vérification, nature (théorique ou observée), portée, patterns concernés, statut (proposée, active, inactive, retirée). La liste des hypothèses actives et leur empreinte sont enregistrées dans chaque run.
+
+## Annexe D — ⚑ Questions ouvertes
+
+| # | Question | Proposition (rapport n° 2) | Phase concernée |
+|---|---|---|---|
+| Q2 | Objet du mémoire : la famille mesurée par les NTA, ou la méthode de simulation générative | La famille, avec un chapitre méthodologique sur la validation des agents LLM | Rédaction |
+| Q3 | Périmètre | Foyer stylisé, puis 20 à 100 foyers EHCVM reliés ; 1 000 foyers en perspective | 7 |
+| Q4 | Règle institutionnelle de référence | « Chef arbitre » ; les trois autres en scénarios | 4 |
+| Q5 | Réseau entre foyers dès la première version | Réseau minimal (parenté, demandes d'aide), tontines ensuite | 7 |
+| Q6 | Liste initiale des hypothèses et sources | Registre `config/hypotheses.yaml`, statut « proposée » (T-103) | 2 |
+| Q7 | Statut de la calibration | Choix des personas, des hypothèses actives et de l'ajustement fin, sans pattern de validation | 9 |
+| Q8 | Accès au module chocs de l'EHCVM | Demande à l'ANSD ; personas synthétiques en attendant | 8 |
+| Q9 | Modèle de langage | Qwen3-8B, sans mode réflexion ; un second modèle ouvert pour la robustesse | 3 |
+| Q10 | Répartition des patterns, gel des prompts et des hypothèses, tolérances | Gel daté avant tout run de validation ; tolérances à fixer | 9 |
+| Q11 | Réflexion périodique = apprentissage individuel au sens d'ODD | À valider | 5 |
+| Q12 | Paramètres d'échafaudage par âge | Trancher chaque valeur avant la construction des esprits, avec une justification tirée de la littérature | 2 |
+| Q13 | Cohorte fixe sur vingt ans | Cohorte fixe pour le foyer stylisé ; départ de l'aîné dans la version en réseau | 7 |
+| J64 | Points signalés par le journal : gabarits et langage d'actions ; lots L4b, L5, L6 ; hypothèses et patterns de validation ; édition de l'EHCVM | — | 0–2 |
+
+Restent ouvertes, reprises de l'ODD v1.0 (Annexe D) : Q-B (travail domestique), Q-C (sexes), Q-D (secteur et statut à t = 0), Q-E (critères du chef, pour le témoin), Q-F (tolérances), Q-G (travail des moins de 15 ans), Q-H (mois de rentrée), Q-J (gel de la répartition des patterns), Q-K (fréquence des chocs de santé), Q-L (TVA dans les NTA), Q-M (paramètres de la V2 du témoin), Q-N (cohérence des valeurs provisoires).
+
+## Annexe E — Prompts in extenso [À RÉDIGER — phase 2]
+
+---
+
+*Fin du squelette — ODD v2, 18 décembre 2026.*

@@ -4,6 +4,8 @@
 Brouillon de travail du 15 novembre 2026 · Protocole ODD (Grimm et al. 2020) + extension ODD+D pour la décision (Müller et al. 2013)
 Auteur du modèle : Cheikh Ahmadou Tidiani TOP — Master Data Science & IA, Université Iba Der Thiam de Thiès
 
+> **Statut depuis le 2026-12-05 (journal J56 à J63).** Architecture à agents LLM (feuille de route v3) : ce document reste la référence du **monde** (SM1–SM5, SM11–SM15, population de SM20) jusqu'à l'adoption de l'ODD v2 (`odd/ODD_v2_squelette.md`). SM6–SM10 et SM16–SM19 ne régissent plus que l'esprit témoin `RuleMind`. Correspondance des sous-modèles : ODD v2 §0.3. L'Annexe C (architecture logicielle) est remplacée par la section 3 de la feuille de route v3.
+
 ---
 
 ## 0. Mode d'emploi du document

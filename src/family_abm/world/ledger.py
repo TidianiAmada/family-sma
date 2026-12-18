@@ -16,7 +16,7 @@ from decimal import Decimal
 
 from family_abm.core.errors import LedgerError
 from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step
-from family_abm.economy.accounts import (
+from family_abm.world.accounts import (
     ALLOWED,
     BENEFICIARY_REQUIRED_CATEGORIES,
     HOUSEHOLD_ACCOUNTS,

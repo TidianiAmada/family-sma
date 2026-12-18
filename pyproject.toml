@@ -82,7 +82,7 @@ markers = [
 ]
 
 # --------------------------------------------------------------------------- import-linter
-# Contrats de couches : 01_ARCHITECTURE §3. Vérifiés par `uv run lint-imports`.
+# Contrats de couches : 01_ARCHITECTURE §3, feuille de route v3 §3–4 (T-110). Vérifiés par `uv run lint-imports`.
 [tool.importlinter]
 root_package = "family_abm"
 include_external_packages = true
@@ -96,6 +96,7 @@ source_modules = [
     "family_abm.decision",
     "family_abm.cognition",
     "family_abm.economy",
+    "family_abm.world",
 ]
 forbidden_modules = ["family_abm.nta", "family_abm.analysis"]
 
@@ -121,10 +122,32 @@ forbidden_modules = ["family_abm.cognition.appraisal"]
 
 [[tool.importlinter.contracts]]
 id = "C6"
-name = "C6: L'économie ne dépend ni de la décision ni des agents"
+name = "C6: Le monde ne dépend ni des esprits, ni des agents, ni des gabarits du chef"
+type = "forbidden"
+source_modules = ["family_abm.world"]
+forbidden_modules = [
+    "family_abm.decision",
+    "family_abm.cognition",
+    "family_abm.agents",
+    "family_abm.economy",
+    "family_abm.model",
+    "family_abm.io",
+]
+
+[[tool.importlinter.contracts]]
+id = "C7"
+name = "C7: Les gabarits du chef ne dépendent ni de la décision ni des agents"
 type = "forbidden"
 source_modules = ["family_abm.economy"]
 forbidden_modules = ["family_abm.decision", "family_abm.agents"]
+
+[[tool.importlinter.contracts]]
+id = "C8"
+name = "C8: Règle 4 : décision, cognition et gabarits n'écrivent pas au Ledger"
+type = "forbidden"
+source_modules = ["family_abm.decision", "family_abm.cognition", "family_abm.economy"]
+forbidden_modules = ["family_abm.world.ledger", "family_abm.world.actions", "family_abm.world.finance"]
+# agents/ en est exclu jusqu'à T-112 : budget.py et household.py écrivent encore au Ledger.
 
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/

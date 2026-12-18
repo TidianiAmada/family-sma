@@ -636,7 +636,8 @@ class HypothesisNature(StrEnum):
 
 
 class RegistryModel(BaseModel):
-    """Base des registres hors arbre de simulation : immuable, clés inconnues refusées."""
+    """Base sans ``provenance`` ni ``source`` (le champ ``citation`` en tient lieu) pour le
+    registre des hypothèses : immuable, clés inconnues refusées."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 

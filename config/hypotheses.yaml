@@ -54,7 +54,8 @@ hypotheses:
     decision: J65
     note: >-
       Référence complète déjà donnée par J41 et l'ODD v1.0 (SM6) ; le passage cité (seuil
-      d'aspiration au lieu de la recherche du maximum) reste à localiser.
+      d'aspiration au lieu de la recherche du maximum) reste à localiser. Recoupe le satisficing du témoin
+      RuleMind (J65 (5)) : à trancher avant toute activation.
 
   - id: H-02
     title: Persistance des intentions
@@ -103,7 +104,8 @@ hypotheses:
     decision: J65
     note: >-
       Citée par l'ODD v1.0 (SM6, actualisation quasi-hyperbolique du témoin). Concerne P5
-      (dette / revenu, validation).
+      (dette / revenu, validation). Recoupe l'actualisation quasi-hyperbolique du témoin (J65 (5)) :
+      à trancher avant toute activation.
 
   - id: H-04
     title: Influence liée aux ressources apportées

@@ -10,10 +10,10 @@ from family_abm.core.types import NeedKind, Sector, Status, q
 from family_abm.decision import domains
 from family_abm.decision.domains import DemandLevel
 from family_abm.decision.engine import EffectiveCognitiveProfile
-from family_abm.decision.perception import Percept
 from family_abm.decision.satisficing import SatisficingEngine
 from family_abm.economy import allocation
 from family_abm.economy.allocation import MemberDemand, Outlook, TemplateParams
+from family_abm.world.perception import Percept
 
 F, OTHER, HEALTH = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH
 REQUIRED = {F: q(1000), OTHER: q(500), HEALTH: q(100)}

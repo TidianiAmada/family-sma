@@ -27,7 +27,7 @@ Reprise intégrale de la feuille de route §19, Fiche 3. **Implémentation :** `
 - **LITTÉRATURE :** comptabilité en partie double (standard) ; UN NTA Manual (2013) pour la nomenclature des flux — à vérifier pour la table de correspondance des catégories.
 - **JUSTIFICATION :** les identités deviennent des agrégations sur le journal ; une fuite est localisable à l'écriture près (pas, compte, catégorie) ; les tests d'injection prouvent que les invariants détectent les fautes.
 - **HYPOTHÈSE IMPLICITE :** toutes les grandeurs NTA utiles sont des flux monétaires observables dans le modèle (le temps domestique, NTTA, est traité à part).
-- **IMPLÉMENTATION :** `economy/ledger.py`, `Decimal` quantifié à 0,01.
+- **IMPLÉMENTATION :** `world/ledger.py`, `Decimal` quantifié à 0,01.
 - **TEST :** somme globale des soldes = 0 ; cache = Ledger ; injection d'une écriture fautive ⇒ `InvariantViolation`.
 - **VALIDATION :** V-1/V-2.
 - **LIMITES :** coût mémoire du journal en population → collecte du Ledger désactivable au-delà de 100 foyers (invariants calculés en flux, sans stockage).

@@ -10,8 +10,8 @@ from hypothesis import strategies as st
 
 from family_abm.config.schemas import EconomicParams, SimulationConfig
 from family_abm.core.types import Sector, Sex, Status
-from family_abm.economy import environment
-from family_abm.economy.environment import EmploymentChange, EmploymentDraw, TransferDraw
+from family_abm.world import environment
+from family_abm.world.environment import EmploymentChange, EmploymentDraw, TransferDraw
 
 STAY = EmploymentDraw(transition=0.999, sector=0.5)  # aucune transition ne survient
 ALWAYS = EmploymentDraw(transition=0.0, sector=0.0)  # toute transition survient ; secteur informel

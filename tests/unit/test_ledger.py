@@ -6,7 +6,7 @@ import pytest
 
 from family_abm.core.errors import LedgerError
 from family_abm.core.types import NeedKind, q
-from family_abm.economy.accounts import (
+from family_abm.world.accounts import (
     ALLOWED,
     OPENING_STEP,
     AccountId,
@@ -14,7 +14,7 @@ from family_abm.economy.accounts import (
     FlowCategory,
     is_internal,
 )
-from family_abm.economy.ledger import Ledger, LedgerEntry
+from family_abm.world.ledger import Ledger, LedgerEntry
 
 K = AccountKind
 H = "h0001"

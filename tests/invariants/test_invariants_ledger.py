@@ -15,12 +15,12 @@ from tests.conftest import CONFIG_DIR
 from family_abm.config.loader import load_config
 from family_abm.core.errors import InvariantViolation
 from family_abm.core.types import NeedKind, q
-from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.economy.actions import accrue_labor_income
-from family_abm.economy.ledger import Ledger
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
 from family_abm.nta.invariants import InvariantChecker
+from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.world.actions import accrue_labor_income
+from family_abm.world.ledger import Ledger
 
 K = AccountKind
 H = "h0000"

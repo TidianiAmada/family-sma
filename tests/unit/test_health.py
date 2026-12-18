@@ -9,7 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from family_abm.config.schemas import HealthParams, SimulationConfig
-from family_abm.economy import health
+from family_abm.world import health
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARE = st.floats(min_value=0, max_value=1, allow_nan=False)

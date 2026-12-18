@@ -102,6 +102,15 @@ def test_unknown_key_is_refused(config_copy: Path) -> None:
         load_hypotheses(config_copy)
 
 
+def test_role_in_scope_is_refused(config_copy: Path) -> None:
+    """La portée ne connaît que des domaines et des âges, jamais un rôle (règle dure 1)."""
+    raw = _raw()
+    raw["hypotheses"][0]["scope"]["roles"] = ["mother"]
+    _write(config_copy, raw)
+    with pytest.raises(ConfigError, match="roles"):
+        load_hypotheses(config_copy)
+
+
 @pytest.mark.parametrize("bad_id", ["H1", "h-01", "H-", "HYP-01"])
 def test_malformed_id_is_refused(config_copy: Path, bad_id: str) -> None:
     raw = _raw()

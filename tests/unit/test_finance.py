@@ -3,9 +3,9 @@
 import pytest
 
 from family_abm.core.types import q
-from family_abm.economy import finance
-from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.economy.ledger import Ledger
+from family_abm.world import finance
+from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.world.ledger import Ledger
 
 H, P = "h0000", "h0000-p0"
 

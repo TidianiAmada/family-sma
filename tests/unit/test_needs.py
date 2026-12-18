@@ -6,7 +6,7 @@ import pytest
 
 from family_abm.config.schemas import Needs, SimulationConfig
 from family_abm.core.types import NeedKind
-from family_abm.economy import needs
+from family_abm.world import needs
 
 
 @pytest.fixture(scope="module")

@@ -1,4 +1,4 @@
-"""Perception bornée : l'objet ``Percept`` que lit le moteur de décision (ODD SM5).
+"""Perception bornée : l'objet ``Percept`` que lit l'esprit (ODD SM5).
 
 Seuils d'âge et de couverture lus dans ``profile_schedule.perception`` :
 

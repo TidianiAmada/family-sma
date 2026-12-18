@@ -319,7 +319,7 @@ Registre D-01 à D-25 (`docs/DECISIONS.md` §0) et son statut face à l'architec
 
 ## Annexe B — Architecture logicielle
 
-Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`).
+Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) et `world/actions.py` (primitives d'écriture de SM11 v1.0, à absorber par `world/executor.py` en T-112) ne figurent pas dans l'arborescence cible ⚑ (J66).
 
 ## Annexe C — Hypothèses comportementales
 

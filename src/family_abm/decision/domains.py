@@ -29,8 +29,6 @@ from enum import StrEnum
 from family_abm.config.schemas import AllocationSettings, HeadCriterion, Needs
 from family_abm.core.types import Money, NeedKind, PersonId, q
 from family_abm.decision.engine import Criterion, DecisionProblem
-from family_abm.decision.perception import Percept
-from family_abm.economy import needs as needs_model
 from family_abm.economy.allocation import (
     MemberDemand,
     MonthOutcome,
@@ -42,6 +40,8 @@ from family_abm.economy.allocation import (
     project,
     tiers,
 )
+from family_abm.world import needs as needs_model
+from family_abm.world.perception import Percept
 
 ZERO = Decimal(0)
 SCALED_NEEDS = (NeedKind.FOOD, NeedKind.OTHER)

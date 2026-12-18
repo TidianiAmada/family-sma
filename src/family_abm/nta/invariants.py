@@ -27,7 +27,7 @@ from decimal import Decimal
 from family_abm.agents.household import HouseholdAgent
 from family_abm.core.errors import InvariantViolation
 from family_abm.core.types import HouseholdId, Money, Step
-from family_abm.economy.accounts import (
+from family_abm.world.accounts import (
     INCOME_CATEGORIES,
     LIABILITY_ACCOUNTS,
     OUTLAY_CATEGORIES,
@@ -36,8 +36,8 @@ from family_abm.economy.accounts import (
     FlowCategory,
     is_internal,
 )
-from family_abm.economy.finance import owed
-from family_abm.economy.ledger import Ledger, LedgerEntry
+from family_abm.world.finance import owed
+from family_abm.world.ledger import Ledger, LedgerEntry
 
 RELATIVE_TOLERANCE = Decimal("1e-9")
 """ε relatif de l'ODD SM13, réservé aux identités NTA I3–I5 (J46) : 1e−9 × total des flux."""

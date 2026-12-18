@@ -51,12 +51,12 @@ from family_abm.core.types import (
 )
 from family_abm.decision.engine import DecisionEngine
 from family_abm.decision.satisficing import SatisficingEngine
-from family_abm.economy import environment, finance, health, needs
-from family_abm.economy.ledger import Ledger
 from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
 from family_abm.nta.invariants import InvariantChecker
+from family_abm.world import environment, finance, health, needs
+from family_abm.world.ledger import Ledger
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, étape, foyer ou None pour une étape globale)."""

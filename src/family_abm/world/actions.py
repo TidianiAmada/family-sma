@@ -9,8 +9,8 @@ passage ou sur la bourse, et le retour de l'allocation non dépensée (lot L4a).
 from decimal import ROUND_HALF_EVEN, Decimal
 
 from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step
-from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.economy.ledger import Ledger
+from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.world.ledger import Ledger
 
 
 def accrue_labor_income(

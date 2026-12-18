@@ -7,9 +7,9 @@ import pytest
 
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import RoleLabel, Sector, Sex, Status
-from family_abm.economy import environment
-from family_abm.economy.accounts import AccountKind, FlowCategory
 from family_abm.model.family_model import FamilyModel
+from family_abm.world import environment
+from family_abm.world.accounts import AccountKind, FlowCategory
 
 
 def test_initial_health_and_work_capacity(baseline_config: SimulationConfig) -> None:

@@ -15,7 +15,8 @@ from tests.conftest import CONFIG_DIR
 from family_abm.config.loader import load_config
 from family_abm.core.errors import LedgerError
 from family_abm.core.types import NeedKind, q
-from family_abm.economy.accounts import (
+from family_abm.model.family_model import FamilyModel
+from family_abm.world.accounts import (
     ALLOWED,
     LIABILITY_ACCOUNTS,
     OWN_ACCOUNT_SOURCES,
@@ -25,7 +26,6 @@ from family_abm.economy.accounts import (
     FlowCategory,
     is_internal,
 )
-from family_abm.model.family_model import FamilyModel
 
 K = AccountKind
 H = "h0000"

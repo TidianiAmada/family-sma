@@ -50,7 +50,7 @@ uv sync
 ```bash
 uv run pytest -q          # tests (unitaires, intégration, propriétés hypothesis)
 uv run mypy src/          # typage strict
-uv run lint-imports       # contrats de couches (C1–C4)
+uv run lint-imports       # contrats de couches (C1–C4, C6–C8 ; C5 : test d'architecture à venir)
 uv run ruff check src tests
 make check                # lint + typage + contrats + tests rapides
 ```
@@ -105,8 +105,8 @@ le monde en ODD, les esprits en ODD+D et l'inférence en ODD+LLM.
 
 | Chemin | Contenu |
 |---|---|
-| `src/family_abm/` | moteur : `core`, `config`, `agents`, `cognition`, `decision`, `economy`, `model`, `nta`, `io` |
-| `config/` | paramètres YAML (calendrier de maturation, foyer, environnement économique, besoins ; allocation du chef au lot L4) |
+| `src/family_abm/` | moteur : `core`, `config`, `world` (monde déterministe), `agents`, `decision` (futur témoin `RuleMind`), `cognition` (maturation, futur profil d'échafaudage), `economy` (gabarits du chef, à répartir), `model`, `nta`, `io` ; à venir : `protocol`, `minds`, `baseline`, `inference` |
+| `config/` | paramètres YAML (calendrier de maturation, foyer, environnement économique, besoins), registre des hypothèses comportementales (`hypotheses.yaml`) ; à venir : `inference.yaml`, `prompts/` |
 | `tests/` | `unit`, `integration`, `invariants` (propriétés), puis `architecture`, `regression`, `performance` |
 | `odd/` | ODD consolidé, seule référence du modèle ; `odd/archive/` : les quatre ODD par version |
 | `specs/` | spécifications complémentaires de l'ODD, en lecture seule, amendées par bandeau (ordre de lecture : `CLAUDE.md`) |

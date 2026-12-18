@@ -21,9 +21,10 @@ from family_abm.core.errors import AllocationError
 from family_abm.core.types import Money, NeedKind, Step, q
 from family_abm.decision import domains
 from family_abm.decision.engine import DecisionEngine, EffectiveCognitiveProfile
-from family_abm.economy import actions, allocation, finance, needs
-from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.economy import allocation
 from family_abm.economy.allocation import AllocationPlan, Outlook, TemplateParams
+from family_abm.world import actions, finance, needs
+from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 
 ZERO = Decimal(0)
 POOLED_INCOME = frozenset(

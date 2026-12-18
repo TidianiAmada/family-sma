@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from family_abm.config.schemas import PerceptionAges, SimulationConfig
-from family_abm.decision.perception import HouseholdView, household_signals
+from family_abm.world.perception import HouseholdView, household_signals
 
 CASH, DEBT = Decimal("50000.00"), Decimal("10000.00")
 

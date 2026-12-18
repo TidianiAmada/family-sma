@@ -1,7 +1,7 @@
 """États passifs des agents (ODD §2.2, §2.4).
 
 Tous les états sont des ``@dataclass(slots=True)`` mutables mais **passifs** : aucune
-méthode métier. La logique vit dans ``cognition/``, ``economy/`` et ``decision/``. Les
+méthode métier. La logique vit dans ``cognition/``, ``world/``, ``economy/`` et ``decision/``. Les
 champs V2/V3 portent leur valeur neutre tant que leur couche est inactive. Les champs
 ``*_cached`` sont des caches du ``Ledger`` (seule source de vérité), tenus à jour par
 abonnement et vérifiés par invariant à partir du lot L2.

@@ -7,9 +7,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from family_abm.core.types import q
-from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.economy.actions import accrue_labor_income, encash, pooled_share
-from family_abm.economy.ledger import Ledger
+from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.world.actions import accrue_labor_income, encash, pooled_share
+from family_abm.world.ledger import Ledger
 
 H, MOTHER = "h0001", "h0001-p1"
 CASH = AccountId(AccountKind.CASH, H)

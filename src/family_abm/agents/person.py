@@ -22,7 +22,7 @@ from family_abm.cognition.maturation import ProfileSchedule, ProfileValues, age_
 from family_abm.config.schemas import PerceptionAges
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import HouseholdId, Money, NeedKind, PersonId, RoleLabel, Sex, Step
-from family_abm.decision.perception import HouseholdView, Percept, household_signals
+from family_abm.world.perception import HouseholdView, Percept, household_signals
 
 
 class PersonAgent(mesa.Agent):

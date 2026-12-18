@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from decimal import Decimal
 
 from family_abm.core.types import HouseholdId, Money, PersonId, Step, q
-from family_abm.economy.accounts import OPENING_STEP, AccountId, AccountKind, FlowCategory
-from family_abm.economy.ledger import Ledger
+from family_abm.world.accounts import OPENING_STEP, AccountId, AccountKind, FlowCategory
+from family_abm.world.ledger import Ledger
 
 FINANCE = AccountId(AccountKind.FINANCE, None)
 LENDERS = AccountId(AccountKind.LENDERS, None)

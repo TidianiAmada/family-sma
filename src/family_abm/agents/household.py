@@ -33,11 +33,11 @@ from family_abm.core.types import (
 )
 from family_abm.decision import domains
 from family_abm.decision.engine import DecisionEngine, EffectiveCognitiveProfile
-from family_abm.decision.perception import HouseholdView
-from family_abm.economy import actions, environment, finance, health, needs
-from family_abm.economy.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.economy.allocation import AllocationPlan, MemberDemand
-from family_abm.economy.ledger import Ledger, LedgerEntry
+from family_abm.world import actions, environment, finance, health, needs
+from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
+from family_abm.world.ledger import Ledger, LedgerEntry
+from family_abm.world.perception import HouseholdView
 
 WORKING = frozenset({Status.EMPLOYED, Status.STUDENT_WORKER})
 ZERO = Decimal(0)

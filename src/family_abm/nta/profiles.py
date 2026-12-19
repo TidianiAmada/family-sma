@@ -16,7 +16,8 @@ from family_abm.core.types import MONTHS_PER_YEAR, HouseholdId, PersonId, Step
 from family_abm.nta.accounts import NTAStepRecord, TransferMatrix
 
 NORMALIZATION_AGES = (30, 49)
-"""Tranche d'âge de référence, bornes incluses (04 §2.10) : convention de mesure NTA."""
+"""Tranche d'âge de référence, bornes incluses : convention de mesure NTA (ODD v1.0 SM14,
+agrégation ; 04 §2.10)."""
 
 _COLUMNS: Mapping[str, Callable[[NTAStepRecord], Decimal]] = MappingProxyType(
     {

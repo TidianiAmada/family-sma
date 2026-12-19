@@ -6,8 +6,8 @@
 
 | ID | Règle | Gravité | Vérifiée par |
 |---|---|:-:|---|
-| **RV-01** | Un seul `PersonAgent` ; l'hétérogénéité vient du `CognitiveProfile` (capacités + paramètres), jamais d'un branchement sur le rôle. | ⛔ | `tests/architecture/test_single_person_class.py`, `test_no_role_branching.py` ; persona `architecte-gardien` |
-| **RV-02** | Aucun nombre du modèle dans `src/` : tout paramètre est dans `config/`, validé et doté d'une provenance. | ⛔ | `test_no_magic_numbers.py` ; `revue-qualite` |
+| **RV-01** | Un seul `PersonAgent` ; l'hétérogénéité vient du `CognitiveProfile` (capacités + paramètres), jamais d'un branchement sur le rôle. | ⛔ | `tests/architecture/test_hard_rules.py` (règle 1 : aucune sous-classe de `PersonAgent`, le rôle ne fait que passer, T-119) ; persona `architecte-gardien` |
+| **RV-02** | Aucun nombre du modèle dans `src/` : tout paramètre est dans `config/`, validé et doté d'une provenance. | ⛔ | `tests/architecture/test_hard_rules.py` (règle 3 : nombres hors d'une liste blanche motivée, aucun texte de prompt dans `minds/` et `inference/`, T-119) ; `revue-qualite` |
 | **RV-03** | Positionnement prudent : jamais « personne n'a fait », « premier », « inédit ». « À notre connaissance » seulement adossé à la recherche systématique documentée (annexe de protocole). | ⛔ | persona `redacteur-odd`, `bibliothecaire` ; grep dans `/controle-regles` |
 | **RV-04** | Le `Ledger` est l'unique source de vérité monétaire ; les invariants échouent durement ; aucun ε n'est relâché pour faire passer un test. | ⛔ | `tests/invariants/` ; `tests/architecture/test_single_writer.py` (seul l'exécuteur écrit, T-112) ; persona `comptable-nta` |
 | **RV-05** | Les NTA sont une couche de mesure en lecture seule ; `nta/accounts.py` et `nta/imputation.py` restent séparés. | ⛔ | `lint-imports` (C1, C3) |

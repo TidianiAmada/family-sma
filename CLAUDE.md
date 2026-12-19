@@ -79,7 +79,7 @@ uv run mypy src/
 | `relecteur-code` | qualité du code (lisibilité, typage, erreurs, performance, asynchrone) | fin de ticket, avant commit significatif |
 | `ingenieur-interface` | API FastAPI et interface React (piste B) | reporté après la phase 9 |
 
-Les fichiers de `.claude/agents/` décrivent encore l'architecture précédente : à mettre à jour avant la phase 2.
+Les fichiers de `.claude/agents/` décrivent l'architecture à agents LLM depuis le 2026-12-19 (T-104). Les skills de `.claude/skills/` citent encore en partie l'architecture précédente (specs `02`, `03`, portes V1/V2/V3) : la feuille de route v3 et l'ODD v2 priment.
 
 ## Skills (`.claude/skills/`)
 

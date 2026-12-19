@@ -289,7 +289,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-106 | 1 | Lot L4b, usage du temps (J73 (3)) : heures, recherche d'emploi, emploi de subsistance PL2, abandon des études, petit travail du retraité ; action typée, exécution par le monde, témoin selon la v1.0 SM6 ; nouvelles empreintes (`GOLDEN:`) |
 | T-107 | 1 | Lot L4b, recours aux soins (J73 (3)) : se soigner ou reporter (seuil A_h, J53 (c)) ; soins des mineurs par décision du chef ; nouvelles empreintes (`GOLDEN:`) |
 | T-108 | 1 | Lot L4b, inscription à la rentrée et `educ_years` (J73 (3) ; SM10, SM11, Q-H) ; nouvelles empreintes (`GOLDEN:`) |
-| T-104 | 1 | Personas `.claude/agents/` et `docs/FICHES_CONCEPTION.md` à jour de l'architecture à agents LLM : plus de `DecisionEngine`, point polymorphe `Mind.deliberate()`, plans, traces (J72 (6b)) ; après T-117, avant la porte de la phase 1 |
+| T-104 | 1 | Personas `.claude/agents/` et `docs/FICHES_CONCEPTION.md` à jour de l'architecture à agents LLM : plus de `DecisionEngine`, point polymorphe `Mind.deliberate()`, plans, traces (J72 (6b)) ; après T-117, avant la porte de la phase 1 — **fait** (les skills de `.claude/skills/` restent à revoir) |
 | T-110 | 1 | Déplacer les modules économiques vers `world/` — **fait** |
 | T-111 | 1 | `protocol/actions.py` et schémas JSON — **fait** (J67) |
 | T-112 | 1 | `world/executor.py` et refus motivés — **fait** (J68, J69) |

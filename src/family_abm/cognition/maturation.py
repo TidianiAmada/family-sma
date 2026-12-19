@@ -55,7 +55,7 @@ class ProfileValues:
     inactive dans la version simulée (``inactive`` dit lequel des deux).
 
     A₀ (``aspiration_init``) n'y figure que pour l'initialisation : en cours de simulation,
-    l'aspiration est un contenu cognitif (``CognitiveState.aspiration``), pas une capacité.
+    l'aspiration est un contenu de l'esprit (``RuleMind.aspiration``, J70), pas une capacité.
     """
 
     age_years: float

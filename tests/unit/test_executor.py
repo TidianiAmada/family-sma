@@ -8,10 +8,10 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import Finance, Needs, SimulationConfig
 from family_abm.core.errors import AllocationError, LedgerError
 from family_abm.core.types import DecisionDomain, NeedKind, q
-from family_abm.economy.allocation import Template, TemplateKind
 from family_abm.protocol.actions import (
     AllocationAction,
     DemandAction,
@@ -28,9 +28,11 @@ from family_abm.world.allocation import (
     AllocationParams,
     AllocationPlan,
     DemandBasis,
+    DemandRecord,
     HousingClaim,
     MemberDemand,
     MonthAllocation,
+    member_demand,
 )
 from family_abm.world.executor import (
     accrue_labor_income,
@@ -38,6 +40,7 @@ from family_abm.world.executor import (
     check_allocation,
     encash,
     execute_allocate,
+    execute_demand,
     pooled_share,
     post_opening_household,
 )
@@ -215,6 +218,13 @@ def _ledger(*, cash: int, assets: int, debt: int = 0) -> Ledger:
     return ledger
 
 
+BASES = {HEAD: DemandBasis(HEAD, 48.0, SMALL, False), CHILD: DemandBasis(CHILD, 8.0, SMALL, False)}
+
+
+def _requests(needs: Needs, *members: str) -> list[DemandRecord]:
+    return [execute_demand(DEMANDED[m], BASES[m], needs) for m in members]
+
+
 def _execute(
     ledger: Ledger,
     action: AllocationAction,
@@ -224,7 +234,6 @@ def _execute(
     credit_limit: int = 0,
     emitter: str = HEAD,
 ) -> executor.AllocationOutcome:
-    bases = [DemandBasis(HEAD, 48.0, SMALL, False), DemandBasis(CHILD, 8.0, SMALL, False)]
     finances = executor.household_finances(ledger, 0, H, arrears=q(0), credit_limit=q(credit_limit))
     return execute_allocate(
         ledger,
@@ -233,13 +242,35 @@ def _execute(
         action,
         emitter=emitter,
         head_id=HEAD,
-        bases=bases,
-        demanded=DEMANDED,
+        members=MEMBERS,
+        requests=_requests(needs, *MEMBERS),
         finances=finances,
         housing=q(housing),
         needs=needs,
         params=PARAMS,
     )
+
+
+# --- TEMPS 1.5 : execute_demand
+
+
+def test_a_demand_is_translated_without_writing(baseline_config: SimulationConfig) -> None:
+    needs = baseline_config.needs
+    record = execute_demand(DEMANDED[CHILD], BASES[CHILD], needs)
+    assert record.person_id == CHILD and record.action == DEMANDED[CHILD]
+    assert record.demand == member_demand(BASES[CHILD], ASP, SUB, needs)
+
+
+def test_the_demanded_levels_scale_the_amounts(baseline_config: SimulationConfig) -> None:
+    needs = baseline_config.needs
+    by_level = {
+        level: execute_demand(
+            DemandAction(kind="demand", food=level, other=level), BASES[HEAD], needs
+        )
+        for level in (SUB, NORM, ASP)
+    }
+    totals = [by_level[level].demand.total for level in (SUB, NORM, ASP)]
+    assert totals[0] < totals[1] < totals[2]
 
 
 def test_a_refused_action_writes_nothing(baseline_config: SimulationConfig) -> None:
@@ -250,8 +281,16 @@ def test_a_refused_action_writes_nothing(baseline_config: SimulationConfig) -> N
     assert len(ledger.all_entries()) == before
 
 
-def test_a_member_without_demand_is_an_error(baseline_config: SimulationConfig) -> None:
+@pytest.mark.parametrize(
+    "requested",
+    [(HEAD,), (HEAD, CHILD, CHILD)],
+    ids=["un membre sans demande", "une demande en double"],
+)
+def test_requests_must_match_the_household(
+    baseline_config: SimulationConfig, requested: tuple[str, ...]
+) -> None:
     ledger = _ledger(cash=1000, assets=0)
+    needs = baseline_config.needs
     with pytest.raises(AllocationError, match="demandes"):
         execute_allocate(
             ledger,
@@ -260,11 +299,11 @@ def test_a_member_without_demand_is_an_error(baseline_config: SimulationConfig) 
             AS_DEMANDED,
             emitter=HEAD,
             head_id=HEAD,
-            bases=[DemandBasis(HEAD, 48.0, SMALL, False), DemandBasis(CHILD, 8.0, SMALL, False)],
-            demanded={HEAD: DEMANDED[HEAD]},
+            members=MEMBERS,
+            requests=_requests(needs, *requested),
             finances=executor.household_finances(ledger, 0, H, arrears=q(0), credit_limit=q(0)),
             housing=q(0),
-            needs=baseline_config.needs,
+            needs=needs,
             params=PARAMS,
         )
 
@@ -283,6 +322,35 @@ def test_allocation_writes_housing_then_the_plan(baseline_config: SimulationConf
         FlowCategory.ALLOCATION,
     ]
     assert ledger.balance(CASH) == 0
+
+
+def test_requests_are_matched_by_member_not_by_position(baseline_config: SimulationConfig) -> None:
+    """J70 : l'exécuteur retrouve chaque demande par identifiant ; l'ordre des virements est
+    celui de la composition du foyer."""
+    needs = baseline_config.needs
+    written = []
+    for requested in (MEMBERS, MEMBERS[::-1]):
+        ledger = _ledger(cash=5000, assets=0)
+        finances = executor.household_finances(ledger, 0, H, arrears=q(0), credit_limit=q(0))
+        outcome = execute_allocate(
+            ledger,
+            0,
+            H,
+            AS_DEMANDED,
+            emitter=HEAD,
+            head_id=HEAD,
+            members=MEMBERS,
+            requests=_requests(needs, *requested),
+            finances=finances,
+            housing=q(200),
+            needs=needs,
+            params=PARAMS,
+        )
+        assert outcome.month is not None
+        written.append((outcome.month, ledger.entries(0)))
+    assert written[0] == written[1]
+    transfers = [e.dst.owner for e in written[0][1] if e.category is FlowCategory.ALLOCATION]
+    assert transfers == list(MEMBERS)
 
 
 def test_allocation_order_with_service_extra_repayment_and_reserve(

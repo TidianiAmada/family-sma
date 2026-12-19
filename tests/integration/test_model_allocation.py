@@ -5,8 +5,10 @@ from decimal import Decimal
 import pytest
 
 from family_abm.agents import budget
+from family_abm.agents.person import PersonAgent
+from family_abm.baseline.rule_mind import RuleDecision, RuleMind
 from family_abm.config.schemas import SimulationConfig
-from family_abm.core.types import NeedKind, q
+from family_abm.core.types import DecisionDomain, NeedKind, q
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
 from family_abm.world import executor, finance
@@ -14,6 +16,18 @@ from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.executor import accrue_labor_income
 
 LEVELS = {"sub", "norm", "asp"}
+
+
+def _witness(person: PersonAgent) -> RuleMind:
+    """L'esprit témoin de la personne : le test l'observe, le monde ne le lit pas."""
+    assert isinstance(person.mind, RuleMind)
+    return person.mind
+
+
+def _allocations(model: FamilyModel) -> list[RuleDecision]:
+    """Décisions d'allocation du chef du premier foyer, dans son journal."""
+    head = _witness(model.households[0].head)
+    return [d for d in head.journal if d.domain is DecisionDomain.ALLOCATION]
 
 
 @pytest.fixture(scope="module")
@@ -25,15 +39,19 @@ def run(baseline_config: SimulationConfig) -> FamilyModel:
 
 
 def test_one_head_decision_per_step(run: FamilyModel) -> None:
-    state = run.households[0].state
-    assert [int(e["step"]) for e in state.alloc_log] == list(range(36))
-    assert state.last_template == state.alloc_log[-1]["template"]
-    assert {e["reason"] for e in state.alloc_log} <= {"threshold", "fallback"}
+    decisions = _allocations(run)
+    assert [d.step for d in decisions] == list(range(36))
+    head = _witness(run.households[0].head)
+    assert head.status_quo[DecisionDomain.ALLOCATION] == decisions[-1].label
+    assert {d.reason for d in decisions} <= {"threshold", "fallback"}
 
 
 def test_every_member_chose_a_demand_level(run: FamilyModel) -> None:
     for person in run.households[0].members:
-        assert person.cog.last_choice["demand"] in LEVELS
+        mind = _witness(person)
+        demands = [d for d in mind.journal if d.domain is DecisionDomain.DEMAND]
+        assert [d.step for d in demands] == list(range(36))
+        assert mind.status_quo[DecisionDomain.DEMAND] in LEVELS
         assert 0.0 <= person.needs.ration_ratio <= 1.0
 
 
@@ -118,12 +136,7 @@ def test_same_seed_same_decisions(baseline_config: SimulationConfig) -> None:
     for _ in range(2):
         model = FamilyModel(config)
         model.run()
-        logs.append(
-            (
-                model.households[0].state.alloc_log,
-                [p.cog.last_choice for p in model.households[0].members],
-            )
-        )
+        logs.append([_witness(p).journal for p in model.households[0].members])
     assert logs[0] == logs[1]
 
 

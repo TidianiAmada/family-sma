@@ -6,11 +6,14 @@ initialisé avec la seed mais aucune logique n'y tire. La population existe dès
 
 Lots L1–L4a : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieillissement et
 maturation, chocs d'emploi et de santé, encaissements, pensions, transferts reçus) ;
-TEMPS 1 (perception, santé, demande de consommation par le moteur de décision) ; TEMPS 2
-(gabarit choisi par le chef et compilé dans l'action ``allocate``, contrôle et exécution par
-l'exécuteur du monde, T-112) ; TEMPS 3 (travail, consommation, bourse,
+TEMPS 1 (perception, santé, demande de consommation émise par l'esprit de chaque membre) ;
+TEMPS 2 (action ``allocate`` émise par l'esprit du chef, contrôle et exécution par l'exécuteur
+du monde, T-112) ; TEMPS 3 (travail, consommation, bourse,
 finance du foyer) ; invariants I1, I2, I6, I7 à la clôture. L'usage du temps et les soins
 viennent au lot L4b, la mesure NTA et la collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
+
+Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
+(``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne.
 """
 
 import time
@@ -24,14 +27,8 @@ import mesa
 from family_abm.agents import budget
 from family_abm.agents.household import WORKING, HouseholdAgent, MemberEvent
 from family_abm.agents.person import PersonAgent
-from family_abm.agents.states import (
-    AffectiveState,
-    CognitiveState,
-    EconomicState,
-    HouseholdState,
-    NeedsState,
-    PhysicalState,
-)
+from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, PhysicalState
+from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
 from family_abm.cognition.maturation import ProfileSchedule
 from family_abm.config.schemas import MemberSpec, SimulationConfig, StylizedHousehold
 from family_abm.core.errors import ConfigError
@@ -50,8 +47,6 @@ from family_abm.core.types import (
     make_run_id,
     q,
 )
-from family_abm.decision.engine import DecisionEngine
-from family_abm.decision.satisficing import SatisficingEngine
 from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
@@ -93,9 +88,9 @@ class FamilyModel(mesa.Model):
         self.streams = RngStreams(config.seed)  # « rng » est réservé par Mesa
         self.ledger = Ledger()
         self.schedule_of_profiles = ProfileSchedule(config.profile_schedule, config.model.version)
-        if config.model.version != "v1":  # V2/V3 : moteurs des lots suivants
-            raise ConfigError(f"moteur de décision {config.model.version} non disponible")
-        self.engine: DecisionEngine = SatisficingEngine()  # seul point polymorphe (SM6)
+        if config.model.version != "v1":  # V2/V3 : esprits des phases suivantes
+            raise ConfigError(f"esprit de la version {config.model.version} non disponible")
+        self._mind_settings = RuleMindSettings.from_config(config)
         self.step_index: Step = 0
         self.events: list[ModelEvent] = []
         self._on_phase = on_phase
@@ -211,10 +206,11 @@ class FamilyModel(mesa.Model):
             ),
             phys=self._initial_health(age_months / MONTHS_PER_YEAR),  # personne malade
             needs=NeedsState(),
-            cog=CognitiveState(  # A_k = A₀(âge) ; statu quo de la demande : « norm » (SM6)
-                aspiration=dict.fromkeys(NeedKind, aspiration), last_choice={"demand": "norm"}
+            mind=RuleMind(  # A_k = A₀(âge initial), fixes en V1 (J41) ; témoin (SM21)
+                rng=streams["cognition"],
+                aspiration=dict.fromkeys(NeedKind, aspiration),
+                settings=self._mind_settings,
             ),
-            aff=AffectiveState(),
         )
 
     def _initial_wage(self, member: MemberSpec, age: float) -> Money:
@@ -257,7 +253,7 @@ class FamilyModel(mesa.Model):
             )
             # 1.2 : dépenses du pas précédent, à ses prix ; constants jusqu'aux scénarios (L6)
             self._log(household, household.update_health(params, config.needs, price))
-            household.decide_demands(self.engine, config.needs)  # 1.5 ; usage du temps : L4b
+            household.decide_demands(config.needs)  # 1.5 ; usage du temps : L4b
         # dépense de référence du pas, aux prix de base : coussin du chef et de la clôture
         reference = {h.household_id: self.reference_spending(h) for h in self.households}
         for household in self.households:
@@ -265,9 +261,7 @@ class FamilyModel(mesa.Model):
             budget.arbitrate(
                 household,
                 step,
-                self.engine,
                 params,
-                config.household.allocation,
                 config.needs,
                 price_index=price,
                 reference_spending=reference[household.household_id],

@@ -5,12 +5,13 @@ encaissements, pension, transferts reçus), la perception, la santé et la deman
 et le travail du TEMPS 3 ; les événements sont rendus à l'ordonnanceur (``MemberEvent``).
 Le budget (TEMPS 2, consommation et finance du TEMPS 3) est dans ``agents.budget``.
 
-Le foyer porte les stocks ; la décision d'allocation est prise par le chef de ménage avec
-son propre moteur de décision (SM10). Le foyer dispose de ses propres flux aléatoires,
-dérivés de son indice : il produit la même trajectoire seul ou en population.
+Le foyer porte les stocks ; la décision d'allocation est prise par l'esprit du chef de
+ménage (SM6.1). Le foyer dispose de ses propres flux aléatoires, dérivés de son indice : il
+produit la même trajectoire seul ou en population.
 
 Le foyer n'écrit pas au Ledger : chaque écriture passe par l'exécuteur du monde
-(``world.executor``, T-112). Les membres émettent des actions typées (``protocol.actions``).
+(``world.executor``, T-112). Les esprits des membres émettent des actions typées
+(``protocol.actions``) par ``Mind.deliberate()``, seul point polymorphe (règle dure 2 ; J70).
 """
 
 from collections.abc import Mapping
@@ -22,7 +23,7 @@ import mesa
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import HouseholdState
 from family_abm.config.schemas import EconomicParams, Needs, PerceptionAges
-from family_abm.core.errors import AllocationError
+from family_abm.core.errors import AllocationError, DecisionError
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     HouseholdId,
@@ -34,12 +35,11 @@ from family_abm.core.types import (
     Status,
     Step,
 )
-from family_abm.decision import domains
-from family_abm.decision.engine import DecisionEngine, EffectiveCognitiveProfile
-from family_abm.protocol.actions import DemandAction, DemandLevel
+from family_abm.minds.mind import DemandSituation
+from family_abm.protocol.actions import DemandAction
 from family_abm.world import environment, executor, finance, health, needs
 from family_abm.world.accounts import AccountKind
-from family_abm.world.allocation import AllocationPlan, DemandBasis, MemberDemand, member_demand
+from family_abm.world.allocation import AllocationPlan, DemandBasis, DemandRecord, MemberDemand
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.perception import HouseholdView
 
@@ -77,11 +77,15 @@ class HouseholdAgent(mesa.Agent):
         self.streams = streams
         self.ledger = ledger
         self.members: list[PersonAgent] = []
-        self.demands: list[MemberDemand] = []  # demandes du TEMPS 1.5 du pas courant
-        self.demand_actions: dict[PersonId, DemandAction] = {}  # actions de ces demandes
-        self.bases: list[DemandBasis] = []  # ce qui les traduit en montants (SM6.1)
+        # demandes du TEMPS 1.5 du pas courant, dans l'ordre des membres (SM6.1)
+        self.requests: list[DemandRecord] = []
         self.plan: AllocationPlan | None = None  # allocation exécutée au TEMPS 2
         ledger.subscribe(household_id, self._sync_caches)
+
+    @property
+    def demands(self) -> tuple[MemberDemand, ...]:
+        """Montants demandés au pas courant, dans l'ordre des membres."""
+        return tuple(request.demand for request in self.requests)
 
     def add_member(self, person: PersonAgent) -> None:
         self.members.append(person)
@@ -299,36 +303,24 @@ class HouseholdAgent(mesa.Agent):
 
     # --- TEMPS 1.5 : demande de consommation (SM6)
 
-    def decide_demands(self, engine: DecisionEngine, needs_config: Needs) -> None:
-        """Chaque membre choisit son niveau de demande avec son propre moteur, sur sa
-        perception du TEMPS 1.1, et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; le
-        monde le traduit en montants (SM6.1). Le flux ``cognition`` de la personne porte les
-        tirages."""
-        self.demands, self.demand_actions, self.bases = [], {}, []
+    def decide_demands(self, needs_config: Needs) -> None:
+        """Chaque membre délibère sur sa perception du TEMPS 1.1 et son profil d'échafaudage
+        (``DemandSituation``) ; son esprit émet l'action ``demand`` (J67), que l'exécuteur
+        traduit en montants (SM6.1, ``execute_demand``)."""
+        self.requests = []
         self.plan = None  # l'allocation du pas précédent ne vaut plus
         for person in self.members:
             percept = person.percept
             if percept is None:
                 raise AllocationError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
-            problem = domains.demand_problem(
-                percept,
-                aspiration=person.cog.aspiration,
-                restraint=person.profile["restraint"],
-                n_members=len(self.members),
-                config=needs_config,
-                status_quo=person.cog.last_choice.get("demand"),
-            )
-            decision = engine.decide(
-                problem,
-                EffectiveCognitiveProfile.from_profile(person.profile),
-                person.streams["cognition"],
-            )
-            person.cog.last_choice["demand"] = decision.label
-            level: DemandLevel = decision.choice
-            action = DemandAction(kind="demand", food=level, other=level)
+            situation = DemandSituation(percept, person.profile, len(self.members))
+            action = person.mind.deliberate(situation)
+            if not isinstance(action, DemandAction):
+                raise DecisionError(
+                    f"{self.household_id} au pas {percept.step} : {person.person_id} rend une"
+                    f" action {action.kind} au lieu d'une demande (TEMPS 1.5)"
+                )
             basis = DemandBasis(
                 person.person_id, person.age_years, percept.requirements, percept.sick
             )
-            self.demand_actions[person.person_id] = action
-            self.bases.append(basis)
-            self.demands.append(member_demand(basis, action.food, action.other, needs_config))
+            self.requests.append(executor.execute_demand(action, basis, needs_config))

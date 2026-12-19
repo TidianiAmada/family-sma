@@ -93,9 +93,9 @@ name = "C1: NTA en lecture seule : le modèle n'importe ni nta ni analysis"
 type = "forbidden"
 source_modules = [
     "family_abm.agents",
-    "family_abm.decision",
+    "family_abm.baseline",
+    "family_abm.minds",
     "family_abm.cognition",
-    "family_abm.economy",
     "family_abm.world",
 ]
 forbidden_modules = ["family_abm.nta", "family_abm.analysis"]
@@ -115,37 +115,38 @@ modules = ["family_abm.nta.accounts", "family_abm.nta.imputation"]
 
 [[tool.importlinter.contracts]]
 id = "C4"
-name = "C4: La décision ne lit pas l'affect"
+name = "C4: Le témoin ne lit pas l'affect"
 type = "forbidden"
-source_modules = ["family_abm.decision"]
+source_modules = ["family_abm.baseline"]
 forbidden_modules = ["family_abm.cognition.appraisal"]
 
 [[tool.importlinter.contracts]]
 id = "C6"
-name = "C6: Le monde ne dépend ni des esprits, ni des agents, ni des gabarits du chef"
+name = "C6: Le monde ne dépend ni des esprits, ni du témoin, ni des agents"
 type = "forbidden"
 source_modules = ["family_abm.world"]
 forbidden_modules = [
-    "family_abm.decision",
+    "family_abm.minds",
+    "family_abm.baseline",
     "family_abm.cognition",
     "family_abm.agents",
-    "family_abm.economy",
     "family_abm.model",
     "family_abm.io",
 ]
 
 [[tool.importlinter.contracts]]
 id = "C7"
-name = "C7: Les gabarits du chef ne dépendent ni de la décision ni des agents"
+name = "C7: Les esprits et le témoin ne dépendent ni des agents, ni du modèle, ni des sorties"
 type = "forbidden"
-source_modules = ["family_abm.economy"]
-forbidden_modules = ["family_abm.decision", "family_abm.agents"]
+source_modules = ["family_abm.baseline", "family_abm.minds"]
+forbidden_modules = ["family_abm.agents", "family_abm.model", "family_abm.io"]
+# avant T-113 : les gabarits du chef (economy/) n'importaient ni la décision ni les agents (J70)
 
 [[tool.importlinter.contracts]]
 id = "C8"
-name = "C8: Règle 4 : décision, cognition et gabarits n'écrivent pas au Ledger"
+name = "C8: Règle 4 : esprits, témoin et cognition n'écrivent pas au Ledger"
 type = "forbidden"
-source_modules = ["family_abm.decision", "family_abm.cognition", "family_abm.economy"]
+source_modules = ["family_abm.baseline", "family_abm.minds", "family_abm.cognition"]
 forbidden_modules = ["family_abm.world.ledger", "family_abm.world.executor", "family_abm.world.finance"]
 # agents/ orchestre le foyer et appelle l'exécuteur ; que seul world/executor.py écrive au Ledger
 # est garanti par tests/architecture/test_single_writer.py (T-112).
@@ -157,10 +158,10 @@ type = "forbidden"
 source_modules = ["family_abm.protocol"]
 forbidden_modules = [
     "family_abm.world",
-    "family_abm.decision",
+    "family_abm.minds",
+    "family_abm.baseline",
     "family_abm.cognition",
     "family_abm.agents",
-    "family_abm.economy",
     "family_abm.model",
     "family_abm.io",
     "family_abm.config",
@@ -168,6 +169,15 @@ forbidden_modules = [
     "family_abm.analysis",
     "family_abm.population",
 ]
+
+[[tool.importlinter.contracts]]
+id = "C10"
+name = "C10: Seul le modèle connaît le témoin : monde, agents et interface Mind ne l'importent pas"
+type = "forbidden"
+source_modules = ["family_abm.world", "family_abm.agents", "family_abm.minds.mind"]
+forbidden_modules = ["family_abm.baseline"]
+# règle dure 2 : l'orchestrateur n'appelle que Mind.deliberate() ; les appels sur person.mind
+# sont vérifiés par tests/architecture/test_minds.py (J70).
 
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/

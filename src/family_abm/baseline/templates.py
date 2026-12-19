@@ -1,5 +1,5 @@
 """Gabarits d'allocation du chef et sa projection : heuristique du témoin ``RuleMind`` (ODD
-v1.0 SM10 ; v2 SM6.1, SM21 ; J53, J67).
+v1.0 SM10 ; v2 SM6.1, SM21 ; J53, J67, J70).
 
 Le chef choisit un gabarit G1–G6 décliné selon la priorité scolaire, puis le compile dans la
 structure de l'action ``allocate`` (``Template.structure``, tableau de compilation de SM6.1) ;
@@ -13,7 +13,8 @@ le calcul même du monde (``project``, J53).
   besoin l'éducation par les actifs puis l'emprunt) ; G6 ÉPARGNE (G1 en réservant ``s_res``
   avant le reste).
 
-Ce module passe dans ``baseline/`` avec le témoin (T-113).
+Le témoin accorde à chaque membre le niveau qu'il a demandé (``compile_template``) : son
+action est toujours recevable (J69 (3)).
 """
 
 from collections.abc import Sequence
@@ -24,8 +25,10 @@ from functools import cache
 
 from family_abm.core.types import EducationPriority, Money, q
 from family_abm.protocol.actions import (
+    AllocationAction,
     EducationInRemainder,
     EducationOwnTier,
+    MemberGrant,
     ProrataStructure,
     TieredStructure,
 )
@@ -38,6 +41,7 @@ from family_abm.world.allocation import (
     allocate_month,
     tiers,
 )
+from family_abm.world.perception import RequestView
 
 ZERO = Decimal(0)
 
@@ -90,6 +94,15 @@ def _compile(kind: TemplateKind, priority: EducationPriority) -> TieredStructure
 def catalogue(priorities: Sequence[EducationPriority]) -> tuple[Template, ...]:
     """Les gabarits G1–G6, chacun décliné selon ``education_priority`` (SM10)."""
     return tuple(Template(kind, priority) for kind in TemplateKind for priority in priorities)
+
+
+def compile_template(template: Template, requests: Sequence[RequestView]) -> AllocationAction:
+    """Le gabarit dans l'action ``allocate`` : sa structure, et pour chaque membre, dans l'ordre
+    des demandes, le niveau qu'il a demandé (ODD v2 SM6.1, SM21 ; J67)."""
+    granted = tuple(
+        MemberGrant(member=r.person_id, food=r.action.food, other=r.action.other) for r in requests
+    )
+    return AllocationAction(kind="allocate", granted=granted, structure=template.structure())
 
 
 # --- projection du chef (SM10, J53) : le calcul du monde rejoué sous anticipations naïves

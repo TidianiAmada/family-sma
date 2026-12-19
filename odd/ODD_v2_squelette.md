@@ -43,7 +43,7 @@ Un document unique, balisé par couche : **monde** (ODD), **esprits** (ODD+D), *
 | SM10 | Ledger et invariants | Monde | SM13 | [Repris v1.0 SM13] ; invariants entre foyers [À RÉDIGER — phase 7] |
 | SM11 | NTA, comptes observés (transferts comportementaux) | Monde | SM14 | [Repris v1.0 SM14] (J49) |
 | SM12 | NTA, imputation (règle du manuel) | Monde | SM15 | [Repris v1.0 SM15] |
-| SM13 | Esprit générique et cycle cognitif | Esprits | SM6–SM7 (remplacés) | [À RÉDIGER — phase 2] |
+| SM13 | Esprit générique et cycle cognitif | Esprits | SM6–SM7 (remplacés) | Interface de la phase 1 [Proposé] (J70) ; cycle [À RÉDIGER — phase 2] |
 | SM14 | Mémoire et réflexion | Esprits | SM8 (remplacé) | [À RÉDIGER — phase 5] |
 | SM15 | Appraisal | Esprits | SM16 (remplacé), SM17 (abandonné pour `LLMMind`) | [À RÉDIGER — phase 5] |
 | SM16 | Délibération et plans compilés | Esprits | SM9 (remplacé) | [À RÉDIGER — phase 1 pour le format, phase 2 pour `LLMMind`] |
@@ -51,7 +51,7 @@ Un document unique, balisé par couche : **monde** (ODD), **esprits** (ODD+D), *
 | SM18 | Inférence : prompts, client, validation des sorties, reprise et repli, journal | Inférence | — | [À RÉDIGER — phase 2] |
 | SM19 | Population de foyers EHCVM | Population | SM20 (population) | [Repris v1.0 SM20, §5.2] ; personas [À RÉDIGER — phase 7] |
 | SM20 | Ajustement fin du modèle de langage (optionnel) | Population | — | [À RÉDIGER — phase 8] |
-| SM21 | Esprit à règles témoin `RuleMind` | Témoin | SM6 (satisficing), SM10 (choix du gabarit) ; SM7–SM9, SM16–SM19 non implémentés | [À RÉDIGER — phase 1] (J57, J67) |
+| SM21 | Esprit à règles témoin `RuleMind` | Témoin | SM6 (satisficing), SM10 (choix du gabarit) ; SM7–SM9, SM16–SM19 non implémentés | [Proposé] (J57, J67, J70) |
 
 Le sous-modèle SM17 de la v1.0 (modulation du profil cognitif par l'affect) n'a pas d'équivalent pour `LLMMind` : l'appraisal est produit et stocké par l'esprit, et le monde ne le lit pas (règle dure 7, D-17 remplacée).
 
@@ -117,7 +117,7 @@ Le rôle (père, mère…) reste une étiquette d'initialisation et d'observatio
 
 ### 2.2 Variables d'état de `PersonAgent` [Repris v1.0 §2.2, amendé]
 
-Variables économiques, physiques et de satisfaction de l'ODD v1.0 §2.2. Les variables cognitives et affectives de la v1.0 (`last_choice`, `aspiration`, `beliefs`, `desires`, `intention`, `memory`, `emotions`, `mood`) quittent la personne : elles appartiennent à l'esprit (§2.3), sauf pour le témoin, qui garde les siennes (SM21).
+Variables économiques, physiques et de satisfaction de l'ODD v1.0 §2.2. Les variables cognitives et affectives de la v1.0 (`last_choice`, `aspiration`, `beliefs`, `desires`, `intention`, `memory`, `emotions`, `mood`) quittent la personne : elles appartiennent à l'esprit (§2.3) ; celles que le témoin garde sont décrites en SM21. La personne porte son esprit (`mind`), dont l'orchestrateur n'appelle que `deliberate()` (SM13) ; le monde ne lit rien de son état (règle dure 7). *(Amendement J70.)*
 
 ### 2.3 Variables d'état de l'esprit [À RÉDIGER — phase 2]
 
@@ -129,7 +129,7 @@ Remplace le calendrier de maturation de l'ODD v1.0 §2.3 (D-02 conservée : ancr
 
 ### 2.5 Variables d'état de `HouseholdAgent` [Repris v1.0 §2.4, amendé]
 
-Variables de l'ODD v1.0 §2.4, plus la **règle institutionnelle** du foyer (SM7) et les poids de négociation (SM17). `last_template` et `alloc_log` ne concernent que le témoin.
+Variables de l'ODD v1.0 §2.4, plus la **règle institutionnelle** du foyer (SM7) et les poids de négociation (SM17). `last_template` et `alloc_log` quittent le foyer : le statu quo et le journal du chef témoin sont dans son esprit (SM21). *(Amendement J70.)*
 
 ### 2.6 Réseau entre foyers [À RÉDIGER — phase 7] (Q5)
 
@@ -297,9 +297,11 @@ Le `Percept` devient l'observation transmise à l'esprit ; sa sérialisation dan
 
 ##### SM6.2 Exécution et refus motivés [Proposé] *(J69)*
 
-**Un seul écrivain.** `world/executor.py` est le seul module qui écrit au Ledger (règle dure 4 ; vérifié par un test d'architecture, statique et dynamique). Un montant nul n'écrit rien ; un montant négatif est une erreur. Il écrit les actions des esprits et les écritures des processus du monde, dont les montants viennent de leurs sous-modèles : stocks d'ouverture (§5.1), revenu du travail acquis au pas t puis encaissé au pas t+1 (§3.3), pensions et transferts reçus (SM2), revenu des actifs, intérêts et versement au-delà du coussin (SM9). Il relit dans le Ledger la trésorerie, les actifs, les dettes et les intérêts dus ; les arriérés et le plafond de crédit sont l'état financier du foyer (SM9). Il ne lit aucun état d'esprit (règle dure 7) : le chef témoin reçoit, pour sa projection, l'état financier que l'exécuteur a relu.
+**Un seul écrivain.** `world/executor.py` est le seul module qui écrit au Ledger (règle dure 4 ; vérifié par un test d'architecture, statique et dynamique). Un montant nul n'écrit rien ; un montant négatif est une erreur. Il écrit les actions des esprits et les écritures des processus du monde, dont les montants viennent de leurs sous-modèles : stocks d'ouverture (§5.1), revenu du travail acquis au pas t puis encaissé au pas t+1 (§3.3), pensions et transferts reçus (SM2), revenu des actifs, intérêts et versement au-delà du coussin (SM9). Il relit dans le Ledger la trésorerie, les actifs, les dettes et les intérêts dus ; les arriérés et le plafond de crédit sont l'état financier du foyer (SM9). Il ne lit aucun état d'esprit (règle dure 7) : le chef reçoit dans sa situation (SM13) l'état financier que l'exécuteur a relu.
 
-**Contrôle de l'action `allocate` (refus motivés).** L'action passe par une seule entrée de l'exécuteur, qui la contrôle, puis calcule et écrit le mois seulement si elle est acceptée ; sinon il rend la liste des refus et n'écrit rien. Un refus porte le domaine, un code fermé et les membres en cause, sans texte (le retour au LLM est rédigé par les gabarits de prompts, SM18 ; règle dure 3) :
+**Traduction de la demande (TEMPS 1.5).** L'exécuteur traduit l'action `demand` de chaque membre en montants et en part vitale (SM6.1), à partir de sa base de demande : âge, exigences et état de santé perçus au TEMPS 1.1. Il n'écrit rien, la demande étant consommée au TEMPS 3.1, et ne définit aucun refus, puisque chaque membre ne demande que pour lui-même. Il rend, pour chaque membre, un enregistrement : l'action, la base et les montants. *(J70.)*
+
+**Contrôle de l'action `allocate` (refus motivés).** L'action passe par une seule entrée de l'exécuteur, qui reçoit aussi la composition du foyer (dans l'ordre des virements) et les enregistrements de demande du pas. Il la contrôle, puis calcule et écrit le mois seulement si elle est acceptée ; sinon il rend la liste des refus et n'écrit rien. Un refus porte le domaine, un code fermé et les membres en cause, sans texte (le retour au LLM est rédigé par les gabarits de prompts, SM18 ; règle dure 3) :
 
 | Code | Motif |
 |---|---|
@@ -344,8 +346,21 @@ Invariants des transferts entre foyers : [À RÉDIGER — phase 7].
 
 ### 7.2 Esprits (ODD+D)
 
-#### SM13 — Esprit générique et cycle cognitif [À RÉDIGER — phase 2]
+#### SM13 — Esprit générique et cycle cognitif [Interface de la phase 1 : Proposé (J70) ; cycle : À RÉDIGER — phase 2]
 Un seul esprit générique ; point polymorphe unique `Mind.deliberate()` (règle dure 2), deux implémentations : `LLMMind` et `RuleMind` (SM21). Entrée : observation (SM5), persona, profil d'échafaudage, plan courant, déclencheur ; sortie : actions typées et plan compilé (SM16), jamais un montant (règle dure 4).
+
+**Interface de la phase 1** *(J70)*. Un esprit est rattaché à une personne ; `deliberate(situation)` rend une action du domaine de la situation (SM6.1). Ce que l'esprit retient (persona, aspirations, croyances, mémoire, plan, statu quo) reste dans l'esprit ; le monde ne le lit pas (règle dure 7). L'orchestrateur du foyer construit la situation, appelle `deliberate`, vérifie que l'action est du domaine attendu (sinon erreur dure, en attendant la validation et la reprise de SM18), puis la remet à l'exécuteur (SM6.2). La situation est en lecture seule : les montants qu'elle porte sont figés, car les mêmes vont ensuite à l'exécuteur. L'esprit ne tire que dans son propre générateur (règle dure 8). Deux situations en phase 1 :
+
+| Situation | Moment | Délibérant | Contenu |
+|---|---|---|---|
+| demande | TEMPS 1.5 | chaque membre | sa perception du TEMPS 1.1 (SM5), son profil d'échafaudage à son âge (SM1, §2.4), la taille du foyer |
+| allocation | TEMPS 2 | le chef de ménage | sa perception, son profil d'échafaudage, et sa vue de l'allocation : état financier du foyer (trésorerie, actifs, dette et intérêts dus relus dans le Ledger par l'exécuteur ; arriérés et plafond L, état financier du foyer, SM9), revenu mis en commun du pas, coût du logement, dépense de référence, et la demande de chaque membre, en niveaux et en montants, sans la base qui les a traduits (exigences, maladie ; SM6.2) |
+
+La persona, le plan courant et le déclencheur s'ajoutent aux situations avec SM16 (format, T-114) et `LLMMind` (phase 2). En phase 1, le profil d'échafaudage est le calendrier de maturation de la v1.0 (§2.3, SM1 ; `config/profile_schedule.yaml`), que §2.4 remplacera ; il contient A₀ à l'âge courant (`aspiration_init`), qui ne sert qu'à l'initialisation (J41) et qu'aucun esprit ne lit ⚑ (à retirer du profil remis aux esprits avec T-121).
+
+⚑ Le chef voit les demandes des membres telles que l'exécuteur les a traduites, en niveaux et en montants, comme le chef de la v1.0 (SM10) ; ce que le chef perçoit des autres membres est à confirmer avec SM5 et SM7 (phase 4).
+
+⚑ **Traces des esprits.** L'orchestrateur n'appelle sur un esprit que `deliberate` (test d'architecture) : le journal du témoin, comme plus tard celui de `LLMMind`, ne peut pas être lu par `io/` pour être exporté. Deux canaux possibles, à trancher par l'auteur avant la collecte : (a) `deliberate` rend l'action et sa trace ; (b) un collecteur de traces, injecté par le modèle à la construction de l'esprit et vidé à chaque pas, comme le journal de l'inférence (SM18). Le journal du témoin grossit aujourd'hui sans borne (une entrée par décision), ce qui comptera en population.
 
 #### SM14 — Mémoire et réflexion [À RÉDIGER — phase 5]
 Mémoire épisodique (récence, importance, pertinence), réflexion tous les 6 ou 12 mois selon l'âge ⚑ (Q12), leçons réinjectées dans les prompts suivants.
@@ -383,8 +398,28 @@ Ajustement fin LoRA sur les paires situation → stratégies du module chocs de 
 
 ### 7.5 Témoin
 
-#### SM21 — Esprit à règles `RuleMind` [À RÉDIGER — phase 1]
-Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Le niveau de demande ℓ choisi est émis pour ALIM et AUTRES ; le gabarit retenu est compilé dans l'action `allocate` (SM6.1, tableau de compilation), avec pour chaque membre le niveau qu'il a demandé ; le monde ne connaît pas les gabarits *(J67)*. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63). Pour évaluer un gabarit, le chef rejoue sur son horizon le calcul même du monde (`world/allocation.py`, J53 (e), J69) : le témoin connaît exactement la mécanique d'allocation, que `LLMMind` ne connaîtra que par la description des gabarits de prompts. ⚑ Asymétrie à prendre en compte dans l'interprétation de M2 (avis de `methodologiste-validation`).
+#### SM21 — Esprit à règles `RuleMind` [Proposé] *(J57, J67, J70)*
+Satisficing de l'ODD v1.0 SM6 et choix du gabarit par le chef (SM10), adaptés au langage d'actions (SM6) : même interface `Mind.deliberate()`, mêmes observations, mêmes actions que `LLMMind`. Le niveau de demande ℓ choisi est émis pour ALIM et AUTRES ; le gabarit retenu est compilé dans l'action `allocate` (SM6.1, tableau de compilation), avec pour chaque membre le niveau qu'il a demandé ; le monde ne connaît pas les gabarits *(J67)*. Les couches V2 et V3 de la v1.0 (SM7–SM9, SM16–SM19), jamais implémentées, ne sont pas reprises sauf décision contraire de l'auteur (D-11 à D-14, D-19 ; J63). Pour évaluer un gabarit, le chef rejoue sur son horizon le calcul même du monde (`world/allocation.py`, J53 (e), J69) : le témoin connaît exactement la mécanique d'allocation, que `LLMMind` ne connaîtra que par la description des gabarits de prompts. Il lit aussi, à sa construction, des paramètres du monde hors de sa situation : φ_sub et α_asp (`needs`), les taux de la dette et des actifs, le coussin de trésorerie, ρ_x, s_res et m (`economic_params.finance`). ⚑ Asymétrie à prendre en compte dans l'interprétation de M2 (avis de `methodologiste-validation`) ; une option est de faire passer ces paramètres par la situation, pour que les deux esprits les reçoivent par le même canal.
+
+**Mécanisme** [Repris v1.0 SM6, SM10]. Le moteur, les critères et leurs seuils sont ceux de la v1.0, sans changement : ordre des candidats (statu quo, puis, avec probabilité ι, l'option la plus gratifiante, puis le catalogue mélangé ; J55), budget de recherche K arrondi stochastiquement à chaque décision (SM1), évaluation pondérée sur l'horizon H, y compris sa partie fractionnaire (J40), arrêt au premier candidat qui passe tous les critères, repli lexicographique. Le profil effectif est le profil d'échafaudage à l'âge du décideur, en phase 1 le calendrier de maturation de la v1.0 (§2.3, SM1) : K, H, ι, et la retenue pour la demande ; β = δ = 1.
+
+**État du témoin.** Il appartient à l'esprit, non à la personne ni au foyer (§2.2, §2.5) :
+
+| Variable | Contenu | Initialisation | Mise à jour |
+|---|---|---|---|
+| `aspiration[k]` | seuils A_k par besoin | A₀(âge initial), même valeur pour chaque besoin (§2.3 de la v1.0) | aucune en V1 *(J41)* |
+| `status_quo[domaine]` | option retenue à la décision précédente du domaine | `norm` pour la demande, aucune pour l'allocation | après chaque décision |
+| `journal` | pour chaque décision (v1.0 SM6, 6.) : pas, domaine, statu quo au moment de la décision, profil effectif (K̃, H̃, ι), critères et leurs seuils dans l'ordre de priorité, option retenue, raison (seuil ou repli), candidats évalués dans l'ordre avec la valeur de chaque critère et son résultat, K tiré | vide | après chaque décision |
+
+**Domaine `demand`** (TEMPS 1.5). Le membre choisit un niveau ℓ ∈ {`sub`, `norm`, `asp`} sur les critères de besoin et de retenue de la v1.0 SM6, à partir de sa perception, de ses aspirations, de sa retenue et de la taille du foyer ; il émet ℓ pour ALIM et AUTRES (J67 (2)).
+
+**Domaine `allocation`** (TEMPS 2, le chef). Le chef évalue les gabarits G1–G6 déclinés selon les priorités scolaires (`household.allocation.education_priorities`) en rejouant chacun sur son horizon par le calcul du monde, à partir de sa vue de l'allocation (SM13) et de ses anticipations naïves (revenu, logement, demandes, plafond L et dépense de référence constants ; taux d'intérêt de la dette et des actifs et coussin de trésorerie de `economic_params.finance`), sur les critères du chef de la v1.0 SM10. Il compile le gabarit retenu dans l'action `allocate` (SM6.1) : la structure du gabarit, et pour chaque membre, dans l'ordre des demandes, le niveau demandé. Son action est donc toujours recevable (SM6.2).
+
+**Aléa.** Chaque témoin tire dans le flux `cognition` de sa personne (règle dure 8), à chaque décision : un mélange du catalogue, une uniforme pour l'impulsivité, une uniforme pour l'arrondi de K, quel que soit le résultat (nombres aléatoires communs). Le chef tire dans le même flux pour sa demande et pour l'allocation.
+
+**Statu quo.** Le choix devient le statu quo du domaine dès la décision, avant l'exécution ; en phase 1, un refus étant une erreur dure, c'est l'action exécutée. ⚑ Quand le témoin servira de repli à `LLMMind` (SM18), le statu quo devra être la dernière action exécutée, et SM18 dira lequel prend un témoin de repli quand l'allocation précédente venait de `LLMMind` (une structure libre n'a pas d'étiquette G1–G6). ⚑ Le statu quo du chef est dans son esprit : si le décideur change (SM7), le nouveau décideur part sans statu quo ; sans objet sous D-24 (cohorte fixe).
+
+**Non-régression.** Le passage du satisficing derrière `Mind.deliberate()` (T-113) ne change pas la trajectoire : le run de référence (seed 42, 240 mois) produit au Ledger les mêmes 1 869 écritures, d'empreinte SHA-256 `8214d6a4…6141e` (J66, J69), et ses 1 680 décisions (240 allocations, 1 440 demandes) sont, une à une, celles du code d'avant T-113. Les deux empreintes, Ledger et décisions des témoins, sont fixées par un test de non-régression (J70).
 
 ---
 
@@ -394,7 +429,7 @@ Registre D-01 à D-25 (`docs/DECISIONS.md` §0) et son statut face à l'architec
 
 ## Annexe B — Architecture logicielle
 
-Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) ne figure pas dans l'arborescence cible ⚑ (J66). Depuis T-112, `world/executor.py` est le seul module qui écrit au Ledger (SM6.2 ; `tests/architecture/test_single_writer.py`) ; il a absorbé `world/actions.py`. Le calcul de l'allocation, en fonctions pures, est dans `world/allocation.py`, que la projection du témoin réutilise ; ce module ne figure pas non plus dans l'arborescence cible ⚑ (J69). Depuis T-111, `protocol/actions.py` porte le langage d'actions (SM6.1) ; il ne dépend que du noyau (contrat C9), et son schéma JSON est exporté dans `docs/schemas/actions.schema.json` (J67).
+Architecture cible : feuille de route v3, section 3. Couches : `core/`, `config/`, `world/`, `protocol/`, `minds/`, `baseline/`, `inference/`, `nta/` (lecture seule), `population/`, `model/`, `io/`. Contrats d'import tenus par `lint-imports` (`pyproject.toml`). Depuis T-110, les modules du monde sont dans `world/` ; `world/accounts.py` (plan de comptes) ne figure pas dans l'arborescence cible ⚑ (J66). Depuis T-112, `world/executor.py` est le seul module qui écrit au Ledger (SM6.2 ; `tests/architecture/test_single_writer.py`) ; il a absorbé `world/actions.py`. Le calcul de l'allocation, en fonctions pures, est dans `world/allocation.py`, que la projection du témoin réutilise ; ce module ne figure pas non plus dans l'arborescence cible ⚑ (J69). Depuis T-111, `protocol/actions.py` porte le langage d'actions (SM6.1) ; il ne dépend que du noyau (contrat C9), et son schéma JSON est exporté dans `docs/schemas/actions.schema.json` (J67). Depuis T-113, `minds/mind.py` porte l'interface `Mind` et les situations de la phase 1 (SM13) ; le témoin est dans `baseline/` : `rule_mind.py` (l'esprit et son état), `satisficing.py` (le moteur), `domains.py` (domaines `demand` et `allocation`), `templates.py` (gabarits G1–G6, leur compilation dans l'action `allocate` et la projection du chef). Les anciens paquets `decision/` et `economy/` sont supprimés ; `cognition/` garde la maturation (future `minds/scaffold.py`) et l'appraisal de la v1.0. Seul le modèle construit un témoin : le monde, les agents et `minds/mind.py` n'importent pas `baseline/` (contrat C10) ; les esprits et le témoin n'importent ni les agents, ni le modèle, ni les sorties (contrat C7) ; hors des esprits, un esprit n'est appelé que par `deliberate()` (`tests/architecture/test_minds.py`) (J70). ⚑ La feuille de route (section 3) place dans `minds/mind.py` « l'esprit générique et le cycle cognitif » ; en T-113, ce module ne porte que l'interface. `LLMMind` (T-121) peut y vivre si son repli lui est injecté comme un `Mind` par le modèle (sans import du témoin, C10 tenu), ou dans un module à part : à trancher par l'auteur.
 
 ## Annexe C — Hypothèses comportementales
 

@@ -23,11 +23,13 @@ dépasse jamais les ressources.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_DOWN, Decimal
+from types import MappingProxyType
 from typing import NamedTuple, assert_never
 
-from family_abm.config.schemas import Needs
+from family_abm.config.schemas import Finance, Needs
 from family_abm.core.types import MONEY_QUANTUM, Money, NeedKind, PersonId, q
 from family_abm.protocol.actions import (
+    DemandAction,
     DemandLevel,
     EducationInRemainder,
     EducationOwnTier,
@@ -76,7 +78,24 @@ def member_demand(
     membre, ou la cible du niveau que le chef lui accorde."""
     amounts = needs.demand_amounts(food, other, basis.requirements, config)
     vital = needs.vital_part(amounts, basis.requirements, sick=basis.sick, config=config)
-    return MemberDemand(basis.person_id, basis.age_years, amounts, vital)
+    # figés : la même demande va à l'esprit du chef, puis à l'exécuteur qui l'écrit (J70)
+    return MemberDemand(
+        basis.person_id, basis.age_years, MappingProxyType(amounts), MappingProxyType(vital)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class DemandRecord:
+    """Demande d'un membre au pas (TEMPS 1.5) : l'action qu'il a émise, ce qui la traduit en
+    montants, et ces montants, traduits par l'exécuteur (SM6.1 ; J70)."""
+
+    action: DemandAction
+    basis: DemandBasis
+    demand: MemberDemand
+
+    @property
+    def person_id(self) -> PersonId:
+        return self.basis.person_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +106,13 @@ class AllocationParams:
     extra_repayment_share: float  # ρ_x : remboursement supplémentaire, part de la dette
     savings_reserve_share: float  # s_res : réserve d'épargne, part de la trésorerie
     min_repayment: float  # m : service de la dette = intérêts + m·dette
+
+    @classmethod
+    def from_finance(cls, finance: Finance) -> "AllocationParams":
+        """Les trois paramètres, lus dans ``economic_params.finance`` (J69 (6))."""
+        return cls(
+            finance.extra_repayment_share, finance.savings_reserve_share, finance.min_repayment
+        )
 
 
 @dataclass(frozen=True, slots=True)

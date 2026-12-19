@@ -24,7 +24,8 @@ class AllocationError(FamilyAbmError):
 
 
 class DecisionError(FamilyAbmError):
-    """Problème de décision mal posé (aucune option, profil non défini à cet âge)."""
+    """Problème de décision mal posé (aucune option, profil non défini à cet âge), ou esprit
+    qui rend une action d'un autre domaine que sa situation (ODD v2 SM13)."""
 
 
 class ProtocolError(FamilyAbmError):

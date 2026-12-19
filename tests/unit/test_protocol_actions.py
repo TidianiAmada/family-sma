@@ -22,6 +22,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.core.errors import ProtocolError
 from family_abm.core.types import (
     PERSON_ID_PATTERN,
@@ -30,7 +31,6 @@ from family_abm.core.types import (
     make_household_id,
     make_person_id,
 )
-from family_abm.economy.allocation import Template, TemplateKind
 from family_abm.protocol.actions import (
     ACTION_TYPES,
     AllocationAction,

@@ -1,8 +1,9 @@
 """Exécuteur du monde : seul module qui écrit au Ledger (ODD v2 SM6.2 ; règle dure 4 ; J69).
 
-Il traduit les actions des esprits en écritures : l'allocation du chef au TEMPS 2
+Il traduit les actions des esprits : la demande de chaque membre au TEMPS 1.5 en montants,
+sans écriture (``execute_demand``) ; l'allocation du chef au TEMPS 2 en écritures
 (``execute_allocate`` : contrôle et refus motivés, cibles, calcul, écritures, dans cet ordre et
-en un seul appel), la consommation des demandes au TEMPS 3. Il passe aussi les écritures des
+en un seul appel) ; la consommation des demandes au TEMPS 3. Il passe aussi les écritures des
 processus du monde, dont les montants viennent de leurs sous-modèles : stocks initiaux (§5.1),
 revenu du travail acquis puis encaissé (SM2, §3.3), pensions et transferts reçus (SM2), revenu
 des actifs, intérêts et coussin (SM9). Aucun autre module n'écrit au Ledger
@@ -32,6 +33,7 @@ from family_abm.world.allocation import (
     AllocationParams,
     AllocationPlan,
     DemandBasis,
+    DemandRecord,
     HouseholdFinances,
     MemberDemand,
     MonthAllocation,
@@ -294,6 +296,16 @@ def receive_remittance(
     )
 
 
+# --- TEMPS 1.5 : l'action « demand » (SM6.1)
+
+
+def execute_demand(action: DemandAction, basis: DemandBasis, needs: Needs) -> DemandRecord:
+    """Traduit la demande d'un membre en montants et en part vitale (SM6.1), sans écriture :
+    la demande est consommée au TEMPS 3 (``execute_consumption``). Aucun refus n'est défini,
+    puisque chaque membre ne demande que pour lui-même (J70)."""
+    return DemandRecord(action, basis, member_demand(basis, action.food, action.other, needs))
+
+
 # --- refus motivés (SM6.2)
 
 
@@ -341,7 +353,8 @@ def allocation_targets(
     action: AllocationAction, bases: Sequence[DemandBasis], config: Needs
 ) -> tuple[MemberDemand, ...]:
     """Cible de chaque membre, dans l'ordre de ``bases`` : montants des niveaux accordés
-    (SM6.1). Calcul pur, appelé par ``execute_allocate`` après le contrôle de l'action."""
+    (SM6.1). Calcul pur, appelé par ``execute_allocate`` après le contrôle de l'action ; chaque
+    membre de ``bases`` doit figurer dans ``action.granted``."""
     granted = {g.member: g for g in action.granted}
     return tuple(
         member_demand(basis, granted[basis.person_id].food, granted[basis.person_id].other, config)
@@ -399,27 +412,30 @@ def execute_allocate(
     *,
     emitter: PersonId,
     head_id: PersonId,
-    bases: Sequence[DemandBasis],
-    demanded: Mapping[PersonId, DemandAction],
+    members: Sequence[PersonId],
+    requests: Sequence[DemandRecord],
     finances: HouseholdFinances,
     housing: Money,
     needs: Needs,
     params: AllocationParams,
 ) -> AllocationOutcome:
     """Exécute l'action ``allocate`` (SM6.2) : contrôle (refus motivés), puis cibles des niveaux
-    accordés, calcul du mois et écritures, seulement si l'action est acceptée. ``bases`` : une
-    base de demande par membre du foyer, dans l'ordre des virements. Un membre sans demande
-    est un cas non défini (J69) : erreur."""
-    members = [basis.person_id for basis in bases]
-    if set(demanded) != set(members):
+    accordés, calcul du mois et écritures, seulement si l'action est acceptée. ``members`` : la
+    composition du foyer, dans l'ordre des virements ; ``requests`` : la demande de chaque
+    membre au pas. Un membre sans demande est un cas non défini (J69 (3)) : erreur."""
+    by_member = {request.person_id: request for request in requests}
+    if len(by_member) != len(requests) or set(by_member) != set(members):
         raise AllocationError(
-            f"{household_id} au pas {step} : demandes {sorted(demanded)} pour le foyer {members}"
+            f"{household_id} au pas {step} : demandes {[r.person_id for r in requests]} pour"
+            f" le foyer {list(members)}"
         )
+    demanded = {pid: request.action for pid, request in by_member.items()}
     refusals = check_allocation(
         action, emitter=emitter, head_id=head_id, members=members, demanded=demanded
     )
     if refusals:
         return AllocationOutcome(refusals, None)
+    bases = [by_member[pid].basis for pid in members]
     targets = allocation_targets(action, bases, needs)
     month = allocate_month(action.structure, targets, finances, housing=housing, params=params)
     _write_allocation(ledger, step, household_id, month, members)

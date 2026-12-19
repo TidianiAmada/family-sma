@@ -1,7 +1,8 @@
-"""Domaines de décision : options, critères et évaluation sous anticipations (ODD SM6, SM10).
+"""Domaines de décision du témoin ``RuleMind`` : options, critères et évaluation sous
+anticipations (ODD v1.0 SM6, SM10 ; v2 SM21).
 
-Lot L4a : demande de consommation (chaque personne) et allocation du foyer (le chef). L'usage
-du temps et le recours aux soins suivent au lot L4b.
+Demande de consommation (chaque membre) et allocation du foyer (le chef). L'usage du temps et
+le recours aux soins suivent au lot L4b.
 
 **Demande de consommation.** Le témoin choisit un seul niveau ℓ ∈ {sub = φ_sub ; norm = 1 ;
 asp = 1 + α_asp} et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; SANTÉ et EDUC sont
@@ -15,7 +16,7 @@ monde traduit les niveaux en montants (``world.needs``). Critères, dans l'ordre
   demande totale ≤ ``θ_ret × Σ r_k`` ; signal « normal » ⇒ satisfait (J53).
 
 **Allocation (chef).** Options : gabarits G1–G6 × ``education_priority``. Le chef rejoue le
-gabarit compilé sur son horizon (``economy.allocation.project``) et lit, chaque mois projeté :
+gabarit compilé sur son horizon (``baseline.templates.project``) et lit, chaque mois projeté :
 C1 couverture vitale ``min_i``, C2 part des coûts EDUC couverte, C3 dette /
 (12 × revenu mis en commun anticipé) ≤ ``D_tol``, C4 ``min_k (s_k − A_k)`` du chef ≥ 0,
 C5 coussin (trésorerie résiduelle + actifs, J54) en mois de dépenses ≥ ``b_buf`` ; ordre de
@@ -26,16 +27,16 @@ import math
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
-from family_abm.config.schemas import AllocationSettings, HeadCriterion, Needs
-from family_abm.core.types import Money, NeedKind, PersonId, q
-from family_abm.decision.engine import Criterion, DecisionProblem
-from family_abm.economy.allocation import (
+from family_abm.baseline.satisficing import Criterion, DecisionProblem
+from family_abm.baseline.templates import (
     MonthOutcome,
     Outlook,
     Template,
     TemplateKind,
     project,
 )
+from family_abm.config.schemas import AllocationSettings, HeadCriterion, Needs
+from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, q
 from family_abm.protocol.actions import DemandLevel
 from family_abm.world import needs as needs_model
 from family_abm.world.allocation import AllocationParams, MemberDemand, Tiers, tiers
@@ -85,7 +86,7 @@ def demand_problem(
         return [values] * months
 
     return DecisionProblem(
-        domain="demand",
+        domain=DecisionDomain.DEMAND,
         options=tuple(DemandLevel),
         label=lambda level: level.value,
         criteria=tuple(criteria),
@@ -190,7 +191,7 @@ def allocation_problem(
 
     gratifying = tuple(t.label for t in templates if t.kind is TemplateKind.BORROW)
     return DecisionProblem(
-        domain="allocation",
+        domain=DecisionDomain.ALLOCATION,
         options=tuple(templates),
         label=lambda template: template.label,
         criteria=criteria,

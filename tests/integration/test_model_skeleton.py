@@ -6,6 +6,7 @@ import pytest
 
 from family_abm.agents import person as person_module
 from family_abm.agents.person import PersonAgent
+from family_abm.baseline.rule_mind import RuleMind
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import HouseholdId, NeedKind, RoleLabel, Sector, Status, Step
 from family_abm.model.family_model import FamilyModel
@@ -20,6 +21,12 @@ STEP_ORDER = [
     Phase.MEASURE,
     Phase.COLLECT,
 ]
+
+
+def _witness(person: PersonAgent) -> RuleMind:
+    """L'esprit témoin de la personne : le test l'observe, le monde ne le lit pas."""
+    assert isinstance(person.mind, RuleMind)
+    return person.mind
 
 
 def test_stylized_household_of_section_5_1(baseline_config: SimulationConfig) -> None:
@@ -47,7 +54,7 @@ def test_initial_aspiration_is_a0_of_initial_age(baseline_config: SimulationConf
     expected = [0.8, 0.8, 0.85 - 0.05 * 3 / 7, 0.9, 0.95 - 0.05 * 2 / 6, 1.0]
     members = FamilyModel(baseline_config).households[0].members
     for person, value in zip(members, expected, strict=True):
-        assert person.cog.aspiration == pytest.approx(dict.fromkeys(NeedKind, value))
+        assert _witness(person).aspiration == pytest.approx(dict.fromkeys(NeedKind, value))
 
 
 def test_aspiration_is_fixed_in_v1_while_the_profile_matures(
@@ -58,7 +65,7 @@ def test_aspiration_is_fixed_in_v1_while_the_profile_matures(
     baby = model.households[0].members[-1]
     for _ in range(72):
         model.step()
-    assert baby.cog.aspiration == dict.fromkeys(NeedKind, 1.0)
+    assert _witness(baby).aspiration == dict.fromkeys(NeedKind, 1.0)
     assert baby.profile["aspiration_init"] == pytest.approx(0.95 - 0.05 / 6)  # 7 ans
 
 
@@ -87,20 +94,16 @@ def test_ageing_comes_first_and_updates_the_profile(baseline_config: SimulationC
     assert baby.profile["impulsivity"] < before
 
 
-def test_maturation_keeps_cognitive_content(baseline_config: SimulationConfig) -> None:
+def test_maturation_keeps_the_mind_and_its_content(baseline_config: SimulationConfig) -> None:
+    """Le vieillissement change le profil d'échafaudage, pas l'esprit ni ce qu'il retient."""
     model = FamilyModel(baseline_config)
     child = model.households[0].members[4]
-    child.cog.aspiration[NeedKind.FOOD] = 0.42
-    child.cog.beliefs["b_ration"] = 0.7
-    child.cog.desires.append("STUDIES")
-    child.cog.memory.append("épisode")
-    child.aff.mood = -0.3
+    mind = _witness(child)
+    mind.aspiration[NeedKind.FOOD] = 0.42
     for _ in range(48):  # de 8 à 12 ans : K, H et ι changent
         model.step()
-    assert child.cog.aspiration[NeedKind.FOOD] == 0.42
-    assert child.cog.beliefs == {"b_ration": 0.7}
-    assert child.cog.desires == ["STUDIES"] and child.cog.memory == ["épisode"]
-    assert child.cog.intention is None and child.aff.mood == -0.3
+    assert child.mind is mind and mind.aspiration[NeedKind.FOOD] == 0.42
+    assert len(mind.journal) == 48  # une demande par pas, l'enfant n'alloue pas
     assert child.profile["max_alternatives"] == pytest.approx(3.0)
 
 

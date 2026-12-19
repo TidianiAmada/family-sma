@@ -185,15 +185,6 @@ class HouseholdRegime(StrEnum):
     SEPARATE_SPHERES = "separate_spheres"  # V3 (SM18)
 
 
-class IntentionStatus(StrEnum):
-    """V2 (SM7)."""
-
-    ACTIVE = "active"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    DROPPED = "dropped"
-
-
 class Emotion(StrEnum):
     """V3 — cinq émotions (ODD §2.2, SM16) ; l'humeur est portée à part."""
 

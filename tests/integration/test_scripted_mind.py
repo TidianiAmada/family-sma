@@ -1,0 +1,122 @@
+"""Règle dure 2 : l'orchestrateur du foyer tourne avec tout esprit qui implémente ``Mind`` ; une
+action hors du domaine de la situation, ou refusée par l'exécuteur, est une erreur dure (ODD v2
+SM13, SM6.2 ; J69 (3), J70)."""
+
+from collections.abc import Callable
+
+import pytest
+
+from family_abm.baseline.templates import Template, TemplateKind
+from family_abm.config.schemas import SimulationConfig
+from family_abm.core.errors import AllocationError, DecisionError
+from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
+from family_abm.model.family_model import FamilyModel
+from family_abm.protocol.actions import (
+    AllocationAction,
+    AnyAction,
+    DemandAction,
+    DemandLevel,
+    MemberGrant,
+)
+from family_abm.world.accounts import FlowCategory
+
+G1 = Template(TemplateKind.TIERS, "younger_first").structure()
+SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
+
+
+class ScriptedMind(Mind):
+    """Esprit scripté : une réponse écrite à l'avance par situation, sans tirage."""
+
+    def __init__(self, respond: Callable[[Situation], AnyAction]) -> None:
+        self._respond = respond
+        self.seen: list[Situation] = []
+
+    def deliberate(self, situation: Situation) -> AnyAction:
+        self.seen.append(situation)
+        return self._respond(situation)
+
+
+def _demand(level: DemandLevel) -> DemandAction:
+    return DemandAction(kind="demand", food=level, other=level)
+
+
+def _granting(granted: DemandLevel | None) -> Callable[[AllocationSituation], AllocationAction]:
+    """Allocation G1 accordant à chacun ``granted``, ou le niveau demandé si ``None``."""
+
+    def allocate(situation: AllocationSituation) -> AllocationAction:
+        grants = tuple(
+            MemberGrant(
+                member=request.person_id,
+                food=request.action.food if granted is None else granted,
+                other=request.action.other if granted is None else granted,
+            )
+            for request in situation.view.requests
+        )
+        return AllocationAction(kind="allocate", granted=grants, structure=G1)
+
+    return allocate
+
+
+def _scripted(
+    demand: DemandLevel, allocate: Callable[[AllocationSituation], AnyAction]
+) -> Callable[[Situation], AnyAction]:
+    def respond(situation: Situation) -> AnyAction:
+        if isinstance(situation, DemandSituation):
+            return _demand(demand)
+        return allocate(situation)
+
+    return respond
+
+
+def _model(
+    config: SimulationConfig, respond: Callable[[Situation], AnyAction]
+) -> tuple[FamilyModel, dict[str, ScriptedMind]]:
+    model = FamilyModel(config)
+    minds: dict[str, ScriptedMind] = {}
+    for person in model.households[0].members:
+        minds[person.person_id] = person.mind = ScriptedMind(respond)
+    return model, minds
+
+
+def test_the_household_runs_with_another_mind(baseline_config: SimulationConfig) -> None:
+    model, minds = _model(baseline_config, _scripted(NORM, _granting(None)))
+    for _ in range(3):
+        model.step()
+    household = model.households[0]
+    head = minds[household.state.head_id]
+    allocations = [s for s in head.seen if isinstance(s, AllocationSituation)]
+    assert [s.percept.step for s in allocations] == [0, 1, 2]
+    members = [p.person_id for p in household.members]
+    assert all([r.person_id for r in s.view.requests] == members for s in allocations)
+    assert all(len(m.seen) == 3 + (3 if m is head else 0) for m in minds.values())
+    assert all(0.0 <= p.needs.ration_ratio <= 1.0 for p in household.members)
+
+
+def test_a_demand_from_another_domain_is_a_hard_error(baseline_config: SimulationConfig) -> None:
+    model, _ = _model(baseline_config, _scripted(NORM, _granting(None)))
+    child = model.households[0].members[4]  # ne délibère qu'au TEMPS 1.5
+    grant = MemberGrant(member=child.person_id, food=NORM, other=NORM)
+    wrong = AllocationAction(kind="allocate", granted=(grant,), structure=G1)
+    child.mind = ScriptedMind(lambda _situation: wrong)
+    with pytest.raises(DecisionError, match=r"h0000 au pas 0 : .* au lieu d'une demande"):
+        model.step()
+
+
+def test_an_allocation_from_another_domain_is_a_hard_error(
+    baseline_config: SimulationConfig,
+) -> None:
+    model, _ = _model(baseline_config, _scripted(NORM, lambda _s: _demand(NORM)))
+    with pytest.raises(
+        DecisionError, match=r"h0000 au pas 0 : le chef .* au lieu d'une allocation"
+    ):
+        model.step()
+
+
+def test_a_refused_allocation_is_a_hard_error(baseline_config: SimulationConfig) -> None:
+    """Chacun demande « sub », le chef accorde « asp » : refus ``above_demand`` (SM6.2)."""
+    model, _ = _model(baseline_config, _scripted(SUB, _granting(ASP)))
+    with pytest.raises(AllocationError, match="refusée.*above_demand"):
+        model.step()
+    # rien n'est écrit au TEMPS 2 : ni F_house ni plan
+    written = {e.category for e in model.ledger.entries(0)}
+    assert not written & {FlowCategory.HOUSING_CHARGE, FlowCategory.ALLOCATION}

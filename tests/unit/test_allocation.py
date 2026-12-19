@@ -10,9 +10,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from family_abm.baseline.templates import Outlook, Template, TemplateKind, catalogue, project
 from family_abm.core.types import EducationPriority, NeedKind, q
-from family_abm.economy import allocation
-from family_abm.economy.allocation import Outlook, Template, TemplateKind
 from family_abm.protocol.actions import (
     EducationInRemainder,
     EducationOwnTier,
@@ -59,7 +58,7 @@ def _total(plan: AllocationPlan) -> Decimal:
 
 
 def test_catalogue_declines_each_template_by_priority() -> None:
-    templates = allocation.catalogue(("younger_first", "eldest_first", "proportional"))
+    templates = catalogue(("younger_first", "eldest_first", "proportional"))
     assert len(templates) == 18 and len({t.label for t in templates}) == 18
     assert templates[0].label == "G1/younger_first"
 
@@ -227,7 +226,7 @@ def _with(**finances: Decimal) -> Outlook:
 
 
 def test_month_zero_of_the_projection_is_the_executed_plan() -> None:
-    month0 = allocation.project(G1, DEMANDS, BASE_OUTLOOK, PARAMS, 3)[0]
+    month0 = project(G1, DEMANDS, BASE_OUTLOOK, PARAMS, 3)[0]
     direct = _apply(TemplateKind.TIERS, _funding(1500, room=100000))
     assert month0.plan == direct
 
@@ -235,9 +234,7 @@ def test_month_zero_of_the_projection_is_the_executed_plan() -> None:
 def test_repeated_borrowing_raises_projected_debt() -> None:
     """J53 : le gabarit rejoué sur l'horizon fait apparaître l'endettement cumulé."""
     outlook = _with(cash=q(0))
-    months = allocation.project(
-        Template(TemplateKind.BORROW, "younger_first"), DEMANDS, outlook, PARAMS, 6
-    )
+    months = project(Template(TemplateKind.BORROW, "younger_first"), DEMANDS, outlook, PARAMS, 6)
     debts = [m.debt for m in months]
     assert debts == sorted(debts) and debts[-1] > debts[0] > 0
 
@@ -245,11 +242,9 @@ def test_repeated_borrowing_raises_projected_debt() -> None:
 def test_reserves_count_cash_and_assets() -> None:
     """J54 : le coussin de C5 = trésorerie résiduelle + actifs ; G6 l'accroît."""
     outlook = _with(cash=q(5000), assets=q(1000))
-    tiers = allocation.project(G1, DEMANDS, outlook, PARAMS, 1)[0]
+    tiers = project(G1, DEMANDS, outlook, PARAMS, 1)[0]
     assert tiers.reserves == q(5000 - 3700 + 1000)
-    saving = allocation.project(
-        Template(TemplateKind.SAVE, "younger_first"), DEMANDS, outlook, PARAMS, 1
-    )[0]
+    saving = project(Template(TemplateKind.SAVE, "younger_first"), DEMANDS, outlook, PARAMS, 1)[0]
     assert saving.reserves == tiers.reserves  # l'épargne réservée reste dans le coussin
 
 
@@ -276,7 +271,7 @@ def test_projection_keeps_stocks_signed_and_borrowing_within_limit(
         income=q(income),
     )
     opening = q(debt)
-    for month in allocation.project(Template(kind, "younger_first"), DEMANDS, outlook, PARAMS, 6):
+    for month in project(Template(kind, "younger_first"), DEMANDS, outlook, PARAMS, 6):
         plan = month.plan
         assert min(plan.cash_left, plan.withdrawal, plan.borrowing, plan.service_paid) >= 0
         assert month.debt >= 0 and 0 <= month.arrears <= month.debt

@@ -8,7 +8,8 @@ Seuils d'âge et de couverture lus dans ``profile_schedule.perception`` :
   exact à partir de ``budget_exact_age`` ;
 - dette du foyer : à partir de ``debt_age`` ;
 - chef de ménage : budget et dette exacts quel que soit son âge ; il voit aussi toutes les
-  demandes du pas au TEMPS 2 (SM10, lot L4).
+  demandes du pas au TEMPS 2, en niveaux et en montants (SM10, lot L4), et l'état financier du
+  foyer relu par l'exécuteur (``AllocationView``, SM6.2 ; J70).
 
 Aucune distorsion par l'affect (SM5) ; aucun bruit de perception. La perception (1.1) précède
 la mise à jour de la santé (1.2) : le ``Percept`` porte l'état de santé d'avant celle-ci.
@@ -19,6 +20,8 @@ from dataclasses import dataclass
 
 from family_abm.config.schemas import PerceptionAges
 from family_abm.core.types import Money, NeedKind, PersonId, Sector, Status, Step
+from family_abm.protocol.actions import DemandAction
+from family_abm.world.allocation import DemandRecord, HouseholdFinances, MemberDemand
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,3 +74,35 @@ def household_signals(
         budget, tight = None, None
     debt = view.debt if is_head or age_years >= ages.debt_age else None
     return budget, tight, debt
+
+
+@dataclass(frozen=True, slots=True)
+class RequestView:
+    """Ce que le chef perçoit de la demande d'un membre (SM5, SM10 de la v1.0) : les niveaux
+    demandés et leurs montants, sans la base qui les a traduits (exigences, maladie ; J70)."""
+
+    action: DemandAction
+    demand: MemberDemand  # montants figés (``world.allocation.member_demand``)
+
+    @property
+    def person_id(self) -> PersonId:
+        return self.demand.person_id
+
+    @classmethod
+    def of(cls, record: DemandRecord) -> "RequestView":
+        return cls(record.action, record.demand)
+
+
+@dataclass(frozen=True, slots=True)
+class AllocationView:
+    """Ce que le chef perçoit au TEMPS 2 pour allouer (SM5, perception exacte du chef ; SM6.2 ;
+    J70) : l'état financier du foyer (stocks relus dans le Ledger par l'exécuteur, arriérés et
+    plafond de crédit du foyer : ``world.executor.household_finances``), le revenu mis en
+    commun du pas, ``F_house`` aux prix du pas, la dépense de référence du coussin (SM9), et la
+    demande de chaque membre, dans l'ordre du foyer."""
+
+    finances: HouseholdFinances
+    income: Money  # revenu mis en commun du pas (Ȳ du dernier mois)
+    housing: Money  # F_house aux prix du pas
+    reference_spending: Money  # dépense mensuelle de référence (coussin c_buf, SM9)
+    requests: tuple[RequestView, ...]

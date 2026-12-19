@@ -4,6 +4,9 @@ Le bébé et le père sont deux instances de la même classe : le comportement d
 du statut et de l'état, jamais de l'étiquette de rôle (``role``), conservée pour
 l'initialisation et l'observation seulement. Les capacités cognitives suivent l'âge par le
 calendrier de maturation (SM1) ; l'agent orchestre son pas sans logique métier propre.
+
+Les décisions viennent de l'esprit de la personne (``mind``), dont l'orchestrateur n'appelle que
+``deliberate()`` (règle dure 2) : l'état mental reste dans l'esprit (règle dure 7 ; J70).
 """
 
 from collections.abc import Mapping
@@ -11,22 +14,17 @@ from types import MappingProxyType
 
 import mesa
 
-from family_abm.agents.states import (
-    AffectiveState,
-    CognitiveState,
-    EconomicState,
-    NeedsState,
-    PhysicalState,
-)
+from family_abm.agents.states import EconomicState, NeedsState, PhysicalState
 from family_abm.cognition.maturation import ProfileSchedule, ProfileValues, age_years
 from family_abm.config.schemas import PerceptionAges
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import HouseholdId, Money, NeedKind, PersonId, RoleLabel, Sex, Step
+from family_abm.minds.mind import Mind
 from family_abm.world.perception import HouseholdView, Percept, household_signals
 
 
 class PersonAgent(mesa.Agent):
-    """Une personne : identité, états, flux aléatoires propres, profil du moment."""
+    """Une personne : identité, états, flux aléatoires propres, profil du moment, esprit."""
 
     def __init__(
         self,
@@ -42,8 +40,7 @@ class PersonAgent(mesa.Agent):
         econ: EconomicState,
         phys: PhysicalState,
         needs: NeedsState,
-        cog: CognitiveState,
-        aff: AffectiveState,
+        mind: Mind,
     ) -> None:
         super().__init__(model)
         self.person_id = person_id
@@ -55,8 +52,7 @@ class PersonAgent(mesa.Agent):
         self.econ = econ
         self.phys = phys
         self.needs = needs
-        self.cog = cog
-        self.aff = aff
+        self.mind = mind  # seul ``deliberate()`` est appelé (règle dure 2)
         self._schedule = schedule
         self.profile: ProfileValues = schedule.at(self.age_years)
         self.percept: Percept | None = None  # perception du TEMPS 1.1 du pas courant
@@ -66,8 +62,8 @@ class PersonAgent(mesa.Agent):
         return age_years(self.age_months)
 
     def grow_older(self) -> None:
-        """Étape 0.1 : un mois de plus, puis profil recalculé (SM1). Le contenu cognitif
-        (aspirations, croyances, mémoire, intention) n'est pas touché."""
+        """Étape 0.1 : un mois de plus, puis profil recalculé (SM1). L'esprit n'est pas
+        touché : son contenu (aspirations, statu quo, mémoire, plan) lui appartient."""
         self.age_months += 1
         self.profile = self._schedule.at(self.age_years)
 

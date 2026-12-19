@@ -1,24 +1,22 @@
-"""Domaines de décision : demande de consommation et allocation du chef (SM6, SM10 ; J53)."""
+"""Domaines de décision du témoin : demande de consommation et allocation du chef (ODD v1.0
+SM6, SM10 ; v2 SM21 ; J53)."""
 
 from decimal import Decimal
 
 import numpy as np
 import pytest
 
+from family_abm.baseline import domains, templates
+from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
+from family_abm.baseline.templates import Outlook
 from family_abm.config.schemas import Needs, SimulationConfig
 from family_abm.core.types import NeedKind, Sector, Status, q
-from family_abm.decision import domains
-from family_abm.decision.engine import EffectiveCognitiveProfile
-from family_abm.decision.satisficing import SatisficingEngine
-from family_abm.economy import allocation
-from family_abm.economy.allocation import Outlook
 from family_abm.world.allocation import AllocationParams, HouseholdFinances, MemberDemand
 from family_abm.world.perception import Percept
 
 F, OTHER, HEALTH = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH
 REQUIRED = {F: q(1000), OTHER: q(500), HEALTH: q(100)}
 ASPIRATION = dict.fromkeys(NeedKind, 0.8)
-ENGINE = SatisficingEngine()
 
 
 @pytest.fixture(scope="module")
@@ -82,7 +80,7 @@ def _decide(
         status_quo=status_quo,
     )
     profile = EffectiveCognitiveProfile(max_alternatives=k, planning_horizon=0.0, impulsivity=0.0)
-    return ENGINE.decide(problem, profile, np.random.default_rng(0)).label
+    return satisfice(problem, profile, np.random.default_rng(0)).label
 
 
 def test_baby_demands_its_requirement(needs: Needs) -> None:
@@ -134,7 +132,7 @@ def test_allocation_criteria_follow_the_configured_order(
     settings = baseline_config.household.allocation
     demands = [MemberDemand("head", 40, REQUIRED, {F: q(600)})]
     problem = domains.allocation_problem(
-        allocation.catalogue(settings.education_priorities),
+        templates.catalogue(settings.education_priorities),
         demands,
         outlook=_outlook(),
         params=AllocationParams(0.05, 0.1, 0.05),
@@ -157,7 +155,7 @@ def test_allocation_criteria_follow_the_configured_order(
         update={"criteria_order": ("debt", "vital", "schooling", "own_needs", "buffer")}
     )
     problem = domains.allocation_problem(
-        allocation.catalogue(settings.education_priorities),
+        templates.catalogue(settings.education_priorities),
         demands,
         outlook=_outlook(),
         params=AllocationParams(0.05, 0.1, 0.05),

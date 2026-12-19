@@ -60,7 +60,6 @@ from family_abm.world.triggers import TriggerSettings
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, étape, foyer ou None pour une étape globale)."""
 
-ASPIRATION_PARAMETER = "aspiration_init"  # A₀ du calendrier (ODD §2.3)
 STUDYING = frozenset({Status.PUPIL, Status.STUDENT, Status.STUDENT_WORKER})
 
 
@@ -187,9 +186,8 @@ class FamilyModel(mesa.Model):
     ) -> PersonAgent:
         # age_m = 12 × âge exactement (déterministe pour le foyer stylisé, ODD §5.1)
         age_months = member.age * MONTHS_PER_YEAR
-        aspiration = self.schedule_of_profiles.at(age_months / MONTHS_PER_YEAR)[
-            ASPIRATION_PARAMETER
-        ]
+        # A₀ lu à part, jamais remis aux esprits dans une situation (J72 (5))
+        aspiration = self.schedule_of_profiles.initial_aspiration(age_months / MONTHS_PER_YEAR)
         if aspiration is None:
             raise ConfigError(f"{household_id}, {member.key} : A₀ non défini à {member.age} ans")
         return PersonAgent(

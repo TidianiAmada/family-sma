@@ -88,9 +88,9 @@ class Mind(ABC):
         Notes
         -----
         L'esprit n'écrit rien dans le monde et ne tire que dans son propre générateur (règle
-        dure 8). Il ne lit pas ``aspiration_init`` du profil d'échafaudage, qui ne sert qu'à
-        l'initialisation (J41). Un esprit qui rend un plan d'un autre domaine fait lever
-        ``DecisionError`` par l'orchestrateur.
+        dure 8). Le profil d'échafaudage de la situation ne porte que les paramètres
+        d'échafaudage, sans A₀, qui ne sert qu'à l'initialisation (J41, J72 (5)). Un esprit
+        qui rend un plan d'un autre domaine fait lever ``DecisionError`` par l'orchestrateur.
 
         Référence : ODD v2 SM13, SM16.
         """

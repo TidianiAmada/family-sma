@@ -304,6 +304,7 @@ def test_registry_path_resolving_to_nothing_is_refused(config_copy: Path) -> Non
         ("profile_schedule.impulsivity.integer", True, "réel"),
         ("profile_schedule.max_alternatives.anchors", [[3, 1], [60, 5]], "0 an"),
         ("profile_schedule.aspiration_init.anchors", [[1, 1.0]], "0 an"),
+        ("profile_schedule.aspiration_init.active_since", "v2", "dès la v1"),
     ],
 )
 def test_schedule_properties_fixed_by_the_odd(path: str, value: object, fragment: str) -> None:

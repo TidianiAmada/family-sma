@@ -66,7 +66,9 @@ def test_aspiration_is_fixed_in_v1_while_the_profile_matures(
     for _ in range(72):
         model.step()
     assert _witness(baby).aspiration == dict.fromkeys(NeedKind, 1.0)
-    assert baby.profile["aspiration_init"] == pytest.approx(0.95 - 0.05 / 6)  # 7 ans
+    a0_at_7 = model.schedule_of_profiles.initial_aspiration(baby.age_years)
+    assert a0_at_7 == pytest.approx(0.95 - 0.05 / 6)  # A₀ à 7 ans : jamais relu (J41)
+    assert baby.profile["max_alternatives"] == pytest.approx(2 + 1 / 6)  # K a mûri
 
 
 def test_step_order_of_section_3_1(baseline_config: SimulationConfig) -> None:

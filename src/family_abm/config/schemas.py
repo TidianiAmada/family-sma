@@ -219,6 +219,28 @@ DEFINED_FROM_BIRTH = frozenset(
     {"max_alternatives", "planning_horizon", "aspiration_init", "impulsivity", "memory_capacity"}
 )
 """Paramètres sans « — » dans le tableau du §2.3 : leur première ancre est à 0 an."""
+SCAFFOLD_PARAMETERS = frozenset(
+    {
+        "max_alternatives",
+        "planning_horizon",
+        "impulsivity",
+        "restraint",
+        "memory_capacity",
+        "reconsideration_period",
+        "present_bias",
+        "discount_factor",
+        "stress_sensitivity",
+    }
+)
+"""Paramètres d'échafaudage : les seuls que le profil remis à un esprit porte (ODD v2 SM13 ;
+J72 (5)). Liste explicite : un paramètre ajouté au calendrier n'est remis aux esprits que s'il y
+figure, et un test exige que chaque paramètre soit classé ici ou dans
+``INITIALIZATION_PARAMETERS``. Classement de la phase 1 : le calendrier de la v1.0 sans A₀ ;
+⚑ θ_ret, β, δ et ς, que seul le témoin lit, restent à classer (échafaudage ou préférence du
+témoin) avant T-121 (J74)."""
+INITIALIZATION_PARAMETERS = frozenset({"aspiration_init"})
+"""Paramètres du calendrier qui ne servent qu'à l'initialisation : A₀ (§5.1, J41), lu par le
+modèle et passé au constructeur du témoin, jamais remis aux esprits (J72 (5))."""
 
 
 class ProfileScheduleSettings(ConfigModel):
@@ -253,13 +275,16 @@ class ProfileScheduleSettings(ConfigModel):
 
     @model_validator(mode="after")
     def _model_properties(self) -> Self:
-        """Propriétés fixées par l'ODD, pas des paramètres : entiers et définition dès 0 an."""
+        """Propriétés fixées par l'ODD, pas des paramètres : entiers, définition dès 0 an, et
+        paramètres d'initialisation actifs dès la V1 (A_k = A₀ dès la V1, J41)."""
         for name, parameter in self.parameters().items():
             if parameter.integer != (name in INTEGER_PARAMETERS):
                 expected = "entier" if name in INTEGER_PARAMETERS else "réel"
                 raise ValueError(f"{name} : paramètre {expected} (ODD SM1), integer mal déclaré")
             if name in DEFINED_FROM_BIRTH and parameter.anchors[0][0] != 0:
                 raise ValueError(f"{name} : première ancre attendue à 0 an (ODD §2.3)")
+            if name in INITIALIZATION_PARAMETERS and parameter.active_since != MODEL_VERSIONS[0]:
+                raise ValueError(f"{name} : paramètre d'initialisation, actif dès la v1 (J41)")
         return self
 
     def parameters(self) -> dict[str, ScheduledParameter]:

@@ -10,7 +10,14 @@ from family_abm.cognition.maturation import (
     interpolate,
     stochastic_round,
 )
-from family_abm.config.schemas import ScheduledParameter, SimulationConfig
+from family_abm.config.schemas import (
+    INITIALIZATION_PARAMETERS,
+    MODEL_VERSIONS,
+    SCAFFOLD_PARAMETERS,
+    ModelVersion,
+    ScheduledParameter,
+    SimulationConfig,
+)
 
 K = ScheduledParameter(
     anchors=((0, 1), (3, 1), (6, 2), (12, 3), (15, 3), (18, 4), (25, 5), (60, 5)),
@@ -117,10 +124,55 @@ ODD_TABLE = {
 ODD_AGES = [0, 3, 6, 12, 15, 18, 25, 60]
 
 
-@pytest.mark.parametrize("name", sorted(ODD_TABLE))
+@pytest.mark.parametrize("name", sorted(set(ODD_TABLE) - INITIALIZATION_PARAMETERS))
 def test_anchors_match_the_odd_table(baseline_config: SimulationConfig, name: str) -> None:
     schedule = ProfileSchedule(baseline_config.profile_schedule, "v3")
     assert [schedule.at(age)[name] for age in ODD_AGES] == ODD_TABLE[name]
+
+
+@pytest.mark.parametrize("version", MODEL_VERSIONS)
+def test_initial_aspiration_matches_the_odd_table(
+    baseline_config: SimulationConfig, version: ModelVersion
+) -> None:
+    """A₀ se lit à part, dans toutes les versions : il ne sert qu'à l'initialisation (J41,
+    J72 (5))."""
+    schedule = ProfileSchedule(baseline_config.profile_schedule, version)
+    expected = ODD_TABLE["aspiration_init"]
+    assert [schedule.initial_aspiration(age) for age in ODD_AGES] == expected
+
+
+def test_initial_aspiration_follows_the_activation_of_its_layer(
+    baseline_config: SimulationConfig,
+) -> None:
+    """A₀ inactif dans la version simulée (cas que la configuration refuse) : non défini,
+    comme un paramètre d'échafaudage inactif ; le modèle lèverait alors ``ConfigError`` à la
+    construction d'une personne."""
+    settings = baseline_config.profile_schedule
+    later = settings.aspiration_init.model_copy(update={"active_since": "v2"})
+    schedule = ProfileSchedule(settings.model_copy(update={"aspiration_init": later}), "v1")
+    assert schedule.initial_aspiration(30) is None
+
+
+def test_every_calendar_parameter_is_scaffold_or_initialization(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Liste explicite (J72 (5)) : un paramètre ajouté au calendrier doit être classé, et
+    seuls les paramètres d'échafaudage sont remis aux esprits."""
+    names = set(baseline_config.profile_schedule.parameters())
+    assert not SCAFFOLD_PARAMETERS & INITIALIZATION_PARAMETERS
+    assert names == SCAFFOLD_PARAMETERS | INITIALIZATION_PARAMETERS
+
+
+@pytest.mark.parametrize("version", MODEL_VERSIONS)
+def test_the_profile_holds_only_the_scaffold_parameters(
+    baseline_config: SimulationConfig, version: ModelVersion
+) -> None:
+    """Les couches inactives y figurent, à ``None`` ; A₀ n'y figure jamais (ODD v2 SM13)."""
+    profile = ProfileSchedule(baseline_config.profile_schedule, version).at(30)
+    assert set(profile.values) == SCAFFOLD_PARAMETERS
+    assert all(profile[name] is None for name in profile.inactive)
+    with pytest.raises(KeyError):
+        profile["aspiration_init"]
 
 
 def test_equal_anchor_ages_are_refused() -> None:

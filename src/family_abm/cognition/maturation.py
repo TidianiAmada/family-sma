@@ -25,6 +25,7 @@ import numpy as np
 
 from family_abm.config.schemas import (
     MODEL_VERSIONS,
+    SCAFFOLD_PARAMETERS,
     ModelVersion,
     ProfileScheduleSettings,
     ScheduledParameter,
@@ -51,11 +52,14 @@ def stochastic_round(value: float, rng: np.random.Generator) -> int:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ProfileValues:
-    """Valeurs réelles du calendrier à un âge ; ``None`` : non défini à cet âge, ou couche
-    inactive dans la version simulée (``inactive`` dit lequel des deux).
+    """Profil d'échafaudage à un âge : valeur réelle de chaque paramètre de
+    ``SCAFFOLD_PARAMETERS`` ; ``None`` : non défini à cet âge, ou couche inactive dans la
+    version simulée (``inactive`` dit lequel des deux).
 
-    A₀ (``aspiration_init``) n'y figure que pour l'initialisation : en cours de simulation,
-    l'aspiration est un contenu de l'esprit (``RuleMind.aspiration``, J70), pas une capacité.
+    C'est le profil remis aux esprits dans leurs situations (ODD v2 SM13), et celui où le monde
+    lit R pour l'échéance d'un plan (SM6.3). A₀
+    (``aspiration_init``) n'y figure pas : il ne sert qu'à l'initialisation, et l'aspiration est
+    ensuite un contenu de l'esprit, pas une capacité (J41, J70, J72 (5)).
     """
 
     age_years: float
@@ -79,25 +83,56 @@ class ProfileValues:
 
 
 class ProfileSchedule:
-    """Calendrier de maturation d'une configuration, restreint aux couches actives."""
+    """Calendrier de maturation d'une configuration : le profil d'échafaudage, restreint aux
+    couches actives, et A₀, lu à part pour l'initialisation."""
 
     def __init__(self, settings: ProfileScheduleSettings, version: ModelVersion) -> None:
         level = MODEL_VERSIONS.index(version)
+        parameters = settings.parameters()
+        self.names = tuple(sorted(SCAFFOLD_PARAMETERS))  # ordre fixe, indépendant du hachage
         self._parameters = MappingProxyType(
             {
-                name: parameter
-                for name, parameter in settings.parameters().items()
-                if MODEL_VERSIONS.index(parameter.active_since) <= level
+                name: parameters[name]
+                for name in self.names
+                if MODEL_VERSIONS.index(parameters[name].active_since) <= level
             }
         )
         self._integer = frozenset(
             name for name, parameter in self._parameters.items() if parameter.integer
         )
-        self.names = tuple(sorted(settings.parameters()))
         self._inactive = frozenset(self.names) - self._parameters.keys()
+        aspiration = settings.aspiration_init
+        active = MODEL_VERSIONS.index(aspiration.active_since) <= level
+        self._aspiration_init = aspiration if active else None
+
+    def initial_aspiration(self, age_years: float) -> float | None:
+        """Aspiration initiale A₀ à un âge, pour initialiser les aspirations du témoin.
+
+        Parameters
+        ----------
+        age_years
+            Âge en années (réel).
+
+        Returns
+        -------
+        float | None
+            A₀, sans dimension (seuil de satisfaction des besoins) ; ``None`` avant la première
+            ancre, ou si le paramètre est inactif dans la version simulée (cas refusé par la
+            configuration, qui l'exige actif dès la v1).
+
+        Notes
+        -----
+        A₀ ne sert qu'à l'initialisation (A_k = A₀(âge initial), fixes en V1) : il n'est
+        jamais remis aux esprits dans une situation.
+
+        Référence : ODD v1.0 §2.3, §5.1 ; ODD v2 §2.4, SM13 ; J41, J72 (5).
+        """
+        if self._aspiration_init is None:
+            return None
+        return interpolate(self._aspiration_init, age_years)
 
     def at(self, age_years: float) -> ProfileValues:
-        """Profil à ``age_years`` : interpolation de chaque paramètre actif."""
+        """Profil d'échafaudage à ``age_years`` : interpolation de chaque paramètre actif."""
         values = {
             name: interpolate(self._parameters[name], age_years)
             if name in self._parameters

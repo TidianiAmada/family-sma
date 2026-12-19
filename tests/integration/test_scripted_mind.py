@@ -8,7 +8,7 @@ from collections.abc import Callable
 import pytest
 
 from family_abm.baseline.templates import Template, TemplateKind
-from family_abm.config.schemas import SimulationConfig
+from family_abm.config.schemas import SCAFFOLD_PARAMETERS, SimulationConfig
 from family_abm.core.errors import AllocationError, DecisionError
 from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
 from family_abm.model.family_model import FamilyModel
@@ -116,6 +116,19 @@ def test_monthly_situations_carry_the_triggers_and_the_plan_in_force(
                 assert situation.plan is not None and situation.plan.domain is domain.domain
     household = model.households[0]
     assert {s.expires_at - s.adopted_at for s in household.standing_plans.values()} == {1}
+
+
+def test_situations_never_carry_the_initial_aspiration(baseline_config: SimulationConfig) -> None:
+    """J72 (5) : le profil remis dans une situation ne porte que les paramètres d'échafaudage,
+    par leur liste explicite ; A₀ (``aspiration_init``), qui ne sert qu'à l'initialisation,
+    n'est jamais remis aux esprits (ODD v2 SM13)."""
+    model, minds = _model(baseline_config, _scripted(NORM, _granting(None)))
+    for _ in range(2):
+        model.step()
+    seen = [situation for mind in minds.values() for situation in mind.seen]
+    assert {type(s) for s in seen} == {DemandSituation, AllocationSituation}
+    assert all(set(s.scaffold.values) == SCAFFOLD_PARAMETERS for s in seen)
+    assert all("aspiration_init" not in s.scaffold.values for s in seen)
 
 
 def test_a_demand_from_another_domain_is_a_hard_error(baseline_config: SimulationConfig) -> None:

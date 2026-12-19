@@ -2,7 +2,7 @@
 
 **Mémoire :** « La cellule familiale comme système multi-agents génératif : agents pilotés par des modèles de langage et mesure des conséquences socio-économiques via les National Transfer Accounts »
 **Auteur :** Cheikh Ahmadou Tidiani TOP — Master 2 MSDA — IIA, Université Iba Der Thiam de Thiès
-**Date :** 5 décembre 2026, mise à jour le 19 décembre 2026 (J72) — remplace la v2 du 17 septembre 2026 (toujours lisible dans l'historique git de ce fichier)
+**Date :** 5 décembre 2026, mise à jour le 19 décembre 2026 (J72, J73) — remplace la v2 du 17 septembre 2026 (toujours lisible dans l'historique git de ce fichier)
 **Référence de conception :** rapport de pré-soutenance n° 2 (5 décembre 2026) et document de travail « LLM et architecture de l'agent familial »
 
 Cette feuille de route ne fixe pas de dates. Elle fixe un ordre, des livrables et des critères de passage. Une phase ne commence que lorsque les critères de la précédente sont verts.
@@ -153,8 +153,9 @@ kaggle/
 - Adapter le satisficing actuel en `baseline/RuleMind`, qui produit des actions typées.
 - Écrire `world/triggers.py` et `protocol/plans.py` (plans compilés), utilisés d'abord par `RuleMind`.
 - Points ouverts de J70 et J71 (J72) : `aspiration_init` hors des situations (T-117) ; faits du monde dans la situation (T-116) ; collecteur de traces et de plans (T-115) ; tests des règles dures 1 et 3 (T-119) ; commande `run` (T-118) ; personas et fiches de conception à jour (T-104).
+- Mesure NTA : SM14, SM15, identités I3–I5 et tables `nta_*` (T-105) ; lot L4b : usage du temps (T-106), recours aux soins (T-107), inscription et `educ_years` (T-108) (J73).
 
-**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants verts ; signe du LCD par membre correct ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées (Ledger `8214d6a4…`, décisions `504aa06a…`) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
+**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées (Ledger `8214d6a4…`, décisions `504aa06a…`) ⚑ sauf L4b, qui en fixe de nouvelles (J73, à valider) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
 
 ### Phase 2 — Esprit générique et inférence, sans GPU
 
@@ -284,6 +285,10 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-101 | 0 | Entrées J pour C1–C6 dans `docs/DECISIONS.md` — **fait** |
 | T-102 | 0 | `odd/ODD_v2_squelette.md` — **fait** |
 | T-103 | 0 | `config/hypotheses.yaml` initial et son schéma Pydantic — **fait** |
+| T-105 | 1 | Mesure NTA (J73 (1)) : `nta/accounts.py` (SM14, selon J49), `nta/imputation.py` (SM15), identités I3–I5 dans `nta/invariants.py`, étapes MEASURE et COLLECT du pas, tables `nta_person_steps`, `nta_age_profile`, `nta_transfer_matrix` ; paramètres TVA et `Cg` sourcés (`bibliothecaire`) et soumis à l'auteur ; empreintes inchangées |
+| T-106 | 1 | Lot L4b, usage du temps (J73 (3)) : heures, recherche d'emploi, emploi de subsistance PL2, abandon des études, petit travail du retraité ; action typée, exécution par le monde, témoin selon la v1.0 SM6 ; nouvelles empreintes (`GOLDEN:`) |
+| T-107 | 1 | Lot L4b, recours aux soins (J73 (3)) : se soigner ou reporter (seuil A_h, J53 (c)) ; soins des mineurs par décision du chef ; nouvelles empreintes (`GOLDEN:`) |
+| T-108 | 1 | Lot L4b, inscription à la rentrée et `educ_years` (J73 (3) ; SM10, SM11, Q-H) ; nouvelles empreintes (`GOLDEN:`) |
 | T-104 | 1 | Personas `.claude/agents/` et `docs/FICHES_CONCEPTION.md` à jour de l'architecture à agents LLM : plus de `DecisionEngine`, point polymorphe `Mind.deliberate()`, plans, traces (J72 (6b)) ; après T-117, avant la porte de la phase 1 |
 | T-110 | 1 | Déplacer les modules économiques vers `world/` — **fait** |
 | T-111 | 1 | `protocol/actions.py` et schémas JSON — **fait** (J67) |
@@ -302,3 +307,5 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |
 
 **Ordre des tickets restants de la phase 1 (J72) :** T-117, T-116, T-115, T-119, T-118, T-104, puis la porte de la phase 1.
+
+**Ordre proposé après J73 (à valider) :** T-117, T-104, T-116, T-115, T-119, T-105, T-106, T-107, T-108, T-118, puis la porte de la phase 1.

@@ -180,6 +180,14 @@ class DecisionDomain(StrEnum):
     KINSHIP = "kinship"  # demandes d'aide et tontines entre foyers (SM8, phase 7)
 
 
+class MindKind(StrEnum):
+    """Type d'esprit d'un run (règle dure 2 ; ODD v2 SM13) : toute expérience se lance avec
+    l'un ou l'autre, à conditions initiales et chocs identiques."""
+
+    RULE = "rule"  # témoin à règles RuleMind (SM21)
+    LLM = "llm"  # esprit génératif LLMMind (phase 2)
+
+
 class DeliberationRegime(StrEnum):
     """Régime de délibération d'un run, le même pour tous les esprits (ODD v2 SM6.3, J71) : il
     fixe l'échéance d'un plan compilé."""

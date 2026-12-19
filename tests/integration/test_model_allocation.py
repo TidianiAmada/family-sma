@@ -3,12 +3,14 @@
 from decimal import Decimal
 
 import pytest
+from tests.conftest import DELIBERATIONS_PER_STEP, observed_model, traces_of
 
 from family_abm.agents import budget
 from family_abm.agents.person import PersonAgent
-from family_abm.baseline.rule_mind import RuleDecision, RuleMind
+from family_abm.baseline.rule_mind import RuleMind
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, NeedKind, q
+from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
 from family_abm.world import executor, finance
@@ -24,32 +26,35 @@ def _witness(person: PersonAgent) -> RuleMind:
     return person.mind
 
 
-def _allocations(model: FamilyModel) -> list[RuleDecision]:
-    """Décisions d'allocation du chef du premier foyer, dans son journal."""
-    head = _witness(model.households[0].head)
-    return [d for d in head.journal if d.domain is DecisionDomain.ALLOCATION]
+@pytest.fixture(scope="module")
+def observed(baseline_config: SimulationConfig) -> tuple[FamilyModel, list[MindTrace]]:
+    model, traces = observed_model(baseline_config.model_copy(update={"horizon_months": 36}))
+    model.run()
+    return model, traces
 
 
 @pytest.fixture(scope="module")
-def run(baseline_config: SimulationConfig) -> FamilyModel:
-    config = baseline_config.model_copy(update={"horizon_months": 36})
-    model = FamilyModel(config)
-    model.run()
-    return model
+def run(observed: tuple[FamilyModel, list[MindTrace]]) -> FamilyModel:
+    return observed[0]
 
 
-def test_one_head_decision_per_step(run: FamilyModel) -> None:
-    decisions = _allocations(run)
+@pytest.fixture(scope="module")
+def traces(observed: tuple[FamilyModel, list[MindTrace]]) -> list[MindTrace]:
+    return observed[1]
+
+
+def test_one_head_decision_per_step(run: FamilyModel, traces: list[MindTrace]) -> None:
+    decisions = traces_of(traces, run.households[0].state.head_id, DecisionDomain.ALLOCATION)
     assert [d.step for d in decisions] == list(range(36))
     head = _witness(run.households[0].head)
     assert head.status_quo[DecisionDomain.ALLOCATION] == decisions[-1].label
     assert {d.reason for d in decisions} <= {"threshold", "fallback"}
 
 
-def test_every_member_chose_a_demand_level(run: FamilyModel) -> None:
+def test_every_member_chose_a_demand_level(run: FamilyModel, traces: list[MindTrace]) -> None:
     for person in run.households[0].members:
         mind = _witness(person)
-        demands = [d for d in mind.journal if d.domain is DecisionDomain.DEMAND]
+        demands = traces_of(traces, person.person_id, DecisionDomain.DEMAND)
         assert [d.step for d in demands] == list(range(36))
         assert mind.status_quo[DecisionDomain.DEMAND] in LEVELS
         assert 0.0 <= person.needs.ration_ratio <= 1.0
@@ -134,10 +139,10 @@ def test_same_seed_same_decisions(baseline_config: SimulationConfig) -> None:
     config = baseline_config.model_copy(update={"horizon_months": 24})
     logs = []
     for _ in range(2):
-        model = FamilyModel(config)
+        model, traces = observed_model(config)
         model.run()
-        logs.append([_witness(p).journal for p in model.households[0].members])
-    assert logs[0] == logs[1]
+        logs.append(traces)
+    assert len(logs[0]) == 24 * DELIBERATIONS_PER_STEP and logs[0] == logs[1]
 
 
 def test_cash_after_execution_is_the_planned_remainder(baseline_config: SimulationConfig) -> None:

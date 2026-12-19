@@ -10,6 +10,7 @@ catalogue ne voit jamais de fichier inachevé, même pendant une campagne en par
 """
 
 import json
+import math
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -188,6 +189,26 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
             ("plan_id", STR),
             ("cpt", JSON),
         ),
+        "mind_traces": _schema(  # ODD v2 SM13, J72 (2) : une ligne par délibération
+            ("run_id", STR),
+            ("step", I32),
+            ("person_id", STR),
+            ("domain", CAT),
+            ("mind", CAT),
+            ("label", STR),
+            ("reason", CAT),
+            ("detail", JSON),
+        ),
+        "plans": _schema(  # ODD v2 SM6.3, J71 (5) : une ligne par plan adopté
+            ("run_id", STR),
+            ("step", I32),  # pas d'adoption
+            ("household_id", STR),
+            ("person_id", STR),
+            ("domain", CAT),
+            ("expires_at", I32),
+            ("plan", JSON),
+            ("triggers", JSON),  # motifs de la délibération, tels que détectés
+        ),
         "events": _schema(  # 04 §2.7
             ("run_id", STR),
             ("step", I32),
@@ -237,6 +258,35 @@ PARTIAL_SUFFIX = ".partial"
 _RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
 type Row = Mapping[str, Any]
+
+
+def _plain(value: object, path: str, where: str) -> object:
+    """``value`` en types JSON : mappings à clés textuelles en objets, tuples et listes en
+    tableaux, flottants non finis en texte (``"inf"``, ``"-inf"``, ``"nan"``)."""
+    match value:
+        case bool() | int() | str() | None:
+            return value
+        case float():
+            return value if math.isfinite(value) else repr(value)
+        case Mapping():
+            plain: dict[str, object] = {}
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise OutputError(f"{where} : clé non textuelle {key!r} en {path or '/'}")
+                plain[key] = _plain(item, f"{path}/{key}", where)
+            return plain
+        case tuple() | list():
+            return [_plain(item, f"{path}/{index}", where) for index, item in enumerate(value)]
+        case _:
+            kind = type(value).__name__
+            raise OutputError(f"{where} : valeur non sérialisable en JSON ({kind}) en {path}")
+
+
+def to_json(value: object, *, where: str = "colonne json") -> str:
+    """Texte d'une colonne ``json`` : du JSON strict, lisible par un lecteur qui refuse
+    ``Infinity`` et ``NaN`` (DuckDB). Lève ``OutputError``, avec ``where`` et le chemin de la
+    valeur fautive, si une valeur n'est pas sérialisable ou si une clé n'est pas textuelle."""
+    return json.dumps(_plain(value, "", where), ensure_ascii=False, allow_nan=False)
 
 
 def run_dir(results_dir: Path, run_id: RunId) -> Path:

@@ -179,6 +179,66 @@ forbidden_modules = ["family_abm.baseline"]
 # règle dure 2 : l'orchestrateur n'appelle que Mind.deliberate() ; les appels sur person.mind
 # sont vérifiés par tests/architecture/test_minds.py (J70).
 
+[[tool.importlinter.contracts]]
+id = "C11"
+name = "C11: L'interface Mind est une feuille : ni inférence, ni témoin, ni autre module des esprits"
+type = "forbidden"
+source_modules = ["family_abm.minds.mind"]
+forbidden_modules = ["family_abm.inference", "family_abm.baseline", "family_abm.minds.*"]
+# J72 (1) : LLMMind (minds/llm_mind.py) importera l'inférence, dont le constructeur de prompts
+# importera les situations. Un module interdit qui n'existe pas encore est contrôlé dès qu'il
+# existe ; une faute de frappe dans son nom passerait donc sans message.
+
+[[tool.importlinter.contracts]]
+id = "C12"
+name = "C12: Les traces des esprits sont une feuille : le noyau et le protocole seulement"
+type = "forbidden"
+source_modules = ["family_abm.minds.traces"]
+forbidden_modules = [
+    "family_abm.minds.*",
+    "family_abm.world",
+    "family_abm.baseline",
+    "family_abm.cognition",
+    "family_abm.agents",
+    "family_abm.model",
+    "family_abm.io",
+    "family_abm.config",
+    "family_abm.nta",
+    "family_abm.analysis",
+    "family_abm.population",
+    "family_abm.inference",
+]
+
+[[tool.importlinter.contracts]]
+id = "C13"
+name = "C13: Règle 7 : ni le monde ni les agents ne lisent les traces des esprits"
+type = "forbidden"
+source_modules = [
+    "family_abm.world",
+    "family_abm.agents",
+    "family_abm.cognition",
+    "family_abm.nta",
+    "family_abm.analysis",
+    "family_abm.population",
+]
+forbidden_modules = ["family_abm.minds.traces", "family_abm.model.traces"]
+# J72 (2) : seuls model/ et io/ lisent le collecteur ; les esprits n'y font qu'inscrire.
+
+[[tool.importlinter.contracts]]
+id = "C14"
+name = "C14: Les sorties ne dépendent que du noyau : le modèle écrit par io, io ne lit pas le modèle"
+type = "forbidden"
+source_modules = ["family_abm.io"]
+forbidden_modules = [
+    "family_abm.model",
+    "family_abm.agents",
+    "family_abm.world",
+    "family_abm.minds",
+    "family_abm.baseline",
+    "family_abm.cognition",
+]
+# J76 : model/traces.py convertit les traces en lignes et appelle io/parquet.py.
+
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/
 # (90 §2.1, T-019).

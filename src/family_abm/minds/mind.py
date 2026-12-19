@@ -6,8 +6,9 @@ l'orchestrateur du foyer remet à l'esprit une **situation** construite par le m
 l'esprit rend un **plan compilé** (``protocol.plans``, SM16) : une action typée
 (``protocol.actions``), jamais un montant (règle dure 4), que le monde applique chaque mois
 jusqu'au déclencheur suivant ; l'exécuteur la contrôle et la traduit à chaque application
-(SM6.2). Ce que l'esprit retient (aspirations, statu quo, journal, puis mémoire) reste dans
-l'esprit : le monde ne le lit pas (règle dure 7).
+(SM6.2). Ce que l'esprit retient (aspirations, statu quo, puis mémoire) reste dans l'esprit :
+le monde ne le lit pas (règle dure 7) ; ce qui explique une délibération part dans le
+collecteur de traces injecté à la construction (``minds.traces``, J72 (2)).
 
 Deux implémentations : le témoin ``RuleMind`` (``baseline``, phase 1) et ``LLMMind`` (phase 2).
 Ce module reste une feuille, sans dépendance vers l'une ou l'autre, pour que le témoin, les

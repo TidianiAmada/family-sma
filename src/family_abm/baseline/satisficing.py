@@ -103,7 +103,8 @@ class Evaluation:
 
 @dataclass(frozen=True, slots=True)
 class Decision[T]:
-    """Choix et journal : candidats évalués, valeurs des critères, raison (SM6, 6.)."""
+    """Choix et de quoi l'expliquer : candidats évalués, valeurs des critères, raison (SM6, 6.) ;
+    le témoin en fait sa trace (``minds.traces``)."""
 
     domain: DecisionDomain
     choice: T

@@ -3,6 +3,7 @@
 import inspect
 
 import pytest
+from tests.conftest import observed_model, traces_of
 
 from family_abm.agents import person as person_module
 from family_abm.agents.person import PersonAgent
@@ -98,14 +99,14 @@ def test_ageing_comes_first_and_updates_the_profile(baseline_config: SimulationC
 
 def test_maturation_keeps_the_mind_and_its_content(baseline_config: SimulationConfig) -> None:
     """Le vieillissement change le profil d'échafaudage, pas l'esprit ni ce qu'il retient."""
-    model = FamilyModel(baseline_config)
+    model, traces = observed_model(baseline_config)
     child = model.households[0].members[4]
     mind = _witness(child)
     mind.aspiration[NeedKind.FOOD] = 0.42
     for _ in range(48):  # de 8 à 12 ans : K, H et ι changent
         model.step()
     assert child.mind is mind and mind.aspiration[NeedKind.FOOD] == 0.42
-    assert len(mind.journal) == 48  # une demande par pas, l'enfant n'alloue pas
+    assert len(traces_of(traces, child.person_id)) == 48  # une demande par pas, pas d'allocation
     assert child.profile["max_alternatives"] == pytest.approx(3.0)
 
 

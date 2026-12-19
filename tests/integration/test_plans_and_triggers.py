@@ -19,6 +19,7 @@ from dataclasses import replace
 from itertools import cycle, pairwise
 
 import pytest
+from tests.conftest import observed_model, traces_of
 
 from family_abm.baseline.rule_mind import RuleMind
 from family_abm.baseline.templates import Template, TemplateKind
@@ -249,13 +250,15 @@ def test_r_draws_leave_the_minds_draws_untouched(
     """R est tiré dans le flux ``plans``, pas dans le flux ``cognition`` de l'esprit : l'enfant
     (R = 1, délibère chaque mois dans les deux régimes) prend aux pas 0 et 1 exactement les
     mêmes décisions, avec les mêmes tirages, en régime monthly et on_trigger."""
-    monthly, spaced = _witness_run(baseline_config, 2), _witness_run(on_trigger, 2)
     journals = []
-    for model in (monthly, spaced):
-        mind = model.households[0].members[CHILD].mind
-        assert isinstance(mind, RuleMind)
-        journals.append([d for d in mind.journal if d.domain is DecisionDomain.DEMAND])
-    assert [d.step for d in journals[0]] == [0, 1]
+    for config in (baseline_config, on_trigger):
+        model, traces = observed_model(config)
+        for _ in range(2):
+            model.step()
+        child = model.households[0].members[CHILD]
+        assert isinstance(child.mind, RuleMind)
+        journals.append(traces_of(traces, child.person_id, DecisionDomain.DEMAND))
+    assert [t.step for t in journals[0]] == [0, 1]
     assert journals[0] == journals[1]
 
 

@@ -1,0 +1,139 @@
+"""Collecteur des traces des esprits et des plans adoptés (ODD v2 SM13, SM6.3 ; J71 (5),
+J72 (2)).
+
+Le modèle construit un collecteur par run et injecte sa méthode ``record`` dans chaque esprit
+à la construction (``minds.traces.TraceSink``). Au TEMPS de la collecte de chaque pas, il le
+vide et y joint les plans adoptés au pas, lus dans les plans en vigueur des foyers
+(``standing_plans``, ``adopted_at``) : seule trace des motifs d'une délibération. Le tout est
+remis à un observateur (``StepTraces``) ; sans observateur, rien n'est gardé, et rien ne
+s'accumule d'un pas à l'autre. ``tables_observer`` écrit ce que reçoit l'observateur dans les
+tables ``mind_traces`` et ``plans`` (``io/parquet.py``) ; le rythme des blocs Parquet et la
+fermeture des tables restent à qui pilote le run (T-118).
+
+Seuls ``model/`` et ``io/`` lisent le collecteur (règle dure 7).
+"""
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+
+from family_abm.agents.household import HouseholdAgent
+from family_abm.core.types import DecisionDomain, HouseholdId, PersonId, RunId, Step
+from family_abm.io.parquet import Row, RunWriter, to_json
+from family_abm.minds.traces import MindTrace
+from family_abm.protocol.plans import Plan, Trigger
+
+
+class TraceCollector:
+    """Traces inscrites par les esprits depuis la dernière collecte, dans l'ordre."""
+
+    def __init__(self) -> None:
+        self._pending: list[MindTrace] = []
+
+    def record(self, trace: MindTrace) -> None:
+        """Le ``TraceSink`` injecté dans les esprits."""
+        self._pending.append(trace)
+
+    def drain(self) -> tuple[MindTrace, ...]:
+        """Les traces en attente, dans l'ordre d'inscription ; le collecteur est vidé."""
+        traces, self._pending = tuple(self._pending), []
+        return traces
+
+
+@dataclass(frozen=True, slots=True)
+class AdoptedPlan:
+    """Plan adopté au pas par un membre dans un domaine, avec les déclencheurs détectés qui
+    l'ont fait délibérer (``StandingPlan``, J71 (5))."""
+
+    household_id: HouseholdId
+    person_id: PersonId
+    domain: DecisionDomain
+    adopted_at: Step
+    expires_at: Step
+    plan: Plan
+    triggers: tuple[Trigger, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class StepTraces:
+    """Ce que la collecte d'un pas remet à l'observateur."""
+
+    step: Step
+    traces: tuple[MindTrace, ...]
+    plans: tuple[AdoptedPlan, ...]
+
+
+type TraceObserver = Callable[[StepTraces], None]
+"""Destinataire des traces de chaque pas : écriture des tables, ou test."""
+
+
+def adopted_plans(households: Iterable[HouseholdAgent], step: Step) -> tuple[AdoptedPlan, ...]:
+    """Plans adoptés au pas ``step``, foyer par foyer, dans l'ordre des plans en vigueur (ordre
+    de première adoption, pas forcément celui des délibérations) : une ligne de ``plans`` se
+    joint à sa trace de ``mind_traces`` par ``(step, person_id, domain)``."""
+    return tuple(
+        AdoptedPlan(
+            household.household_id,
+            person_id,
+            domain,
+            standing.adopted_at,
+            standing.expires_at,
+            standing.plan,
+            standing.triggers,
+        )
+        for household in households
+        for (person_id, domain), standing in household.standing_plans.items()
+        if standing.adopted_at == step
+    )
+
+
+def trace_rows(run_id: RunId, collected: StepTraces) -> list[Row]:
+    """Lignes de ``mind_traces`` : une par délibération du pas."""
+    return [
+        {
+            "run_id": run_id,
+            "step": trace.step,
+            "person_id": trace.person_id,
+            "domain": trace.domain.value,
+            "mind": trace.mind_kind.value,
+            "label": trace.label,
+            "reason": trace.reason,
+            "detail": to_json(
+                trace.detail,
+                where=f"mind_traces, pas {trace.step}, {trace.person_id}, {trace.domain.value}",
+            ),
+        }
+        for trace in collected.traces
+    ]
+
+
+def plan_rows(run_id: RunId, collected: StepTraces) -> list[Row]:
+    """Lignes de ``plans`` : une par plan adopté au pas."""
+    return [
+        {
+            "run_id": run_id,
+            "step": adopted.adopted_at,
+            "household_id": adopted.household_id,
+            "person_id": adopted.person_id,
+            "domain": adopted.domain.value,
+            "expires_at": adopted.expires_at,
+            "plan": adopted.plan.model_dump_json(),
+            "triggers": to_json(
+                tuple(t.model_dump(mode="json") for t in adopted.triggers),
+                where=f"plans, pas {adopted.adopted_at}, {adopted.person_id}",
+            ),
+        }
+        for adopted in collected.plans
+    ]
+
+
+def tables_observer(writer: RunWriter, run_id: RunId) -> TraceObserver:
+    """Observateur qui ajoute les traces et les plans du pas aux tables ``mind_traces`` et
+    ``plans`` du run, si ``writer`` les tient."""
+
+    def write(collected: StepTraces) -> None:
+        if "mind_traces" in writer:
+            writer.table("mind_traces").extend(trace_rows(run_id, collected))
+        if "plans" in writer:
+            writer.table("plans").extend(plan_rows(run_id, collected))
+
+    return write

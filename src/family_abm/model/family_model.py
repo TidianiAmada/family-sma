@@ -15,7 +15,9 @@ viennent au lot L4b, la mesure NTA et la collecte au lot L5 (``docs/PLAN_ALIGNEM
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
 (``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne. Il
 délibère quand le monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du
-run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71).
+run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
+esprit le collecteur de traces du run, et le vide à la collecte de chaque pas vers
+l'observateur ``on_traces``, avec les plans adoptés au pas (``model/traces.py`` ; J72 (2)).
 """
 
 import time
@@ -52,6 +54,7 @@ from family_abm.core.types import (
 from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
 from family_abm.model.scheduler import Phase
+from family_abm.model.traces import StepTraces, TraceCollector, TraceObserver, adopted_plans
 from family_abm.nta.invariants import InvariantChecker
 from family_abm.world import environment, executor, health, needs
 from family_abm.world.ledger import Ledger
@@ -83,6 +86,7 @@ class FamilyModel(mesa.Model):
         *,
         run_id: str | None = None,
         on_phase: PhaseObserver | None = None,
+        on_traces: TraceObserver | None = None,
     ) -> None:
         super().__init__(rng=config.seed)
         self.config = config
@@ -97,6 +101,8 @@ class FamilyModel(mesa.Model):
         self.step_index: Step = 0
         self.events: list[ModelEvent] = []
         self._on_phase = on_phase
+        self._on_traces = on_traces
+        self._trace_collector = TraceCollector()  # injecté dans chaque esprit (J72 (2))
         self.households: list[HouseholdAgent] = [self._build_household(0)]
         checks = config.checks
         self.invariants = InvariantChecker(
@@ -213,6 +219,7 @@ class FamilyModel(mesa.Model):
                 rng=streams["cognition"],
                 aspiration=dict.fromkeys(NeedKind, aspiration),
                 settings=self._mind_settings,
+                trace_sink=self._trace_collector.record,
             ),
         )
 
@@ -238,8 +245,18 @@ class FamilyModel(mesa.Model):
             self._on_phase(self.step_index, phase, household_id)
 
     def step(self) -> None:
-        """Un pas mensuel : étape 0 → TEMPS 1 → TEMPS 2 → TEMPS 3 → clôture → mesure → collecte."""
+        """Un pas mensuel : étape 0 → TEMPS 1 → TEMPS 2 → TEMPS 3 → clôture → mesure → collecte.
+        Les traces du pas sont collectées même si le pas échoue : ce sont elles qui expliquent
+        l'échec, et elles ne doivent pas passer au pas suivant."""
         step = self.step_index
+        try:
+            self._advance(step)
+        finally:
+            self._collect(step)
+        self.step_index += 1
+
+    def _advance(self, step: Step) -> None:
+        """Le pas ``step``, de l'étape 0 à la mesure, puis l'annonce de la collecte."""
         config = self.config
         params = config.economic_params
         price = environment.price_index(params)  # partie globale de l'étape 0 (prix, scénarios)
@@ -278,8 +295,14 @@ class FamilyModel(mesa.Model):
             self._phase(Phase.CLOSE, household.household_id)  # 3.6
         self.invariants.after_close(self.step_index)  # 3.6 : I1, I2, I6, I7
         self._phase(Phase.MEASURE)  # couche NTA, I3–I5 : L5
-        self._phase(Phase.COLLECT)  # observation : L5
-        self.step_index += 1
+        self._phase(Phase.COLLECT)  # observation : L5 ; traces vidées par step()
+
+    def _collect(self, step: Step) -> None:
+        """Collecte du pas : vide le collecteur de traces et y joint les plans adoptés au pas ;
+        l'observateur les reçoit s'il existe, sinon rien n'est gardé (J72 (2))."""
+        traces = self._trace_collector.drain()
+        if self._on_traces is not None:
+            self._on_traces(StepTraces(step, traces, adopted_plans(self.households, step)))
 
     def _log(self, household: HouseholdAgent, events: list[MemberEvent]) -> None:
         self.events.extend(

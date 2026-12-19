@@ -14,32 +14,32 @@ en vigueur, qui est sa décision précédente dans le domaine (J71).
   (``domains.allocation_problem``, ``templates.project``), puis le compile dans l'action
   ``allocate`` en accordant à chaque membre le niveau qu'il a demandé (``compile_template``).
 
-État propre au témoin, que le monde ne lit pas (règle dure 7) : aspirations ``A_k``, fixes en V1
-(J41) ; statu quo par domaine, l'option retenue à la décision précédente (« norm » pour la
-première demande, aucun pour la première allocation) ; journal des décisions (SM6, 6. de la
-v1.0). Tous les tirages viennent du générateur du témoin, le flux ``cognition`` de sa personne
-(règle dure 8).
+État propre au témoin, que le monde ne lit pas (règle dure 7), réduit à ce qui lui sert à
+décider : aspirations ``A_k``, fixes en V1 (J41) ; statu quo par domaine, l'option retenue à la
+décision précédente (« norm » pour la première demande, aucun pour la première allocation). Ce
+qui explique une décision (SM6, 6. de la v1.0) n'est pas gardé : il part, à chaque délibération,
+dans le collecteur de traces injecté à la construction (``minds.traces``, J72 (2)). Tous les
+tirages viennent du générateur du témoin, le flux ``cognition`` de sa personne (règle dure 8).
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, assert_never, final
+from typing import assert_never, final
 
 import numpy as np
 
 from family_abm.baseline import domains
 from family_abm.baseline.satisficing import (
-    Criterion,
     Decision,
     DecisionProblem,
     EffectiveCognitiveProfile,
-    Evaluation,
     satisfice,
 )
 from family_abm.baseline.templates import Outlook, catalogue, compile_template
 from family_abm.config.schemas import AllocationSettings, SimulationConfig
-from family_abm.core.types import DecisionDomain, NeedKind, Step
+from family_abm.core.types import DecisionDomain, MindKind, NeedKind
 from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
+from family_abm.minds.traces import JsonValue, MindTrace, TraceSink
 from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel
 from family_abm.protocol.plans import Plan
 
@@ -59,22 +59,6 @@ class RuleMindSettings:
         return cls(config.household.allocation)
 
 
-@dataclass(frozen=True, slots=True)
-class RuleDecision:
-    """Une décision du témoin dans son journal (ODD v1.0 SM6, 6. ; v2 SM21) : de quoi dire,
-    pour chaque candidat évalué, quels critères il a passés et avec quelles valeurs."""
-
-    step: Step
-    domain: DecisionDomain
-    status_quo: str | None  # statu quo au moment de la décision
-    profile: EffectiveCognitiveProfile  # K̃, H̃, ι du décideur à son âge
-    criteria: tuple[Criterion, ...]  # dans l'ordre de priorité, avec leurs seuils
-    label: str  # option retenue : niveau de demande, ou gabarit « G1/younger_first »
-    reason: Literal["threshold", "fallback"]
-    evaluated: tuple[Evaluation, ...]  # candidats évalués, dans l'ordre d'évaluation
-    k: int  # budget de recherche tiré
-
-
 @final
 class RuleMind(Mind):
     """Esprit témoin d'une personne : satisficing de l'ODD v1.0 (SM21)."""
@@ -85,19 +69,20 @@ class RuleMind(Mind):
         rng: np.random.Generator,
         aspiration: Mapping[NeedKind, float],
         settings: RuleMindSettings,
+        trace_sink: TraceSink,
     ) -> None:
         self._rng = rng
         self._settings = settings
+        self._trace_sink = trace_sink  # collecteur du modèle (J72 (2))
         self.aspiration: dict[NeedKind, float] = dict(aspiration)  # A_k = A₀(âge initial), J41
         self.status_quo: dict[DecisionDomain, str | None] = {
             DecisionDomain.DEMAND: DemandLevel.NORM.value,
             DecisionDomain.ALLOCATION: None,
         }
-        self.journal: list[RuleDecision] = []
 
     def deliberate(self, situation: Situation) -> Plan:
-        """Résout le domaine de la situation par satisficing, inscrit la décision au journal,
-        en fait le statu quo du domaine, et rend un plan dont l'action est ``demand`` ou
+        """Résout le domaine de la situation par satisficing, en inscrit la trace dans le
+        collecteur, en fait le statu quo du domaine, et rend un plan dont l'action est ``demand`` ou
         ``allocate``.
 
         Référence : ODD v2 SM21, SM16 ; v1.0 SM6, SM10.
@@ -149,32 +134,47 @@ class RuleMind(Mind):
         return compile_template(template, view.requests)
 
     def _decide[T](self, problem: DecisionProblem[T], situation: Situation) -> Decision[T]:
-        """Satisficing avec le profil d'échafaudage du décideur, dans son générateur, puis
-        inscription au journal (``_record``)."""
+        """Satisficing avec le profil d'échafaudage du décideur, dans son générateur ; la trace
+        part dans le collecteur, et l'option retenue devient le statu quo du domaine."""
         profile = EffectiveCognitiveProfile.from_profile(situation.scaffold)
         decision = satisfice(problem, profile, self._rng)
-        self._record(problem, profile, decision, situation.percept.step)
-        return decision
-
-    def _record[T](
-        self,
-        problem: DecisionProblem[T],
-        profile: EffectiveCognitiveProfile,
-        decision: Decision[T],
-        step: Step,
-    ) -> None:
-        """Inscrit la décision au journal, puis en fait le statu quo de son domaine."""
-        self.journal.append(
-            RuleDecision(
-                step=step,
+        percept = situation.percept
+        self._trace_sink(
+            MindTrace(
+                step=percept.step,
+                person_id=percept.person_id,
                 domain=problem.domain,
-                status_quo=problem.status_quo,
-                profile=profile,
-                criteria=tuple(problem.criteria),
+                mind_kind=MindKind.RULE,
                 label=decision.label,
                 reason=decision.reason,
-                evaluated=decision.evaluated,
-                k=decision.k,
+                detail=_detail(problem, profile, decision),
             )
         )
         self.status_quo[problem.domain] = decision.label
+        return decision
+
+
+def _detail[T](
+    problem: DecisionProblem[T], profile: EffectiveCognitiveProfile, decision: Decision[T]
+) -> dict[str, JsonValue]:
+    """Ce qui explique une décision du témoin (v1.0 SM6, 6.) : statu quo, budget de recherche K
+    tiré, profil effectif, critères dans l'ordre de priorité avec leurs seuils, et chaque
+    candidat évalué, dans l'ordre, avec ses valeurs et les critères passés."""
+    return {
+        "status_quo": problem.status_quo,
+        "k": decision.k,
+        "profile": {
+            "max_alternatives": profile.max_alternatives,
+            "planning_horizon": profile.planning_horizon,
+            "impulsivity": profile.impulsivity,
+            "present_bias": profile.present_bias,
+            "discount_factor": profile.discount_factor,
+        },
+        "criteria": tuple(
+            {"name": c.name, "threshold": c.threshold, "at_most": c.at_most}
+            for c in problem.criteria
+        ),
+        "evaluated": tuple(
+            {"label": e.label, "values": e.values, "passed": e.passed} for e in decision.evaluated
+        ),
+    }

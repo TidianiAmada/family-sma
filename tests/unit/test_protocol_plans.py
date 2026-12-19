@@ -143,7 +143,9 @@ def test_a_trigger_member_is_a_well_formed_identifier() -> None:
 
 
 def test_the_trigger_vocabulary_is_closed() -> None:
-    """SM6.3 : les déclencheurs de la phase 1, dans l'ordre où le monde les rapporte."""
+    """SM6.3 : les déclencheurs de la phase 1, dans l'ordre où le monde les rapporte, puis le
+    motif générique ``member``, sous lequel un délibérant reçoit la santé ou le statut d'un autre
+    membre (J72 (3))."""
     assert [k.value for k in TriggerKind] == [
         "no_plan",
         "expired",
@@ -151,4 +153,5 @@ def test_the_trigger_vocabulary_is_closed() -> None:
         "status",
         "coverage",
         "demand",
+        "member",
     ]

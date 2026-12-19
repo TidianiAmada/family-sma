@@ -7,19 +7,22 @@ Sa fidélité au moteur d'avant T-113 est prouvée par l'empreinte figée du run
 au témoin.
 """
 
-from dataclasses import replace
+from dataclasses import fields, replace
 from decimal import Decimal
+from types import MappingProxyType
 
 import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from tests.conftest import CONFIG_DIR
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
 from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
 from family_abm.baseline.templates import catalogue
 from family_abm.cognition.maturation import ProfileSchedule
+from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, NeedKind, Sector, Status, q
 from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind
@@ -27,12 +30,13 @@ from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLe
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world import executor
 from family_abm.world.allocation import (
-    AllocationParams,
     DemandBasis,
     DemandRecord,
+    FinancialConditions,
     HouseholdFinances,
 )
 from family_abm.world.ledger import Ledger
+from family_abm.world.needs import level_menu
 from family_abm.world.perception import AllocationView, Percept, RequestView
 
 F, OTHER, HEALTH, EDUC = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH, NeedKind.EDUCATION
@@ -41,6 +45,10 @@ H, HEAD, MOTHER, CHILD = "h0000", "h0000-p0", "h0000-p1", "h0000-p4"
 MEMBERS = (HEAD, MOTHER, CHILD)
 ASPIRATION = dict.fromkeys(NeedKind, 0.8)
 FIRST = (Trigger(kind=TriggerKind.NO_PLAN),)  # déclencheurs de la première délibération
+# faits du monde remis dans les situations de test (J72 (4)), calculés comme par le monde
+WORLD = load_config(CONFIG_DIR)
+MENU = level_menu(REQUIRED, WORLD.needs)
+CONDITIONS = FinancialConditions.from_finance(WORLD.economic_params.finance)
 
 
 @pytest.fixture(scope="module")
@@ -91,20 +99,19 @@ def _demand(
         percept=_percept(age=age, ratio=ratio, step=step),
         scaffold=schedule.at(age),
         household_size=6,
+        menu=MENU,
         triggers=FIRST,
         plan=None,
     )
 
 
-def _records(
-    mind_settings: RuleMindSettings, levels: dict[str, tuple[DemandLevel, DemandLevel]]
-) -> tuple[DemandRecord, ...]:
+def _records(levels: dict[str, tuple[DemandLevel, DemandLevel]]) -> tuple[DemandRecord, ...]:
     ages = {HEAD: 48.0, MOTHER: 42.0, CHILD: 8.0}
     return tuple(
         executor.execute_demand(
             DemandAction(kind="demand", food=food, other=other),
             DemandBasis(pid, ages[pid], REQUIRED, False),
-            mind_settings.needs,
+            WORLD.needs,
         )
         for pid, (food, other) in levels.items()
     )
@@ -138,6 +145,7 @@ def _allocation(
         percept=_percept(step=step),
         scaffold=schedule.at(48.0),
         view=view,
+        conditions=CONDITIONS,
         triggers=FIRST,
         plan=None,
     )
@@ -175,6 +183,85 @@ def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
     assert _mind(mind_settings, seed=5).deliberate(other) == first
 
 
+# --- faits du monde et préférences (J72 (4))
+
+
+def test_the_witness_settings_hold_only_its_preferences(baseline_config: SimulationConfig) -> None:
+    """Les faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res, coussin) ne sont pas lus à la
+    construction du témoin : changés dans la configuration, ils laissent ses réglages
+    identiques. Restent ses préférences (critères du chef, tolérances, priorités scolaires).
+    La liste des champs changera si J74 (3) classe θ_ret, β, δ ou ς parmi les préférences."""
+    world_changed = load_config(
+        CONFIG_DIR,
+        {
+            "needs.subsistence_share": 0.5,
+            "needs.aspiration_margin": 0.4,
+            "economic_params.finance.debt_rate": 0.05,
+            "economic_params.finance.asset_rate": 0.01,
+            "economic_params.finance.min_repayment": 0.2,
+            "economic_params.finance.cash_buffer_months": 2.0,
+            "economic_params.finance.extra_repayment_share": 0.3,
+            "economic_params.finance.savings_reserve_share": 0.3,
+        },
+    )
+    assert RuleMindSettings.from_config(world_changed) == RuleMindSettings.from_config(
+        baseline_config
+    )
+    assert [f.name for f in fields(RuleMindSettings)] == ["allocation"]
+
+
+def test_the_demand_reads_the_level_menu_of_its_situation(
+    mind_settings: RuleMindSettings, schedule: ProfileSchedule
+) -> None:
+    """Le témoin évalue chaque niveau avec la part de l'exigence que lui donne le menu de sa
+    situation : un autre menu, à graine égale, donne d'autres valeurs de critères."""
+    situation = _demand(schedule, ratio=0.7)
+    # seule la part de l'exigence change : les montants, qui ne servent qu'à la retenue (inactive
+    # sans signal de trésorerie pour un adulte au budget large), restent ceux du monde
+    richer = replace(
+        situation.menu,
+        factors=MappingProxyType({**situation.menu.factors, DemandLevel.ASP: 1.5}),
+    )
+    seen = []
+    for menu in (situation.menu, richer):
+        mind = _mind(mind_settings, seed=3)
+        mind.deliberate(replace(situation, menu=menu))
+        values = {e.label: e.values[0] for e in mind.journal[-1].evaluated}
+        seen.append(values.get(DemandLevel.ASP.value))
+    assert seen[0] == pytest.approx(0.7 * situation.menu.factors[DemandLevel.ASP])
+    assert seen[1] == pytest.approx(1.0)  # min(1, 0,7 × 1,5)
+
+
+def test_the_allocation_reads_the_financial_conditions_of_its_situation(
+    mind_settings: RuleMindSettings, schedule: ProfileSchedule
+) -> None:
+    """La projection du chef rejoue la mécanique du monde avec les conditions de sa situation :
+    d'autres taux et un autre remboursement minimal, à graine égale, donnent au même premier
+    gabarit examiné d'autres valeurs de critères."""
+    records = _records({pid: (DemandLevel.NORM, DemandLevel.NORM) for pid in MEMBERS})
+    indebted = HouseholdFinances(
+        cash=CASH,
+        assets=q(0),
+        debt=q(90000),
+        arrears=q(0),
+        interest_due=q(0),
+        credit_limit=q(100000),
+    )
+    situation = _allocation(schedule, records, finances=indebted)
+    harsher = replace(
+        CONDITIONS,
+        debt_rate=0.2,
+        params=replace(CONDITIONS.params, min_repayment=0.5),
+    )
+    first = []
+    for conditions in (CONDITIONS, harsher):
+        mind = _mind(mind_settings, seed=4)
+        mind.deliberate(replace(situation, conditions=conditions))
+        first.append(mind.journal[-1].evaluated[0])
+    assert first[0].label == first[1].label
+    assert first[0].values != first[1].values
+
+
 # --- domaine « demande »
 
 
@@ -200,7 +287,7 @@ def test_demand_is_the_satisficing_choice_of_odd_v1(
         aspiration=ASPIRATION,
         restraint=situation.scaffold["restraint"],
         n_members=situation.household_size,
-        config=mind_settings.needs,
+        menu=situation.menu,
         status_quo="norm",
     )
     expected = satisfice(
@@ -293,7 +380,7 @@ def test_allocation_grants_each_member_the_level_it_demanded(
     """SM21, J67 : le gabarit retenu est compilé dans l'action, avec pour chaque membre, dans
     l'ordre du foyer, le niveau qu'il a demandé."""
     sub, norm, asp = DemandLevel
-    records = _records(mind_settings, {HEAD: (sub, sub), MOTHER: (norm, norm), CHILD: (asp, asp)})
+    records = _records({HEAD: (sub, sub), MOTHER: (norm, norm), CHILD: (asp, asp)})
     mind = _mind(mind_settings)
     plan = mind.deliberate(_allocation(schedule, records))
     assert plan.domain is DecisionDomain.ALLOCATION
@@ -316,7 +403,7 @@ def test_the_chosen_template_is_the_next_allocation_status_quo(
 ) -> None:
     """Le chef part sans statu quo ; ensuite, le gabarit retenu est évalué en premier."""
     norm = DemandLevel.NORM
-    records = _records(mind_settings, dict.fromkeys(MEMBERS, (norm, norm)))
+    records = _records(dict.fromkeys(MEMBERS, (norm, norm)))
     mind = _mind(mind_settings)
     assert mind.status_quo[DecisionDomain.ALLOCATION] is None
     for step in range(2):
@@ -330,7 +417,7 @@ def test_the_head_sees_demands_without_their_basis(mind_settings: RuleMindSettin
     """J70 : le chef voit les niveaux et les montants demandés, figés, pas la base (exigences,
     maladie) qui les a traduits."""
     norm = DemandLevel.NORM
-    (record,) = _records(mind_settings, {MOTHER: (norm, norm)})
+    (record,) = _records({MOTHER: (norm, norm)})
     seen = RequestView.of(record)
     assert (seen.person_id, seen.action, seen.demand) == (MOTHER, record.action, record.demand)
     assert not hasattr(seen, "basis")
@@ -353,7 +440,7 @@ def test_the_witness_action_is_always_executed(
 ) -> None:
     """J69 (3) : le témoin émet toujours une action recevable ; l'exécuteur l'exécute et écrit
     le mois, sans refus."""
-    records = _records(mind_settings, dict(zip(MEMBERS, levels, strict=True)))
+    records = _records(dict(zip(MEMBERS, levels, strict=True)))
     ledger = Ledger()
     ledger.register_members(H, list(MEMBERS))
     executor.post_opening_household(ledger, H, cash=q(cash), assets=q(0), debt=q(0))
@@ -372,7 +459,7 @@ def test_the_witness_action_is_always_executed(
         requests=records,
         finances=finances,
         housing=HOUSING,
-        needs=mind_settings.needs,
-        params=AllocationParams.from_finance(mind_settings.finance),
+        needs=WORLD.needs,
+        params=CONDITIONS.params,
     )
     assert outcome.refusals == () and outcome.month is not None

@@ -54,6 +54,7 @@ from family_abm.world.triggers import (
     PlanContext,
     StandingPlan,
     TriggerSettings,
+    delivered,
     detect,
 )
 
@@ -66,6 +67,20 @@ RECONSIDERATION = "reconsideration_period"  # R du profil d'échafaudage (ODD v2
 # dans l'ordre des deux derniers champs des situations (SM13). Simple type d'appelable, pour que
 # Mind reste la seule classe abstraite du dépôt (règle dure 2, tests/architecture/test_minds.py).
 type SituationOf = Callable[[tuple[Trigger, ...], Plan | None], Situation]
+
+
+def _demand_situation(
+    person: PersonAgent,
+    percept: Percept,
+    size: int,
+    needs_config: Needs,
+    triggers: tuple[Trigger, ...],
+    plan: Plan | None,
+) -> DemandSituation:
+    """Situation de demande d'un membre qui délibère : le menu chiffré des niveaux n'est calculé
+    que dans ce cas, jamais quand le plan en vigueur s'applique (J72 (4))."""
+    menu = needs.level_menu(percept.requirements, needs_config)
+    return DemandSituation(percept, person.profile, size, menu, triggers, plan)
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,8 +366,10 @@ class HouseholdAgent(mesa.Agent):
         context
             États des membres concernés au pas (``demand_context``, ``allocation_context``).
         situation_of
-            Construit la situation à partir des déclencheurs et du plan en vigueur (dans cet
-            ordre), par exemple ``partial(DemandSituation, percept, profil, taille)``.
+            Construit la situation à partir des déclencheurs remis au décideur
+            (``world.triggers.delivered``) et du plan en vigueur, dans cet ordre, par exemple
+            ``partial(DemandSituation, percept, profil, taille, menu)``. Le plan adopté garde
+            les déclencheurs détectés.
         step
             Pas courant.
 
@@ -375,7 +392,7 @@ class HouseholdAgent(mesa.Agent):
         if standing is not None and not found:
             return self._action_of(standing.plan, expected, person, step)
         current = None if standing is None else standing.plan
-        plan = person.mind.deliberate(situation_of(found, current))
+        plan = person.mind.deliberate(situation_of(delivered(found, person.person_id), current))
         action = self._action_of(plan, expected, person, step)
         expires_at = self._expires_at(person, step)
         self.standing_plans[key] = StandingPlan(plan, step, expires_at, context, found)
@@ -435,8 +452,9 @@ class HouseholdAgent(mesa.Agent):
 
     def decide_demands(self, needs_config: Needs) -> None:
         """Chaque membre émet l'action ``demand`` de son plan en vigueur, ou délibère sur sa
-        perception du TEMPS 1.1 et son profil d'échafaudage (``DemandSituation``) si un
-        déclencheur est présent (SM6.3) ; l'exécuteur traduit l'action en montants (SM6.1,
+        perception du TEMPS 1.1, son profil d'échafaudage et le menu chiffré des niveaux
+        (``DemandSituation`` ; menu calculé seulement s'il délibère, J72 (4)) si un déclencheur
+        est présent (SM6.3) ; l'exécuteur traduit l'action en montants (SM6.1,
         ``execute_demand``)."""
         self.requests = []
         self.allocation = None  # l'allocation du pas précédent ne vaut plus
@@ -449,7 +467,7 @@ class HouseholdAgent(mesa.Agent):
                 person,
                 DemandAction,
                 self.demand_context(percept),
-                partial(DemandSituation, percept, person.profile, size),
+                partial(_demand_situation, person, percept, size, needs_config),
                 percept.step,
             )
             basis = DemandBasis(

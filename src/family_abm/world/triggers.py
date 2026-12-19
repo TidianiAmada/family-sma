@@ -11,7 +11,8 @@ fonctions pures, sans tirage ni écriture :
   jamais dans un esprit (règle dure 7) ;
 - ``StandingPlan`` : le plan en vigueur d'un membre dans un domaine, avec son pas d'adoption,
   son échéance, son contexte et les déclencheurs qui l'ont fait adopter ;
-- ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3.
+- ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3 ;
+- ``delivered`` : ceux que le délibérant reçoit dans sa situation, selon sa vue (J72 (3)).
 
 La même règle vaut pour les deux esprits (règle dure 2). L'échéance d'un plan est fixée à son
 adoption par l'orchestrateur du foyer (``HouseholdAgent``), qui tire la période de
@@ -29,6 +30,11 @@ from family_abm.world.perception import Percept
 
 NO_PLAN = Trigger(kind=TriggerKind.NO_PLAN)
 EXPIRED = Trigger(kind=TriggerKind.EXPIRED)
+OUTSIDE_THE_VIEW = frozenset({TriggerKind.HEALTH, TriggerKind.STATUS})
+"""Causes qu'un délibérant ne perçoit pas chez un autre membre : la vue du chef exclut la base
+des demandes (exigences, maladie ; J70 (5), confirmé par J72 (3)). Règle de perception des
+phases 1 à 3, que remplacera la table « qui perçoit quoi » de la phase 4, en configuration
+(SM5)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,3 +151,41 @@ def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> t
             Trigger(kind=kind, member=current.person_id) for kind, changed in changes if changed
         )
     return tuple(found)
+
+
+def delivered(found: tuple[Trigger, ...], deliberant: PersonId) -> tuple[Trigger, ...]:
+    """Déclencheurs remis au délibérant dans sa situation.
+
+    Parameters
+    ----------
+    found
+        Déclencheurs détectés par le monde (``detect``), dans l'ordre de SM6.3.
+    deliberant
+        Le membre qui délibère : lui-même pour sa demande, le chef pour l'allocation.
+
+    Returns
+    -------
+    tuple[Trigger, ...]
+        ``found``, où la santé (``health``) et le statut (``status``) d'un autre membre sont
+        remplacés par le motif générique ``member``, qui nomme le membre sans la cause, une
+        seule fois par membre ; l'ordre est conservé et rien d'autre n'est retiré. Les
+        déclencheurs du délibérant lui-même, l'échéance, la couverture serrée et la demande lui
+        parviennent tels quels.
+
+    Notes
+    -----
+    Le monde détecte toujours les six déclencheurs, et le plan adopté garde ceux qui ont été
+    détectés (``StandingPlan.triggers``) : seul ce qui est remis à l'esprit change. Sans effet
+    sur le témoin, qui ne lit pas les déclencheurs (SM21).
+
+    Référence : ODD v2 SM6.3 ; J72 (3).
+    """
+    remitted: list[Trigger] = []
+    for trigger in found:
+        if trigger.kind in OUTSIDE_THE_VIEW and trigger.member != deliberant:
+            masked = Trigger(kind=TriggerKind.MEMBER, member=trigger.member)
+            if masked not in remitted:
+                remitted.append(masked)
+            continue
+        remitted.append(trigger)
+    return tuple(remitted)

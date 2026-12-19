@@ -21,6 +21,7 @@ from family_abm.protocol.actions import (
 )
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.accounts import FlowCategory
+from family_abm.world.allocation import FinancialConditions
 
 G1 = Template(TemplateKind.TIERS, "younger_first").structure()
 SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
@@ -129,6 +130,26 @@ def test_situations_never_carry_the_initial_aspiration(baseline_config: Simulati
     assert {type(s) for s in seen} == {DemandSituation, AllocationSituation}
     assert all(set(s.scaffold.values) == SCAFFOLD_PARAMETERS for s in seen)
     assert all("aspiration_init" not in s.scaffold.values for s in seen)
+
+
+def test_situations_carry_the_world_facts_the_executor_applies(
+    baseline_config: SimulationConfig,
+) -> None:
+    """J72 (4) : le menu chiffré d'une situation de demande est la traduction même de
+    l'exécuteur ; les conditions financières de la situation d'allocation sont lues dans
+    ``economic_params.finance``, et leurs paramètres d'exécution (m, ρ_x, s_res) sont ceux de
+    l'exécuteur."""
+    model, minds = _model(baseline_config, _scripted(NORM, _granting(None)))
+    model.step()
+    household = model.households[0]
+    for person, request in zip(household.members, household.requests, strict=True):
+        (situation,) = [s for s in minds[person.person_id].seen if isinstance(s, DemandSituation)]
+        assert request.action == _demand(NORM)
+        assert situation.menu.amounts[NORM] == request.demand.amounts
+    head = minds[household.state.head_id]
+    (allocation,) = [s for s in head.seen if isinstance(s, AllocationSituation)]
+    finance = baseline_config.economic_params.finance
+    assert allocation.conditions == FinancialConditions.from_finance(finance)
 
 
 def test_a_demand_from_another_domain_is_a_hard_error(baseline_config: SimulationConfig) -> None:

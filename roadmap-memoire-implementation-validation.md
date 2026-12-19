@@ -61,7 +61,7 @@ src/family_abm/
 │   ├── allocation.py    # calcul de l'allocation, fonctions pures (SM6.2, J69)
 │   ├── accounts.py      # plan de comptes du Ledger (J66)
 │   ├── ledger.py        # partie double (SM10)
-│   └── triggers.py      # détection des déclencheurs de délibération
+│   └── triggers.py      # détection et remise des déclencheurs de délibération
 ├── protocol/        # le contrat entre monde et esprits
 │   ├── actions.py       # actions typées (Pydantic) + schémas JSON
 │   ├── messages.py      # DEMANDER, PROPOSER, ACCEPTER, REFUSER, CÉDER, CONDITIONNER
@@ -296,12 +296,12 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-113 | 1 | `baseline/RuleMind` à partir du satisficing actuel — **fait** (J70) |
 | T-114 | 1 | `world/triggers.py` et `protocol/plans.py` — **fait** (J71) |
 | T-115 | 1 | Traces des esprits (J72 (2)) : `minds/traces.py` (`MindTrace`, `TraceSink`), collecteur `model/traces.py` injecté par le modèle, vidé à chaque pas ; tables Parquet `mind_traces` et `plans` ; `RuleMind` sans `journal` ; empreinte des décisions recalculée sur les traces, identique (`504aa06a…`) ; contrat C11 (`minds.mind` feuille) |
-| T-116 | 1 | Faits du monde dans la situation (J72 (4)) : menu chiffré des niveaux dans la situation de demande, conditions financières dans la situation d'allocation ; `RuleMindSettings` réduit aux préférences ; tableau de classement de chaque paramètre lu par le témoin, relu par `methodologiste-validation` ; déclencheurs remis au chef selon J72 (3) (motif `member`) ; empreintes inchangées |
+| T-116 | 1 | Faits du monde dans la situation (J72 (4)) : menu chiffré des niveaux dans la situation de demande, conditions financières dans la situation d'allocation ; `RuleMindSettings` réduit aux préférences ; tableau de classement de chaque paramètre lu par le témoin, relu par `methodologiste-validation` ; déclencheurs remis au chef selon J72 (3) (motif `member`) ; empreintes inchangées — **fait** |
 | T-117 | 1 | `aspiration_init` hors du profil remis aux esprits (J72 (5)) : liste explicite des paramètres d'échafaudage ; A₀ lu par le modèle à l'initialisation ; test d'absence de la clé dans les situations ; empreintes inchangées — **fait** |
 | T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) |
 | T-119 | 1 | Tests d'architecture des règles dures 1 et 3 (J72 (6c)) : aucune sous-classe de `PersonAgent`, aucune comparaison sur le rôle dans `src/` ; aucun nombre littéral hors d'une liste blanche documentée, aucune longue chaîne de caractères dans `minds/` et `inference/` (texte de prompt écrit en dur) |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
-| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` |
+| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; avant : classement de θ_ret, β, δ, ς (échafaudage ou préférence) et critère de la catégorie « échafaudage » (J74 (3), J75) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |

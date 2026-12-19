@@ -10,7 +10,9 @@ les deux esprits (règle dure 2).
 
 Les déclencheurs vont du monde à l'esprit, comme les refus motivés : un motif fermé et le
 membre en cause, sans texte, puisque le retour au modèle de langage est rédigé par les
-gabarits de prompts (SM18 ; règle dure 3).
+gabarits de prompts (SM18 ; règle dure 3). Un délibérant ne reçoit que les causes qui sont dans
+sa vue : la santé ou le statut d'un autre membre lui parviennent sous le motif générique
+``member``, qui nomme le membre sans la cause (J72 (3) ; ``world.triggers.delivered``).
 """
 
 import json
@@ -36,7 +38,9 @@ class Plan(ActionModel):
 
 
 class TriggerKind(StrEnum):
-    """Motif d'une délibération (SM6.3), dans l'ordre où le monde les rapporte."""
+    """Motif d'une délibération (SM6.3) : les six premiers, détectés par le monde, dans l'ordre
+    où il les rapporte ; ``member`` n'est jamais détecté, seulement remis au délibérant à la
+    place de ``health`` ou ``status`` d'un autre membre (``world.triggers.delivered``)."""
 
     NO_PLAN = "no_plan"  # aucun plan en vigueur dans le domaine (première décision)
     EXPIRED = "expired"  # échéance du plan atteinte (régime de délibération)
@@ -44,10 +48,17 @@ class TriggerKind(StrEnum):
     STATUS = "status"  # statut d'activité d'un membre différent (emploi, retraite)
     COVERAGE = "coverage"  # part servie d'un membre passée de l'autre côté du seuil de SM5
     DEMAND = "demand"  # niveaux demandés par un membre différents (allocation seulement)
+    MEMBER = "member"  # santé ou statut d'un autre membre, cause hors de la vue (J72 (3))
 
 
 MEMBER_TRIGGERS = frozenset(
-    {TriggerKind.HEALTH, TriggerKind.STATUS, TriggerKind.COVERAGE, TriggerKind.DEMAND}
+    {
+        TriggerKind.HEALTH,
+        TriggerKind.STATUS,
+        TriggerKind.COVERAGE,
+        TriggerKind.DEMAND,
+        TriggerKind.MEMBER,
+    }
 )
 """Déclencheurs qui portent sur l'état d'un membre, et le nomment."""
 

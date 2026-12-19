@@ -16,12 +16,16 @@ esprits et l'inférence puissent tous l'importer (contrat C10).
 Situations de la phase 1, une par domaine de décision qui a une action (SM6.1) :
 
 - ``DemandSituation`` (TEMPS 1.5) : la perception du membre, son profil d'échafaudage, la
-  taille du foyer ;
-- ``AllocationSituation`` (TEMPS 2) : la perception du chef, son profil d'échafaudage, et ce
-  qu'il perçoit pour allouer (``world.perception.AllocationView``).
+  taille du foyer et le menu chiffré des niveaux (``world.needs.LevelMenu``) ;
+- ``AllocationSituation`` (TEMPS 2) : la perception du chef, son profil d'échafaudage, ce
+  qu'il perçoit pour allouer (``world.perception.AllocationView``) et les conditions
+  financières du monde (``world.allocation.FinancialConditions``).
 
-Toutes deux portent aussi les déclencheurs de la délibération et le plan en vigueur du domaine
-(J71) ; la persona s'ajoute en phase 2.
+Toutes deux portent aussi les déclencheurs de la délibération, tels que le délibérant les
+perçoit (``world.triggers.delivered``), et le plan en vigueur du domaine (J71) ; la persona
+s'ajoute en phase 2. Les faits du monde passent par la situation, pour que les deux esprits y
+aient le même accès ; seules les préférences du témoin restent dans sa configuration
+(J72 (4)), et sa connaissance de la mécanique d'allocation lui reste propre (SM21).
 """
 
 from abc import ABC, abstractmethod
@@ -31,6 +35,8 @@ from typing import ClassVar
 from family_abm.cognition.maturation import ProfileValues
 from family_abm.core.types import DecisionDomain
 from family_abm.protocol.plans import Plan, Trigger
+from family_abm.world.allocation import FinancialConditions
+from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import AllocationView, Percept
 
 
@@ -43,7 +49,8 @@ class DemandSituation:
     percept: Percept
     scaffold: ProfileValues  # profil d'échafaudage à l'âge du membre (SM1)
     household_size: int
-    triggers: tuple[Trigger, ...]  # motifs de la délibération (SM6.3)
+    menu: LevelMenu  # ce que vaut chaque niveau, calculé par le monde (J72 (4))
+    triggers: tuple[Trigger, ...]  # motifs de la délibération, tels que perçus (SM6.3)
     plan: Plan | None  # plan en vigueur du domaine ; None à la première délibération
 
 
@@ -56,7 +63,8 @@ class AllocationSituation:
     percept: Percept
     scaffold: ProfileValues
     view: AllocationView
-    triggers: tuple[Trigger, ...]
+    conditions: FinancialConditions  # taux, m, ρ_x, s_res, coussin (J72 (4))
+    triggers: tuple[Trigger, ...]  # sans la cause hors de la vue du chef (J72 (3))
     plan: Plan | None
 
 

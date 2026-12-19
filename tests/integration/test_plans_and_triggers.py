@@ -15,6 +15,7 @@ Critères d'acceptation :
 
 import hashlib
 from collections.abc import Callable
+from dataclasses import replace
 from itertools import cycle, pairwise
 
 import pytest
@@ -184,6 +185,38 @@ def test_a_changed_demand_makes_the_head_deliberate(
         assert {t.member for t in triggers if t.kind is TriggerKind.DEMAND} == moved
         plan = allocations[step].plan
         assert plan is not None and plan.domain is DecisionDomain.ALLOCATION
+
+
+@pytest.mark.parametrize(
+    ("position", "kind"), [(CHILD, TriggerKind.MEMBER), (FATHER, TriggerKind.HEALTH)]
+)
+def test_the_head_receives_only_the_causes_in_its_view(
+    on_trigger: SimulationConfig, position: int, kind: TriggerKind
+) -> None:
+    """J72 (3) : le monde détecte toujours la maladie d'un membre (``health``, gardé avec le
+    plan adopté), mais le chef, dont la vue exclut la base des demandes, la reçoit sous le motif
+    ``member`` ; la sienne lui parvient telle quelle."""
+    model = FamilyModel(on_trigger)
+    household = model.households[0]
+    minds = [ScriptedMind(_changing()) for _ in household.members]
+    for person, mind in zip(household.members, minds, strict=True):
+        person.mind = mind
+    model.step()  # pas 0 : plans adoptés ; R = 3 pour le chef, rien n'est échu au pas 1
+    states = list(household.allocation_context())
+    states[position] = replace(states[position], sick=not states[position].sick, severity=0.5)
+    last = minds[FATHER].seen[-1]
+    received: list[tuple[Trigger, ...]] = []
+
+    def situation_of(triggers: tuple[Trigger, ...], plan: Plan | None) -> Situation:
+        received.append(triggers)
+        return replace(last, triggers=triggers, plan=plan)
+
+    head = household.head
+    household.consult(head, AllocationAction, tuple(states), situation_of, 1)
+    member = household.members[position].person_id
+    assert received == [(Trigger(kind=kind, member=member),)]
+    standing = household.standing_plans[(head.person_id, DecisionDomain.ALLOCATION)]
+    assert standing.triggers == (Trigger(kind=TriggerKind.HEALTH, member=member),)
 
 
 # --- le témoin en régime on_trigger

@@ -37,27 +37,26 @@ from family_abm.baseline.satisficing import (
     satisfice,
 )
 from family_abm.baseline.templates import Outlook, catalogue, compile_template
-from family_abm.config.schemas import AllocationSettings, Finance, Needs, SimulationConfig
+from family_abm.config.schemas import AllocationSettings, SimulationConfig
 from family_abm.core.types import DecisionDomain, NeedKind, Step
 from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
 from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel
 from family_abm.protocol.plans import Plan
-from family_abm.world.allocation import AllocationParams
 
 
 @dataclass(frozen=True, slots=True)
 class RuleMindSettings:
-    """Configuration lue par le témoin : facteurs de niveau et exigences (``needs``), réglages du
-    chef (``household.allocation`` : critères, tolérances, priorités scolaires), et paramètres
-    du monde que sa projection rejoue (``economic_params.finance``)."""
+    """Préférences du témoin, seules lues dans la configuration (J72 (4)) : réglages du chef
+    (``household.allocation`` : ordre des critères, tolérance de dette, seuil du coussin,
+    priorités scolaires examinées). Les faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res,
+    coussin de trésorerie) lui parviennent par la situation, comme à ``LLMMind`` ; ses
+    aspirations A_k, par son constructeur."""
 
-    needs: Needs
     allocation: AllocationSettings
-    finance: Finance
 
     @classmethod
     def from_config(cls, config: SimulationConfig) -> "RuleMindSettings":
-        return cls(config.needs, config.household.allocation, config.economic_params.finance)
+        return cls(config.household.allocation)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +116,7 @@ class RuleMind(Mind):
             aspiration=self.aspiration,
             restraint=situation.scaffold["restraint"],
             n_members=situation.household_size,
-            config=self._settings.needs,
+            menu=situation.menu,
             status_quo=self.status_quo[DecisionDomain.DEMAND],
         )
         level = self._decide(problem, situation).choice
@@ -125,21 +124,21 @@ class RuleMind(Mind):
 
     def _allocate(self, situation: AllocationSituation) -> AllocationAction:
         percept, view, settings = situation.percept, situation.view, self._settings
-        finance = settings.finance
+        conditions = situation.conditions  # faits du monde (J72 (4))
         outlook = Outlook(
             finances=view.finances,
             income=view.income,
             housing=view.housing,
             reference_spending=view.reference_spending,
-            debt_rate=finance.debt_rate,
-            asset_rate=finance.asset_rate,
-            cash_buffer_months=finance.cash_buffer_months,
+            debt_rate=conditions.debt_rate,
+            asset_rate=conditions.asset_rate,
+            cash_buffer_months=conditions.cash_buffer_months,
         )
         problem = domains.allocation_problem(
             catalogue(settings.allocation.education_priorities),
             [request.demand for request in view.requests],
             outlook=outlook,
-            params=AllocationParams.from_finance(finance),
+            params=conditions.params,
             head_id=percept.person_id,
             head_requirements=percept.requirements,
             head_aspiration=self.aspiration,

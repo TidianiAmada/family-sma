@@ -12,6 +12,7 @@ from family_abm.baseline.templates import Outlook
 from family_abm.config.schemas import Needs, SimulationConfig
 from family_abm.core.types import NeedKind, Sector, Status, q
 from family_abm.world.allocation import AllocationParams, HouseholdFinances, MemberDemand
+from family_abm.world.needs import level_menu
 from family_abm.world.perception import Percept
 
 F, OTHER, HEALTH = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH
@@ -76,7 +77,7 @@ def _decide(
         aspiration=ASPIRATION,
         restraint=restraint,
         n_members=6,
-        config=needs,
+        menu=level_menu(percept.requirements, needs),
         status_quo=status_quo,
     )
     profile = EffectiveCognitiveProfile(max_alternatives=k, planning_horizon=0.0, impulsivity=0.0)

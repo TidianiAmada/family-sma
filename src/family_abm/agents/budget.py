@@ -28,7 +28,7 @@ from family_abm.minds.mind import AllocationSituation
 from family_abm.protocol.actions import AllocationAction
 from family_abm.world import executor, finance, needs
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.world.allocation import AllocationParams
+from family_abm.world.allocation import FinancialConditions
 from family_abm.world.perception import AllocationView, RequestView
 
 ZERO = Decimal(0)
@@ -71,8 +71,9 @@ def arbitrate(
     reference_spending: Money,
 ) -> None:
     """Le chef émet l'action ``allocate`` de son plan en vigueur, ou délibère sur sa vue de
-    l'allocation si un déclencheur est présent (SM6.3) ; l'exécuteur contrôle l'action, puis
-    écrit ``F_house`` et le plan de la structure (SM6.2)."""
+    l'allocation et les conditions financières du monde (J72 (4)) si un déclencheur est présent
+    (SM6.3) ; l'exécuteur contrôle l'action avec les paramètres mêmes remis au chef, puis écrit
+    ``F_house`` et le plan de la structure (SM6.2)."""
     fin = params.finance
     state = household.state
     history = [
@@ -97,11 +98,12 @@ def arbitrate(
         reference_spending=reference_spending,
         requests=tuple(RequestView.of(request) for request in household.requests),
     )
+    conditions = FinancialConditions.from_finance(fin)  # faits du monde (J72 (4))
     action = household.consult(
         head,
         AllocationAction,
         household.allocation_context(),
-        partial(AllocationSituation, head.percept, head.profile, view),
+        partial(AllocationSituation, head.percept, head.profile, view, conditions),
         step,
     )
     outcome = executor.execute_allocate(
@@ -116,7 +118,7 @@ def arbitrate(
         finances=finances,
         housing=housing,
         needs=needs_config,
-        params=AllocationParams.from_finance(fin),
+        params=conditions.params,
     )
     month = outcome.month
     if month is None:

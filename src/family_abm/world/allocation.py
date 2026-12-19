@@ -116,6 +116,29 @@ class AllocationParams:
 
 
 @dataclass(frozen=True, slots=True)
+class FinancialConditions:
+    """Conditions financières du monde, remises au chef dans sa situation d'allocation (ODD v2
+    SM13 ; J72 (4)) : les paramètres de ``economic_params.finance`` qu'appliquent l'exécution
+    d'une structure (``params`` : ρ_x, s_res, m) et la clôture financière du mois (taux,
+    coussin). Le plafond de crédit L est dans l'état financier du foyer (``HouseholdFinances``)."""
+
+    debt_rate: float  # r_d : intérêt débiteur mensuel
+    asset_rate: float  # r_a : revenu mensuel des actifs
+    cash_buffer_months: float  # c_buf : au-delà, la trésorerie va aux actifs (SM9)
+    params: AllocationParams
+
+    @classmethod
+    def from_finance(cls, finance: Finance) -> "FinancialConditions":
+        """Les conditions du pas, lues dans ``economic_params.finance`` (J72 (4))."""
+        return cls(
+            finance.debt_rate,
+            finance.asset_rate,
+            finance.cash_buffer_months,
+            AllocationParams.from_finance(finance),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Funding:
     """Ce que l'allocation peut mobiliser une fois ``F_house`` payé."""
 

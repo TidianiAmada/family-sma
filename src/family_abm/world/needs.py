@@ -13,7 +13,9 @@ EDUC (si inscrit), AUTRES. Le logement et l'énergie forment une charge fixe du 
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal
+from types import MappingProxyType
 
 from family_abm.config.schemas import Needs, ScaledNeed
 from family_abm.core.curves import step_lookup
@@ -110,6 +112,49 @@ def demand_amounts(
         )
         for need, amount in requirements_of.items()
     }
+
+
+@dataclass(frozen=True, slots=True)
+class LevelMenu:
+    """Menu chiffré de la demande d'un membre, remis dans sa situation (ODD v2 SM13 ;
+    J72 (4)) : ce que vaut chaque niveau, calculé par le monde comme l'exécuteur le traduit.
+
+    Le témoin et ``LLMMind`` reçoivent ainsi les mêmes faits du monde (φ_sub, α_asp, exigences
+    aux prix du pas) ; le niveau ALIM et le niveau AUTRES d'une action se lisent besoin par
+    besoin dans ``amounts``. En lecture seule.
+    """
+
+    factors: Mapping[DemandLevel, float]  # ℓ en part de l'exigence : φ_sub, 1, 1 + α_asp
+    amounts: Mapping[DemandLevel, Mapping[NeedKind, Money]]  # FCFA/mois, par besoin
+
+
+def level_menu(requirements_of: Mapping[NeedKind, Money], config: Needs) -> LevelMenu:
+    """Menu chiffré d'un membre à partir de ses exigences du pas.
+
+    Parameters
+    ----------
+    requirements_of
+        Exigences ``r_k`` du membre au pas, FCFA/mois aux prix du pas (perception du TEMPS 1.1).
+    config
+        Besoins (``needs.yaml``) : φ_sub et α_asp.
+
+    Returns
+    -------
+    LevelMenu
+        Pour chaque niveau ℓ : ``level_factor(ℓ)`` et ``demand_amounts(ℓ, ℓ)``, soit ``ℓ·r_k``
+        pour ALIM et AUTRES et l'exigence pour SANTÉ et ÉDUC.
+
+    Référence : ODD v2 SM6.1, SM13 ; J72 (4).
+    """
+    return LevelMenu(
+        factors=MappingProxyType({level: level_factor(level, config) for level in DemandLevel}),
+        amounts=MappingProxyType(
+            {
+                level: MappingProxyType(demand_amounts(level, level, requirements_of, config))
+                for level in DemandLevel
+            }
+        ),
+    )
 
 
 def vital_part(

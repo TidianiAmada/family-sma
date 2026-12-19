@@ -7,7 +7,9 @@ le recours aux soins suivent au lot L4b.
 **Demande de consommation.** Le témoin choisit un seul niveau ℓ ∈ {sub = φ_sub ; norm = 1 ;
 asp = 1 + α_asp} et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; SANTÉ et EDUC sont
 demandées à hauteur de l'exigence (le recours aux soins devient une décision au lot L4b). Le
-monde traduit les niveaux en montants (``world.needs``). Critères, dans l'ordre :
+monde traduit les niveaux en montants (``world.needs``) ; le témoin lit la part de l'exigence
+et le montant de chaque niveau dans le menu chiffré de sa situation (``world.needs.LevelMenu``,
+J72 (4)). Critères, dans l'ordre :
 
 - ``C_besoin_k`` : ``min(1, ρ̂·ℓ) ≥ A_k`` pour ALIM et AUTRES, ``ρ̂`` étant le ``ration_ratio``
   du pas précédent (anticipation naïve) ;
@@ -35,11 +37,12 @@ from family_abm.baseline.templates import (
     TemplateKind,
     project,
 )
-from family_abm.config.schemas import AllocationSettings, HeadCriterion, Needs
+from family_abm.config.schemas import AllocationSettings, HeadCriterion
 from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, q
 from family_abm.protocol.actions import DemandLevel
 from family_abm.world import needs as needs_model
 from family_abm.world.allocation import AllocationParams, MemberDemand, Tiers, tiers
+from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import Percept
 
 ZERO = Decimal(0)
@@ -65,10 +68,11 @@ def demand_problem(
     aspiration: Mapping[NeedKind, float],
     restraint: float | None,
     n_members: int,
-    config: Needs,
+    menu: LevelMenu,
     status_quo: str | None,
 ) -> DecisionProblem[DemandLevel]:
-    """Domaine « demande de consommation » d'une personne au TEMPS 1.5."""
+    """Domaine « demande de consommation » d'une personne au TEMPS 1.5 ; ``menu`` : part de
+    l'exigence et montants de chaque niveau, calculés par le monde (J72 (4))."""
     expected_ratio = percept.ration_ratio
     cap = restraint_cap(percept, restraint, n_members)
     criteria = [Criterion(f"need_{k.value}", aspiration[k]) for k in needs_model.SCALED_NEEDS]
@@ -77,11 +81,10 @@ def demand_problem(
         criteria.append(Criterion("restraint", 1.0, at_most=True))
 
     def evaluate(level: DemandLevel, months: int) -> list[Sequence[float]]:
-        coverage = min(1.0, expected_ratio * needs_model.level_factor(level, config))
+        coverage = min(1.0, expected_ratio * menu.factors[level])
         values = [coverage] * len(needs_model.SCALED_NEEDS)
         if restrained:
-            amounts = needs_model.demand_amounts(level, level, percept.requirements, config)
-            total = sum(amounts.values(), ZERO)
+            total = sum(menu.amounts[level].values(), ZERO)
             values.append(_ratio(total, cap))
         return [values] * months
 

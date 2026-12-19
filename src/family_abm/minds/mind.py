@@ -1,11 +1,13 @@
 """Interface des esprits : le seul point polymorphe du modèle, ``Mind.deliberate()`` (règle
 dure 2 ; ODD v2 SM13, SM21 ; J70).
 
-Un esprit est rattaché à une personne. À chaque délibération, l'orchestrateur du foyer lui
-remet une **situation** construite par le monde, et l'esprit rend une **action typée**
-(``protocol.actions``), jamais un montant (règle dure 4) ; l'exécuteur du monde la contrôle et
-la traduit (SM6.2). Ce que l'esprit retient (aspirations, statu quo, journal, puis mémoire et
-plan) reste dans l'esprit : le monde ne le lit pas (règle dure 7).
+Un esprit est rattaché à une personne. Quand le monde repère un déclencheur (SM6.3),
+l'orchestrateur du foyer remet à l'esprit une **situation** construite par le monde, et
+l'esprit rend un **plan compilé** (``protocol.plans``, SM16) : une action typée
+(``protocol.actions``), jamais un montant (règle dure 4), que le monde applique chaque mois
+jusqu'au déclencheur suivant ; l'exécuteur la contrôle et la traduit à chaque application
+(SM6.2). Ce que l'esprit retient (aspirations, statu quo, journal, puis mémoire) reste dans
+l'esprit : le monde ne le lit pas (règle dure 7).
 
 Deux implémentations : le témoin ``RuleMind`` (``baseline``, phase 1) et ``LLMMind`` (phase 2).
 Ce module reste une feuille, sans dépendance vers l'une ou l'autre, pour que le témoin, les
@@ -18,7 +20,8 @@ Situations de la phase 1, une par domaine de décision qui a une action (SM6.1) 
 - ``AllocationSituation`` (TEMPS 2) : la perception du chef, son profil d'échafaudage, et ce
   qu'il perçoit pour allouer (``world.perception.AllocationView``).
 
-Persona, plan courant et déclencheur (SM13) s'ajoutent aux phases 1 (T-114) et 2.
+Toutes deux portent aussi les déclencheurs de la délibération et le plan en vigueur du domaine
+(J71) ; la persona s'ajoute en phase 2.
 """
 
 from abc import ABC, abstractmethod
@@ -27,7 +30,7 @@ from typing import ClassVar
 
 from family_abm.cognition.maturation import ProfileValues
 from family_abm.core.types import DecisionDomain
-from family_abm.protocol.actions import AnyAction
+from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world.perception import AllocationView, Percept
 
 
@@ -40,6 +43,8 @@ class DemandSituation:
     percept: Percept
     scaffold: ProfileValues  # profil d'échafaudage à l'âge du membre (SM1)
     household_size: int
+    triggers: tuple[Trigger, ...]  # motifs de la délibération (SM6.3)
+    plan: Plan | None  # plan en vigueur du domaine ; None à la première délibération
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +56,8 @@ class AllocationSituation:
     percept: Percept
     scaffold: ProfileValues
     view: AllocationView
+    triggers: tuple[Trigger, ...]
+    plan: Plan | None
 
 
 type Situation = DemandSituation | AllocationSituation
@@ -61,26 +68,29 @@ class Mind(ABC):
     """Esprit d'une personne : le seul point polymorphe du modèle (règle dure 2)."""
 
     @abstractmethod
-    def deliberate(self, situation: Situation) -> AnyAction:
-        """Délibère sur la situation et rend une action typée.
+    def deliberate(self, situation: Situation) -> Plan:
+        """Délibère sur la situation et rend un plan compilé.
 
         Parameters
         ----------
         situation
-            Construite par le monde pour un domaine (``situation.domain``) ; en lecture seule.
+            Construite par le monde pour un domaine (``situation.domain``), avec les
+            déclencheurs de la délibération et le plan en vigueur ; en lecture seule.
 
         Returns
         -------
-        AnyAction
-            Une action du domaine de la situation (``demand`` ou ``allocate`` en phase 1), sans
-            aucun montant (règle dure 4) ; l'exécuteur la contrôle et l'écrit (SM6.2).
+        Plan
+            Un plan dont l'action est du domaine de la situation (``demand`` ou ``allocate`` en
+            phase 1), sans aucun montant (règle dure 4). Le monde l'applique chaque mois
+            jusqu'au déclencheur suivant (SM6.3) ; l'exécuteur contrôle et écrit son action à
+            chaque application (SM6.2).
 
         Notes
         -----
         L'esprit n'écrit rien dans le monde et ne tire que dans son propre générateur (règle
         dure 8). Il ne lit pas ``aspiration_init`` du profil d'échafaudage, qui ne sert qu'à
-        l'initialisation (J41). Un esprit qui rend une action d'un autre domaine fait lever
+        l'initialisation (J41). Un esprit qui rend un plan d'un autre domaine fait lever
         ``DecisionError`` par l'orchestrateur.
 
-        Référence : ODD v2 SM13.
+        Référence : ODD v2 SM13, SM16.
         """

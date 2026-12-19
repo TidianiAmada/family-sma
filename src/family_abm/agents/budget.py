@@ -2,7 +2,9 @@
 
 - 2.2–2.3 le monde remet au chef ce qu'il perçoit pour allouer (``AllocationView`` :
   finances relues dans le Ledger, revenu mis en commun, logement, dépense de référence,
-  demandes du pas) ; son esprit délibère et émet l'action ``allocate`` (ODD v2 SM6.1, J67) ;
+  demandes du pas) ; l'action ``allocate`` (ODD v2 SM6.1, J67) est celle de son plan en
+  vigueur, ou, si un déclencheur est présent, celle du plan que son esprit rend en délibérant
+  (SM6.3, J71) ;
 - puis, en un seul appel, l'exécuteur contrôle l'action (2.4, refus motivés ; un refus est une
   erreur tant que le cycle de nouvel essai n'existe pas, phase 2), calcule
   (``world.allocation``) et écrit ``F_house`` (2.1) puis le plan de la structure (2.5) ;
@@ -16,10 +18,11 @@ Le revenu mis en commun est relu dans le Ledger à chaque pas. Toute écriture p
 """
 
 from decimal import Decimal
+from functools import partial
 
 from family_abm.agents.household import HouseholdAgent
 from family_abm.config.schemas import EconomicParams, Needs
-from family_abm.core.errors import AllocationError, DecisionError
+from family_abm.core.errors import AllocationError
 from family_abm.core.types import Money, Step, q
 from family_abm.minds.mind import AllocationSituation
 from family_abm.protocol.actions import AllocationAction
@@ -67,8 +70,9 @@ def arbitrate(
     price_index: float,
     reference_spending: Money,
 ) -> None:
-    """L'esprit du chef délibère sur sa vue de l'allocation et émet l'action ``allocate`` ;
-    l'exécuteur la contrôle, puis écrit ``F_house`` et le plan (SM6.2)."""
+    """Le chef émet l'action ``allocate`` de son plan en vigueur, ou délibère sur sa vue de
+    l'allocation si un déclencheur est présent (SM6.3) ; l'exécuteur contrôle l'action, puis
+    écrit ``F_house`` et le plan de la structure (SM6.2)."""
     fin = params.finance
     state = household.state
     history = [
@@ -93,12 +97,13 @@ def arbitrate(
         reference_spending=reference_spending,
         requests=tuple(RequestView.of(request) for request in household.requests),
     )
-    action = head.mind.deliberate(AllocationSituation(head.percept, head.profile, view))
-    if not isinstance(action, AllocationAction):
-        raise DecisionError(
-            f"{household.household_id} au pas {step} : le chef {head.person_id} rend une action"
-            f" {action.kind} au lieu d'une allocation (TEMPS 2)"
-        )
+    action = household.consult(
+        head,
+        AllocationAction,
+        household.allocation_context(),
+        partial(AllocationSituation, head.percept, head.profile, view),
+        step,
+    )
     outcome = executor.execute_allocate(
         household.ledger,
         step,
@@ -118,12 +123,12 @@ def arbitrate(
         raise AllocationError(
             f"{household.household_id} au pas {step} : action du chef refusée {outcome.refusals}"
         )
-    plan = month.plan
+    allocation = month.plan
     for request in household.requests:
         demanded = request.demand.total
-        ratio = float(plan.granted(request.person_id) / demanded) if demanded > 0 else 1.0
+        ratio = float(allocation.granted(request.person_id) / demanded) if demanded > 0 else 1.0
         household.member(request.person_id).needs.ration_ratio = ratio
-    household.plan = plan
+    household.allocation = allocation
     state.arrears = month.arrears
 
 
@@ -133,8 +138,8 @@ def arbitrate(
 def consume(household: HouseholdAgent, step: Step, params: EconomicParams) -> None:
     """3.1 : consommation de l'allocation et de la bourse, remboursement minimal des dettes
     d'études, écrits par l'exécuteur ; la consommation réalisée ``x_k`` est gardée pour 3.4."""
-    plan = household.plan
-    if plan is None:
+    allocation = household.allocation
+    if allocation is None:
         raise AllocationError(
             f"{household.household_id} au pas {step} : consommation sans allocation"
         )
@@ -142,7 +147,7 @@ def consume(household: HouseholdAgent, step: Step, params: EconomicParams) -> No
         household.ledger,
         step,
         household.household_id,
-        plan,
+        allocation,
         household.demands,
         student_min_repayment=params.finance.student_min_repayment,
     )

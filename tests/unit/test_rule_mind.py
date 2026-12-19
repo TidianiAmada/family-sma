@@ -7,6 +7,7 @@ Sa fidélité au moteur d'avant T-113 est prouvée par l'empreinte figée du run
 au témoin.
 """
 
+from dataclasses import replace
 from decimal import Decimal
 
 import numpy as np
@@ -23,6 +24,7 @@ from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, NeedKind, Sector, Status, q
 from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind
 from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel
+from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world import executor
 from family_abm.world.allocation import (
     AllocationParams,
@@ -38,6 +40,7 @@ REQUIRED = {F: q(30000), OTHER: q(10000), HEALTH: q(1000), EDUC: q(0)}
 H, HEAD, MOTHER, CHILD = "h0000", "h0000-p0", "h0000-p1", "h0000-p4"
 MEMBERS = (HEAD, MOTHER, CHILD)
 ASPIRATION = dict.fromkeys(NeedKind, 0.8)
+FIRST = (Trigger(kind=TriggerKind.NO_PLAN),)  # déclencheurs de la première délibération
 
 
 @pytest.fixture(scope="module")
@@ -88,6 +91,8 @@ def _demand(
         percept=_percept(age=age, ratio=ratio, step=step),
         scaffold=schedule.at(age),
         household_size=6,
+        triggers=FIRST,
+        plan=None,
     )
 
 
@@ -129,7 +134,13 @@ def _allocation(
         reference_spending=q(70000),
         requests=tuple(RequestView.of(record) for record in records),
     )
-    return AllocationSituation(percept=_percept(step=step), scaffold=schedule.at(48.0), view=view)
+    return AllocationSituation(
+        percept=_percept(step=step),
+        scaffold=schedule.at(48.0),
+        view=view,
+        triggers=FIRST,
+        plan=None,
+    )
 
 
 # --- l'interface
@@ -146,6 +157,24 @@ def test_situations_name_their_decision_domain() -> None:
     assert AllocationSituation.domain is DecisionDomain.ALLOCATION
 
 
+def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
+    mind_settings: RuleMindSettings, schedule: ProfileSchedule
+) -> None:
+    """SM21, J71 : le témoin délibère quand le monde le lui demande, sans lire les déclencheurs
+    ni le plan en vigueur ; même graine, même décision, quels qu'ils soient."""
+    situation = _demand(schedule, ratio=0.7)
+    first = _mind(mind_settings, seed=5).deliberate(situation)
+    other = replace(
+        situation,
+        triggers=(
+            Trigger(kind=TriggerKind.EXPIRED),
+            Trigger(kind=TriggerKind.HEALTH, member=HEAD),
+        ),
+        plan=Plan(action=DemandAction(kind="demand", food=DemandLevel.ASP, other=DemandLevel.SUB)),
+    )
+    assert _mind(mind_settings, seed=5).deliberate(other) == first
+
+
 # --- domaine « demande »
 
 
@@ -153,7 +182,9 @@ def test_demand_emits_the_chosen_level_for_food_and_other(
     mind_settings: RuleMindSettings, schedule: ProfileSchedule
 ) -> None:
     """J67 (2) : le témoin choisit un seul ℓ et l'émet pour ALIM et AUTRES."""
-    action = _mind(mind_settings).deliberate(_demand(schedule, ratio=0.7))
+    plan = _mind(mind_settings).deliberate(_demand(schedule, ratio=0.7))
+    assert plan.domain is DecisionDomain.DEMAND
+    action = plan.action
     assert isinstance(action, DemandAction)
     assert action.food is action.other
 
@@ -178,7 +209,7 @@ def test_demand_is_the_satisficing_choice_of_odd_v1(
         np.random.default_rng(3),
     )
     mind = _mind(mind_settings, seed=3)
-    action = mind.deliberate(situation)
+    action = mind.deliberate(situation).action
     assert isinstance(action, DemandAction)
     assert action.food.value == expected.label
     # le journal garde de quoi expliquer la décision (SM6 v1.0, 6.)
@@ -198,7 +229,7 @@ def test_the_last_choice_is_the_next_status_quo(
     """SM6 v1.0, 1. : le statu quo, évalué en premier, est l'option retenue au pas précédent."""
     mind = _mind(mind_settings)
     assert mind.status_quo[DecisionDomain.DEMAND] == "norm"
-    first = mind.deliberate(_demand(schedule, ratio=0.7, step=0))
+    first = mind.deliberate(_demand(schedule, ratio=0.7, step=0)).action
     assert isinstance(first, DemandAction)
     assert mind.status_quo[DecisionDomain.DEMAND] == first.food.value
     mind.deliberate(_demand(schedule, ratio=1.0, step=1))
@@ -248,8 +279,9 @@ def test_the_baby_keeps_its_status_quo(
     mind_settings: RuleMindSettings, schedule: ProfileSchedule
 ) -> None:
     """SM6 v1.0 : à K = 1, le bébé n'examine que son statu quo (« norm »)."""
-    action = _mind(mind_settings).deliberate(_demand(schedule, ratio=0.5, age=1.0))
-    assert action == DemandAction(kind="demand", food=DemandLevel.NORM, other=DemandLevel.NORM)
+    plan = _mind(mind_settings).deliberate(_demand(schedule, ratio=0.5, age=1.0))
+    norm = DemandLevel.NORM
+    assert plan == Plan(action=DemandAction(kind="demand", food=norm, other=norm))
 
 
 # --- domaine « allocation »
@@ -263,7 +295,9 @@ def test_allocation_grants_each_member_the_level_it_demanded(
     sub, norm, asp = DemandLevel
     records = _records(mind_settings, {HEAD: (sub, sub), MOTHER: (norm, norm), CHILD: (asp, asp)})
     mind = _mind(mind_settings)
-    action = mind.deliberate(_allocation(schedule, records))
+    plan = mind.deliberate(_allocation(schedule, records))
+    assert plan.domain is DecisionDomain.ALLOCATION
+    action = plan.action
     assert isinstance(action, AllocationAction)
     assert [(g.member, g.food, g.other) for g in action.granted] == [
         (HEAD, sub, sub),
@@ -324,7 +358,8 @@ def test_the_witness_action_is_always_executed(
     ledger.register_members(H, list(MEMBERS))
     executor.post_opening_household(ledger, H, cash=q(cash), assets=q(0), debt=q(0))
     finances = executor.household_finances(ledger, 0, H, arrears=q(0), credit_limit=q(100000))
-    action = _mind(mind_settings).deliberate(_allocation(schedule, records, finances=finances))
+    situation = _allocation(schedule, records, finances=finances)
+    action = _mind(mind_settings).deliberate(situation).action
     assert isinstance(action, AllocationAction)
     outcome = executor.execute_allocate(
         ledger,

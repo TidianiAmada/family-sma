@@ -1,0 +1,147 @@
+"""Déclencheurs de délibération et plans en vigueur (ODD v2 SM6.3 ; J71 ; T-114).
+
+Le monde applique le plan compilé d'un esprit (``protocol.plans.Plan``) chaque mois, sans
+rappeler l'esprit, jusqu'au prochain déclencheur. Ce module dit quand délibérer, par des
+fonctions pures, sans tirage ni écriture :
+
+- ``MemberState`` : ce que le monde retient d'un membre et qui fait délibérer de nouveau s'il
+  change. Ce sont l'état de maladie et sa gravité, le statut d'activité, la couverture serrée
+  (part servie du pas précédent sous le seuil de SM5) et, pour l'allocation, les niveaux
+  demandés au pas. Tous sont lus dans la perception du TEMPS 1.1 et dans les demandes du pas,
+  jamais dans un esprit (règle dure 7) ;
+- ``StandingPlan`` : le plan en vigueur d'un membre dans un domaine, avec son pas d'adoption,
+  son échéance, son contexte et les déclencheurs qui l'ont fait adopter ;
+- ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3.
+
+La même règle vaut pour les deux esprits (règle dure 2). L'échéance d'un plan est fixée à son
+adoption par l'orchestrateur du foyer (``HouseholdAgent``), qui tire la période de
+reconsidération R du profil d'échafaudage : le monde n'importe pas ce calendrier (contrat C6).
+"""
+
+from dataclasses import dataclass
+
+from family_abm.config.schemas import SimulationConfig
+from family_abm.core.errors import DecisionError
+from family_abm.core.types import DeliberationRegime, PersonId, Status, Step
+from family_abm.protocol.actions import DemandAction
+from family_abm.protocol.plans import Plan, Trigger, TriggerKind
+from family_abm.world.perception import Percept
+
+NO_PLAN = Trigger(kind=TriggerKind.NO_PLAN)
+EXPIRED = Trigger(kind=TriggerKind.EXPIRED)
+
+
+@dataclass(frozen=True, slots=True)
+class TriggerSettings:
+    """Réglages des déclencheurs : régime du run et seuil de couverture serrée (SM5)."""
+
+    regime: DeliberationRegime
+    tight_coverage_threshold: float
+
+    @classmethod
+    def from_config(cls, config: SimulationConfig) -> "TriggerSettings":
+        """Régime ``deliberation.regime`` ; seuil ``profile_schedule.perception``, celui du
+        signal « serré » de SM5, appliqué ici à la part servie de chaque membre (J71 (C))."""
+        return cls(
+            config.deliberation.regime,
+            config.profile_schedule.perception.tight_coverage_threshold,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MemberState:
+    """État d'un membre qui, s'il diffère de celui de l'adoption, fait délibérer (SM6.3)."""
+
+    person_id: PersonId
+    sick: bool
+    severity: float  # gravité de l'épisode en cours ; change au début et à la fin d'un épisode
+    status: Status
+    coverage_tight: bool  # part servie du pas précédent sous le seuil de couverture serrée
+    demand: DemandAction | None = None  # niveaux demandés au pas (contexte de l'allocation)
+
+    @classmethod
+    def of(
+        cls, percept: Percept, threshold: float, demand: DemandAction | None = None
+    ) -> "MemberState":
+        """État lu dans la perception du TEMPS 1.1 ; ``demand`` : action du pas, pour
+        l'allocation."""
+        return cls(
+            percept.person_id,
+            percept.sick,
+            percept.severity,
+            percept.status,
+            percept.ration_ratio < threshold,
+            demand,
+        )
+
+
+type PlanContext = tuple[MemberState, ...]
+"""Membres concernés par un plan, dans l'ordre du foyer : le membre lui-même pour sa demande,
+tous les membres pour l'allocation du chef."""
+
+
+@dataclass(frozen=True, slots=True)
+class StandingPlan:
+    """Plan en vigueur d'un membre dans un domaine : copie, côté monde, de ce que l'esprit a
+    émis, et non un état de l'esprit (§2.5)."""
+
+    plan: Plan
+    adopted_at: Step
+    expires_at: Step  # premier pas où le plan ne vaut plus, sans nouveau motif
+    context: PlanContext  # états à l'adoption
+    triggers: tuple[Trigger, ...]  # motifs de la délibération qui l'a produit
+
+
+def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> tuple[Trigger, ...]:
+    """Déclencheurs présents au pas ``step`` dans un domaine.
+
+    Parameters
+    ----------
+    standing
+        Plan en vigueur du décideur dans le domaine ; None avant la première délibération.
+    context
+        États actuels des membres concernés, dans l'ordre du foyer (``MemberState``).
+    step
+        Pas courant.
+
+    Returns
+    -------
+    tuple[Trigger, ...]
+        Dans l'ordre de SM6.3 : ``no_plan`` (seul, sans plan), ``expired``, puis, membre par
+        membre, ``health`` (maladie ou gravité), ``status``, ``coverage``, ``demand``. Vide si
+        le plan en vigueur s'applique sans délibération.
+
+    Raises
+    ------
+    DecisionError
+        Membres du contexte changés depuis l'adoption : cas non défini sous la cohorte fixe
+        (D-24).
+
+    Notes
+    -----
+    Le contexte compare deux états, pas des événements : une part servie restée basse ne fait
+    pas délibérer chaque mois, puisque le plan a été adopté en la connaissant.
+
+    Référence : ODD v2 SM6.3.
+    """
+    if standing is None:
+        return (NO_PLAN,)
+    before = tuple(member.person_id for member in standing.context)
+    now = tuple(member.person_id for member in context)
+    if before != now:
+        raise DecisionError(
+            f"au pas {step} : membres du contexte changés depuis l'adoption du plan au pas"
+            f" {standing.adopted_at} ({before} → {now}), cas non défini (D-24)"
+        )
+    found: list[Trigger] = [EXPIRED] if step >= standing.expires_at else []
+    for then, current in zip(standing.context, context, strict=True):
+        changes = (
+            (TriggerKind.HEALTH, (then.sick, then.severity) != (current.sick, current.severity)),
+            (TriggerKind.STATUS, then.status is not current.status),
+            (TriggerKind.COVERAGE, then.coverage_tight != current.coverage_tight),
+            (TriggerKind.DEMAND, then.demand != current.demand),
+        )
+        found.extend(
+            Trigger(kind=kind, member=current.person_id) for kind, changed in changes if changed
+        )
+    return tuple(found)

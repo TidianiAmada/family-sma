@@ -180,6 +180,14 @@ class DecisionDomain(StrEnum):
     KINSHIP = "kinship"  # demandes d'aide et tontines entre foyers (SM8, phase 7)
 
 
+class DeliberationRegime(StrEnum):
+    """Régime de délibération d'un run, le même pour tous les esprits (ODD v2 SM6.3, J71) : il
+    fixe l'échéance d'un plan compilé."""
+
+    MONTHLY = "monthly"  # échéance au pas suivant : délibération chaque mois (v1.0)
+    ON_TRIGGER = "on_trigger"  # échéance R du profil d'échafaudage, ou déclencheur avant
+
+
 class HouseholdRegime(StrEnum):
     COMMON = "common"  # régime commun
     SEPARATE_SPHERES = "separate_spheres"  # V3 (SM18)

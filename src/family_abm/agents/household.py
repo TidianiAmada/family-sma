@@ -10,13 +10,17 @@ ménage (SM6.1). Le foyer dispose de ses propres flux aléatoires, dérivés de 
 produit la même trajectoire seul ou en population.
 
 Le foyer n'écrit pas au Ledger : chaque écriture passe par l'exécuteur du monde
-(``world.executor``, T-112). Les esprits des membres émettent des actions typées
-(``protocol.actions``) par ``Mind.deliberate()``, seul point polymorphe (règle dure 2 ; J70).
+(``world.executor``, T-112). Les esprits des membres rendent des plans compilés
+(``protocol.plans``) par ``Mind.deliberate()``, seul point polymorphe (règle dure 2 ; J70). Le
+foyer tient le plan en vigueur de chaque membre dans chaque domaine : il en reprend l'action
+sans appeler l'esprit tant qu'aucun déclencheur n'est présent (``world.triggers``, ODD v2
+SM6.3 ; J71).
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
 
 import mesa
 
@@ -26,6 +30,8 @@ from family_abm.config.schemas import EconomicParams, Needs, PerceptionAges
 from family_abm.core.errors import AllocationError, DecisionError
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
+    DecisionDomain,
+    DeliberationRegime,
     HouseholdId,
     MemberEventType,
     Money,
@@ -35,16 +41,31 @@ from family_abm.core.types import (
     Status,
     Step,
 )
-from family_abm.minds.mind import DemandSituation
-from family_abm.protocol.actions import DemandAction
+from family_abm.minds.mind import DemandSituation, Situation
+from family_abm.protocol.actions import AllocationAction, DemandAction
+from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world import environment, executor, finance, health, needs
 from family_abm.world.accounts import AccountKind
 from family_abm.world.allocation import AllocationPlan, DemandBasis, DemandRecord, MemberDemand
 from family_abm.world.ledger import Ledger, LedgerEntry
-from family_abm.world.perception import HouseholdView
+from family_abm.world.perception import HouseholdView, Percept
+from family_abm.world.triggers import (
+    MemberState,
+    PlanContext,
+    StandingPlan,
+    TriggerSettings,
+    detect,
+)
 
 WORKING = frozenset({Status.EMPLOYED, Status.STUDENT_WORKER})
 ZERO = Decimal(0)
+RECONSIDERATION = "reconsideration_period"  # R du profil d'échafaudage (ODD v2 §2.4, SM6.3)
+
+
+# Construit la situation d'une délibération à partir de ses déclencheurs et du plan en vigueur,
+# dans l'ordre des deux derniers champs des situations (SM13). Simple type d'appelable, pour que
+# Mind reste la seule classe abstraite du dépôt (règle dure 2, tests/architecture/test_minds.py).
+type SituationOf = Callable[[tuple[Trigger, ...], Plan | None], Situation]
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +90,7 @@ class HouseholdAgent(mesa.Agent):
         state: HouseholdState,
         streams: RngStreams,
         ledger: Ledger,
+        trigger_settings: TriggerSettings,
     ) -> None:
         super().__init__(model)
         self.household_id = household_id
@@ -76,10 +98,13 @@ class HouseholdAgent(mesa.Agent):
         self.state = state
         self.streams = streams
         self.ledger = ledger
+        self.trigger_settings = trigger_settings
         self.members: list[PersonAgent] = []
         # demandes du TEMPS 1.5 du pas courant, dans l'ordre des membres (SM6.1)
         self.requests: list[DemandRecord] = []
-        self.plan: AllocationPlan | None = None  # allocation exécutée au TEMPS 2
+        self.allocation: AllocationPlan | None = None  # allocation calculée au TEMPS 2
+        # plans compilés en vigueur, par membre et par domaine (ODD v2 §2.5, SM6.3)
+        self.standing_plans: dict[tuple[PersonId, DecisionDomain], StandingPlan] = {}
         ledger.subscribe(household_id, self._sync_caches)
 
     @property
@@ -301,25 +326,132 @@ class HouseholdAgent(mesa.Agent):
                 self.ledger, step, self.household_id, person.person_id, econ.yl
             )
 
+    # --- plans compilés et déclencheurs (ODD v2 SM6.3, SM13 ; J71)
+
+    def consult[A: (DemandAction, AllocationAction)](
+        self,
+        person: PersonAgent,
+        expected: type[A],
+        context: PlanContext,
+        situation_of: SituationOf,
+        step: Step,
+    ) -> A:
+        """Action à exécuter au pas dans le domaine de ``expected``.
+
+        Sans déclencheur, c'est l'action du plan en vigueur, et l'esprit n'est pas appelé.
+        Sinon, l'esprit délibère sur la situation (déclencheurs et plan en vigueur compris) et
+        rend un plan, que le foyer adopte avec son contexte et son échéance.
+
+        Parameters
+        ----------
+        person
+            Le décideur : le membre pour sa demande, le chef pour l'allocation.
+        expected
+            Type d'action du domaine (``DemandAction`` ou ``AllocationAction``).
+        context
+            États des membres concernés au pas (``demand_context``, ``allocation_context``).
+        situation_of
+            Construit la situation à partir des déclencheurs et du plan en vigueur (dans cet
+            ordre), par exemple ``partial(DemandSituation, percept, profil, taille)``.
+        step
+            Pas courant.
+
+        Returns
+        -------
+        A
+            L'action, que l'appelant remet à l'exécuteur (SM6.2).
+
+        Raises
+        ------
+        DecisionError
+            Plan d'un autre domaine que celui attendu (SM13), ou membres du contexte changés
+            depuis l'adoption (D-24, ``world.triggers.detect``).
+
+        Référence : ODD v2 SM6.3, SM13.
+        """
+        key = (person.person_id, expected.domain)
+        standing = self.standing_plans.get(key)
+        found = detect(standing, context, step)
+        if standing is not None and not found:
+            return self._action_of(standing.plan, expected, person, step)
+        current = None if standing is None else standing.plan
+        plan = person.mind.deliberate(situation_of(found, current))
+        action = self._action_of(plan, expected, person, step)
+        expires_at = self._expires_at(person, step)
+        self.standing_plans[key] = StandingPlan(plan, step, expires_at, context, found)
+        return action
+
+    def _action_of[A: (DemandAction, AllocationAction)](
+        self, plan: Plan, expected: type[A], person: PersonAgent, step: Step
+    ) -> A:
+        """L'action du plan, si le plan est du domaine attendu ; sinon ``DecisionError``."""
+        action = plan.action
+        if not isinstance(action, expected):
+            raise DecisionError(
+                f"{self.household_id} au pas {step} : {person.person_id} rend un plan du domaine"
+                f" {plan.domain.value} au lieu du domaine {expected.domain.value}"
+            )
+        return action
+
+    def _expires_at(self, person: PersonAgent, step: Step) -> Step:
+        """Échéance d'un plan adopté au pas ``step`` : premier pas où il ne vaut plus.
+
+        Pas suivant en régime ``monthly``, et en régime ``on_trigger`` si R n'est pas défini à
+        l'âge de la personne (moins de 6 ans : réactif, ⚑ J71) ; rien n'est alors tiré. Sinon
+        ``step + R``, R étant arrondi stochastiquement à l'adoption (D-03) dans le flux
+        ``plans`` de la personne, et non dans son flux ``cognition``, réservé à son esprit. La
+        configuration garantit que R est actif en régime ``on_trigger`` et vaut au moins un
+        mois.
+
+        Référence : ODD v2 SM6.3.
+        """
+        if self.trigger_settings.regime is DeliberationRegime.MONTHLY:
+            return step + 1
+        profile = person.profile
+        if profile[RECONSIDERATION] is None:
+            return step + 1
+        return step + profile.draw(RECONSIDERATION, person.streams["plans"])
+
+    def demand_context(self, percept: Percept) -> PlanContext:
+        """Contexte d'un plan de demande : l'état du membre lui-même (SM6.3)."""
+        return (MemberState.of(percept, self.trigger_settings.tight_coverage_threshold),)
+
+    def allocation_context(self) -> PlanContext:
+        """Contexte d'un plan d'allocation : l'état de chaque membre, dans l'ordre du foyer, et
+        les niveaux qu'il demande au pas (SM6.3)."""
+        threshold = self.trigger_settings.tight_coverage_threshold
+        states = []
+        for person, request in zip(self.members, self.requests, strict=True):
+            percept = person.percept
+            if percept is None or request.person_id != person.person_id:
+                raise AllocationError(
+                    f"{self.household_id} : demande de {request.person_id} sans perception de"
+                    f" {person.person_id} au même rang (TEMPS 1.1, 1.5)"
+                )
+            states.append(MemberState.of(percept, threshold, request.action))
+        return tuple(states)
+
     # --- TEMPS 1.5 : demande de consommation (SM6)
 
     def decide_demands(self, needs_config: Needs) -> None:
-        """Chaque membre délibère sur sa perception du TEMPS 1.1 et son profil d'échafaudage
-        (``DemandSituation``) ; son esprit émet l'action ``demand`` (J67), que l'exécuteur
-        traduit en montants (SM6.1, ``execute_demand``)."""
+        """Chaque membre émet l'action ``demand`` de son plan en vigueur, ou délibère sur sa
+        perception du TEMPS 1.1 et son profil d'échafaudage (``DemandSituation``) si un
+        déclencheur est présent (SM6.3) ; l'exécuteur traduit l'action en montants (SM6.1,
+        ``execute_demand``)."""
         self.requests = []
-        self.plan = None  # l'allocation du pas précédent ne vaut plus
+        self.allocation = None  # l'allocation du pas précédent ne vaut plus
+        size = len(self.members)
         for person in self.members:
             percept = person.percept
             if percept is None:
                 raise AllocationError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
-            situation = DemandSituation(percept, person.profile, len(self.members))
-            action = person.mind.deliberate(situation)
-            if not isinstance(action, DemandAction):
-                raise DecisionError(
-                    f"{self.household_id} au pas {percept.step} : {person.person_id} rend une"
-                    f" action {action.kind} au lieu d'une demande (TEMPS 1.5)"
-                )
+            action = self.consult(
+                person,
+                DemandAction,
+                self.demand_context(percept),
+                partial(DemandSituation, percept, person.profile, size),
+                percept.step,
+            )
             basis = DemandBasis(
                 person.person_id, person.age_years, percept.requirements, percept.sick
             )

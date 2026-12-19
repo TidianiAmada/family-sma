@@ -1,6 +1,7 @@
-"""Règle dure 2 : l'orchestrateur du foyer tourne avec tout esprit qui implémente ``Mind`` ; une
-action hors du domaine de la situation, ou refusée par l'exécuteur, est une erreur dure (ODD v2
-SM13, SM6.2 ; J69 (3), J70)."""
+"""Règle dure 2 : l'orchestrateur du foyer tourne avec tout esprit qui implémente ``Mind`` ; un
+plan hors du domaine de la situation, ou une action refusée par l'exécuteur, est une erreur dure
+(ODD v2 SM13, SM6.2 ; J69 (3), J70). En régime ``monthly``, chaque esprit délibère chaque mois,
+et sa situation porte les déclencheurs et le plan en vigueur (SM6.3 ; J71)."""
 
 from collections.abc import Callable
 
@@ -18,6 +19,7 @@ from family_abm.protocol.actions import (
     DemandLevel,
     MemberGrant,
 )
+from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.accounts import FlowCategory
 
 G1 = Template(TemplateKind.TIERS, "younger_first").structure()
@@ -25,15 +27,16 @@ SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
 
 
 class ScriptedMind(Mind):
-    """Esprit scripté : une réponse écrite à l'avance par situation, sans tirage."""
+    """Esprit scripté : une action écrite à l'avance par situation, rendue dans un plan à une
+    règle (SM16), sans tirage."""
 
     def __init__(self, respond: Callable[[Situation], AnyAction]) -> None:
         self._respond = respond
         self.seen: list[Situation] = []
 
-    def deliberate(self, situation: Situation) -> AnyAction:
+    def deliberate(self, situation: Situation) -> Plan:
         self.seen.append(situation)
-        return self._respond(situation)
+        return Plan(action=self._respond(situation))
 
 
 def _demand(level: DemandLevel) -> DemandAction:
@@ -92,13 +95,37 @@ def test_the_household_runs_with_another_mind(baseline_config: SimulationConfig)
     assert all(0.0 <= p.needs.ration_ratio <= 1.0 for p in household.members)
 
 
+def test_monthly_situations_carry_the_triggers_and_the_plan_in_force(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Régime ``monthly`` (référence) : la première délibération d'un domaine n'a pas de plan
+    (``no_plan``) ; les suivantes viennent de l'échéance (``expired``, en tête) et reçoivent le
+    plan du mois précédent."""
+    model, minds = _model(baseline_config, _scripted(NORM, _granting(None)))
+    for _ in range(3):
+        model.step()
+    for mind in minds.values():
+        for domain in (DemandSituation, AllocationSituation):
+            seen = [s for s in mind.seen if isinstance(s, domain)]
+            if not seen:
+                continue
+            assert seen[0].triggers == (Trigger(kind=TriggerKind.NO_PLAN),)
+            assert seen[0].plan is None
+            for situation in seen[1:]:
+                assert situation.triggers[0] == Trigger(kind=TriggerKind.EXPIRED)
+                assert situation.plan is not None and situation.plan.domain is domain.domain
+    household = model.households[0]
+    assert {s.expires_at - s.adopted_at for s in household.standing_plans.values()} == {1}
+
+
 def test_a_demand_from_another_domain_is_a_hard_error(baseline_config: SimulationConfig) -> None:
     model, _ = _model(baseline_config, _scripted(NORM, _granting(None)))
     child = model.households[0].members[4]  # ne délibère qu'au TEMPS 1.5
     grant = MemberGrant(member=child.person_id, food=NORM, other=NORM)
     wrong = AllocationAction(kind="allocate", granted=(grant,), structure=G1)
     child.mind = ScriptedMind(lambda _situation: wrong)
-    with pytest.raises(DecisionError, match=r"h0000 au pas 0 : .* au lieu d'une demande"):
+    expected = rf"h0000 au pas 0 : {child.person_id} rend un plan du domaine allocation"
+    with pytest.raises(DecisionError, match=expected + " au lieu du domaine demand"):
         model.step()
 
 
@@ -106,9 +133,9 @@ def test_an_allocation_from_another_domain_is_a_hard_error(
     baseline_config: SimulationConfig,
 ) -> None:
     model, _ = _model(baseline_config, _scripted(NORM, lambda _s: _demand(NORM)))
-    with pytest.raises(
-        DecisionError, match=r"h0000 au pas 0 : le chef .* au lieu d'une allocation"
-    ):
+    head = model.households[0].state.head_id
+    expected = rf"h0000 au pas 0 : {head} rend un plan du domaine demand"
+    with pytest.raises(DecisionError, match=expected + " au lieu du domaine allocation"):
         model.step()
 
 

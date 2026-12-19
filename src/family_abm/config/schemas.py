@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from family_abm.core.types import (
     DecisionDomain,
+    DeliberationRegime,
     EducationPriority,
     RoleLabel,
     Sector,
@@ -105,6 +106,12 @@ class CognitionSettings(ConfigModel):
     discounting: Toggle
 
 
+class DeliberationSettings(ConfigModel):
+    """Régime de délibération du run, le même pour tous les esprits (ODD v2 SM6.3, J71)."""
+
+    regime: DeliberationRegime
+
+
 class ChecksSettings(ConfigModel):
     invariants: bool
     invariant_run_sample_rate: float = Field(gt=0.0, le=1.0)
@@ -180,7 +187,9 @@ class PerceptionAges(ConfigModel):
     budget_signal_age: Age  # avant : rien du budget du foyer
     budget_exact_age: Age  # à partir de : budget exact ; entre les deux : « serré / normal »
     debt_age: Age  # dette du foyer perçue à partir de cet âge
-    tight_coverage_threshold: Share  # « serré » si couverture moyenne du pas précédent < seuil
+    # « serré » si couverture moyenne du pas précédent < seuil ; seuil aussi du déclencheur
+    # « coverage » sur la part servie de chaque membre (ODD v2 SM6.3, J71)
+    tight_coverage_threshold: Share
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -221,7 +230,7 @@ class ProfileScheduleSettings(ConfigModel):
     impulsivity: ScheduledParameter  # ι
     restraint: ScheduledParameter  # θ_ret : retenue de la demande, défini dès 12 ans (J53)
     memory_capacity: ScheduledParameter  # M [V2]
-    reconsideration_period: ScheduledParameter  # R (mois) [V2]
+    reconsideration_period: ScheduledParameter  # R (mois) : échéance des plans (v2 SM6.3, J71)
     present_bias: ScheduledParameter  # β [V2]
     discount_factor: ScheduledParameter  # δ mensuel [V2]
     stress_sensitivity: ScheduledParameter  # ς [V3]
@@ -567,12 +576,27 @@ class SimulationConfig(ConfigModel):
     data: DataSettings
     loops: LoopsSettings
     cognition: CognitionSettings
+    deliberation: DeliberationSettings
     checks: ChecksSettings
     output: OutputSettings
     profile_schedule: ProfileScheduleSettings
     household: HouseholdSettings
     economic_params: EconomicParams
     needs: Needs
+
+    @model_validator(mode="after")
+    def _reconsideration_active_on_trigger(self) -> Self:
+        """Régime ``on_trigger`` : l'échéance des plans est R du profil d'échafaudage, qui doit
+        être actif dans la version simulée (ODD v2 SM6.3, J71)."""
+        active_since = self.profile_schedule.reconsideration_period.active_since
+        if self.deliberation.regime is DeliberationRegime.ON_TRIGGER and MODEL_VERSIONS.index(
+            active_since
+        ) > MODEL_VERSIONS.index(self.model.version):
+            raise ValueError(
+                f"régime on_trigger : reconsideration_period actif depuis {active_since},"
+                f" inactif en {self.model.version}"
+            )
+        return self
 
 
 # --- registre des paramètres

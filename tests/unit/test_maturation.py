@@ -167,3 +167,12 @@ def test_interpolation_stays_between_neighbouring_anchors(
 def test_stochastic_round_stays_in_floor_ceiling(value: float, seed: int) -> None:
     result = stochastic_round(value, np.random.default_rng(seed))
     assert result in {int(np.floor(value)), int(np.ceil(value))}
+
+
+def test_reconsideration_period_is_active_from_v1(baseline_config: SimulationConfig) -> None:
+    """J71 : R fixe l'échéance des plans en régime on_trigger (ODD v2 §2.4, SM6.3) ; non défini
+    avant 6 ans."""
+    v1 = ProfileSchedule(baseline_config.profile_schedule, "v1")
+    assert v1.at(48)["reconsideration_period"] == 3
+    assert v1.at(4)["reconsideration_period"] is None
+    assert v1.at(30).draw("reconsideration_period", np.random.default_rng(0)) == 3

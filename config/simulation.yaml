@@ -13,6 +13,9 @@ cognition:
   bdi: { enabled: true }         # V2
   memory: { enabled: true }      # V2
   discounting: { enabled: false }# V2 optionnel (β-δ) — E3
+deliberation:                    # ODD v2 SM6.3 (J71) — même régime pour tous les esprits du run
+  regime: monthly                # monthly : chaque plan expire au pas suivant (v1.0, run de référence)
+                                 # on_trigger : jusqu'à un déclencheur ou à l'échéance R (profile_schedule)
 # NB (B1) : les bascules affect.enabled, risk.cpt.enabled et population.n_households
 #            vivent dans affect.yaml, risk.yaml et population.yaml, pas ici.
 checks:

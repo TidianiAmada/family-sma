@@ -13,7 +13,9 @@ finance du foyer) ; invariants I1, I2, I6, I7 à la clôture. L'usage du temps e
 viennent au lot L4b, la mesure NTA et la collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
-(``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne.
+(``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne. Il
+délibère quand le monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du
+run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71).
 """
 
 import time
@@ -53,6 +55,7 @@ from family_abm.model.scheduler import Phase
 from family_abm.nta.invariants import InvariantChecker
 from family_abm.world import environment, executor, health, needs
 from family_abm.world.ledger import Ledger
+from family_abm.world.triggers import TriggerSettings
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, étape, foyer ou None pour une étape globale)."""
@@ -91,6 +94,7 @@ class FamilyModel(mesa.Model):
         if config.model.version != "v1":  # V2/V3 : esprits des phases suivantes
             raise ConfigError(f"esprit de la version {config.model.version} non disponible")
         self._mind_settings = RuleMindSettings.from_config(config)
+        self._trigger_settings = TriggerSettings.from_config(config)  # SM6.3, J71
         self.step_index: Step = 0
         self.events: list[ModelEvent] = []
         self._on_phase = on_phase
@@ -125,6 +129,7 @@ class FamilyModel(mesa.Model):
             state=state,
             streams=self.streams.for_household(index),
             ledger=self.ledger,
+            trigger_settings=self._trigger_settings,
         )
         for position, member in enumerate(stylized.members):
             streams = household.streams.for_member(position)

@@ -148,8 +148,8 @@ def test_cash_after_execution_is_the_planned_remainder(baseline_config: Simulati
 
     def on_phase(step: int, phase: Phase, _h: str | None) -> None:
         household = holder[0].households[0]
-        if phase is Phase.TIME3 and household.plan is not None:
-            seen.append((household.state.cash_cached, household.plan.cash_left))
+        if phase is Phase.TIME3 and household.allocation is not None:
+            seen.append((household.state.cash_cached, household.allocation.cash_left))
 
     model = FamilyModel(baseline_config, on_phase=on_phase)
     holder.append(model)
@@ -190,8 +190,8 @@ def test_purse_tops_up_other_and_repays_study_debt(baseline_config: SimulationCo
         e for e in entries if e.src == purse and e.category is FlowCategory.PRIVATE_CONSUMPTION
     ]
     demand = next(d for d in household.demands if d.person_id == eldest.person_id)
-    assert household.plan is not None
-    granted = household.plan.grants.get(eldest.person_id, {})
+    assert household.allocation is not None
+    granted = household.allocation.grants.get(eldest.person_id, {})
     gap = demand.amounts[NeedKind.OTHER] - granted.get(NeedKind.OTHER, q(0))
     assert gap > 0  # foyer rationné : le complément est exercé
     assert sum((e.amount for e in from_purse), q(0)) == gap

@@ -34,9 +34,9 @@ memory_capacity:           # M (épisodes) — FIXÉ puis EXPLORÉ [V2]
   active_since: v2
   integer: true
   anchors: [[0, 0], [3, 2], [6, 5], [12, 10], [15, 10], [18, 15], [25, 20], [60, 20]]
-reconsideration_period:    # R (mois) — EXPLORÉ [V2] ; non défini avant 6 ans
-  provenance: EXPLORED
-  active_since: v2
+reconsideration_period:    # R (mois) — EXPLORÉ ; non défini avant 6 ans ; échéance des plans
+  provenance: EXPLORED     # en régime on_trigger (ODD v2 SM6.3), actif dès la V1 (J71)
+  active_since: v1
   integer: true
   anchors: [[6, 1], [12, 1], [15, 1], [18, 2], [25, 3], [60, 3]]
 present_bias:              # β — EXPLORÉ (E3) [V2] ; non défini avant 12 ans
@@ -65,3 +65,5 @@ perception:                # SM5 et §4.1 Sensing — FIXÉ par l'ODD
   budget_exact_age: 18     # 12–17 ans : signal « serré / normal » ; ≥ 18 ans : exact
   debt_age: 18             # dette du foyer perçue à partir de 18 ans
   tight_coverage_threshold: 0.9   # « serré » si couverture moyenne du pas précédent < 0,9
+                                  # et déclencheur « coverage » sur la part servie d'un membre
+                                  # (ODD v2 SM6.3, J71)

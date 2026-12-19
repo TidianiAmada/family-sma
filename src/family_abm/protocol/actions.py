@@ -211,7 +211,7 @@ def action_json_schema(domain: DecisionDomain | None = None) -> dict[str, Any]:
         raw = ActionPayload.model_json_schema()
     else:
         raw = action_type(domain).model_json_schema()
-    structural: dict[str, Any] = _structural(raw)
+    structural: dict[str, Any] = structural_schema(raw)
     return structural
 
 
@@ -223,19 +223,19 @@ def render_action_schema() -> str:
     return json.dumps(action_json_schema(), ensure_ascii=False, indent=2) + "\n"
 
 
-def _structural(node: Any) -> Any:
-    """Copie du schéma sans ``_ANNOTATIONS`` ; les noms de champs et de définitions sont
-    gardés tels quels."""
+def structural_schema(node: Any) -> Any:
+    """Copie d'un schéma JSON Pydantic sans ``_ANNOTATIONS`` ; les noms de champs et de
+    définitions sont gardés tels quels. Sert aussi au schéma des plans (``protocol.plans``)."""
     if isinstance(node, Mapping):
         return {
             key: (
-                {name: _structural(child) for name, child in value.items()}
+                {name: structural_schema(child) for name, child in value.items()}
                 if key in _NAMED_CHILDREN
-                else _structural(value)
+                else structural_schema(value)
             )
             for key, value in node.items()
             if key not in _ANNOTATIONS
         }
     if isinstance(node, Sequence) and not isinstance(node, str):
-        return [_structural(item) for item in node]
+        return [structural_schema(item) for item in node]
     return node

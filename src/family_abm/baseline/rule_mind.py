@@ -1,7 +1,10 @@
 """``RuleMind`` : l'esprit à règles témoin (ODD v2 SM21 ; v1.0 SM6, SM10 ; J57, J67, J70).
 
 Le satisficing de l'ODD v1.0 derrière l'interface ``Mind.deliberate()`` : mêmes situations,
-mêmes actions typées que ``LLMMind`` (règle dure 2).
+mêmes actions typées que ``LLMMind`` (règle dure 2), rendues dans un plan compilé à une seule
+règle (SM16). Le témoin délibère quand le monde le lui demande (SM6.3), chaque mois en régime
+``monthly``, aux déclencheurs en régime ``on_trigger`` ; il ne lit ni les déclencheurs ni le plan
+en vigueur, qui est sa décision précédente dans le domaine (J71).
 
 - **Demande** (TEMPS 1.5) : le membre choisit un niveau ℓ ∈ {sub, norm, asp} par satisficing
   sur ses critères de besoin et de retenue (``domains.demand_problem``), et l'émet pour ALIM et
@@ -37,7 +40,8 @@ from family_abm.baseline.templates import Outlook, catalogue, compile_template
 from family_abm.config.schemas import AllocationSettings, Finance, Needs, SimulationConfig
 from family_abm.core.types import DecisionDomain, NeedKind, Step
 from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
-from family_abm.protocol.actions import AllocationAction, AnyAction, DemandAction, DemandLevel
+from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel
+from family_abm.protocol.plans import Plan
 from family_abm.world.allocation import AllocationParams
 
 
@@ -92,17 +96,18 @@ class RuleMind(Mind):
         }
         self.journal: list[RuleDecision] = []
 
-    def deliberate(self, situation: Situation) -> AnyAction:
+    def deliberate(self, situation: Situation) -> Plan:
         """Résout le domaine de la situation par satisficing, inscrit la décision au journal,
-        en fait le statu quo du domaine, et rend l'action ``demand`` ou ``allocate``.
+        en fait le statu quo du domaine, et rend un plan dont l'action est ``demand`` ou
+        ``allocate``.
 
-        Référence : ODD v2 SM21 ; v1.0 SM6, SM10.
+        Référence : ODD v2 SM21, SM16 ; v1.0 SM6, SM10.
         """
         match situation:
             case DemandSituation():
-                return self._demand(situation)
+                return Plan(action=self._demand(situation))
             case AllocationSituation():
-                return self._allocate(situation)
+                return Plan(action=self._allocate(situation))
             case unreachable:
                 assert_never(unreachable)
 

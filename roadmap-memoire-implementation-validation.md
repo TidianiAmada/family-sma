@@ -2,7 +2,7 @@
 
 **Mémoire :** « La cellule familiale comme système multi-agents génératif : agents pilotés par des modèles de langage et mesure des conséquences socio-économiques via les National Transfer Accounts »
 **Auteur :** Cheikh Ahmadou Tidiani TOP — Master 2 MSDA — IIA, Université Iba Der Thiam de Thiès
-**Date :** 5 décembre 2026 — remplace la v2 du 17 septembre 2026 (toujours lisible dans l'historique git de ce fichier)
+**Date :** 5 décembre 2026, mise à jour le 19 décembre 2026 (J72) — remplace la v2 du 17 septembre 2026 (toujours lisible dans l'historique git de ce fichier)
 **Référence de conception :** rapport de pré-soutenance n° 2 (5 décembre 2026) et document de travail « LLM et architecture de l'agent familial »
 
 Cette feuille de route ne fixe pas de dates. Elle fixe un ordre, des livrables et des critères de passage. Une phase ne commence que lorsque les critères de la précédente sont verts.
@@ -58,6 +58,8 @@ src/family_abm/
 │   ├── institutions.py  # quatre règles du foyer (SM7)
 │   ├── kinship.py       # parenté, demandes d'aide, tontines (SM8)
 │   ├── finance.py       # épargne, actifs, dette (SM9)
+│   ├── allocation.py    # calcul de l'allocation, fonctions pures (SM6.2, J69)
+│   ├── accounts.py      # plan de comptes du Ledger (J66)
 │   ├── ledger.py        # partie double (SM10)
 │   └── triggers.py      # détection des déclencheurs de délibération
 ├── protocol/        # le contrat entre monde et esprits
@@ -65,12 +67,14 @@ src/family_abm/
 │   ├── messages.py      # DEMANDER, PROPOSER, ACCEPTER, REFUSER, CÉDER, CONDITIONNER
 │   └── plans.py         # format des plans compilés et leur validation
 ├── minds/           # esprits (remplace decision/ et cognition/)
-│   ├── mind.py          # esprit générique et cycle cognitif (SM13)
+│   ├── mind.py          # interface Mind et situations, module feuille (SM13, J72)
+│   ├── llm_mind.py      # LLMMind, repli injecté par le modèle (SM13, J72)
+│   ├── traces.py        # MindTrace et TraceSink, module feuille (J72)
 │   ├── scaffold.py      # profil d'échafaudage par âge
 │   ├── persona.py       # construction des personas depuis les variables EHCVM
 │   ├── memory.py        # mémoire épisodique et réflexion (SM14)
 │   ├── appraisal.py     # schéma d'appraisal (SM15)
-│   ├── deliberation.py  # délibération et compilation du plan (SM16)
+│   ├── deliberation.py  # cycle cognitif de LLMMind, compilation du plan (SM13, SM16)
 │   └── negotiation.py   # protocole du foyer (SM17)
 ├── baseline/        # esprit à règles témoin (SM21) : satisficing actuel adapté
 ├── inference/       # SM18
@@ -82,6 +86,8 @@ src/family_abm/
 ├── nta/             # inchangé, lecture seule
 ├── population/      # SM19 population EHCVM ; SM20 ajustement fin (hors moteur)
 ├── model/           # boucle mensuelle, ordonnancement par lots
+│   └── traces.py        # collecteur de traces et de plans, vidé à chaque pas (J72)
+├── __main__.py      # commande run (T-118)
 └── io/              # Parquet, run.json, catalogue
 config/
 ├── simulation.yaml, economic_params.yaml, needs.yaml, household.yaml
@@ -111,7 +117,7 @@ kaggle/
 | 4 | Le `Ledger` est la seule source de vérité monétaire | **Inchangée**, et : **aucune sortie de LLM n'écrit un montant** ; les montants passent par `world/executor.py` |
 | 5 | Les invariants échouent durement | **Inchangée** |
 | 6 | `nta/` en lecture seule | **Inchangée** ; `minds/` et `inference/` n'importent pas `nta/` |
-| 7 | Le moteur de décision ne lit jamais l'affect | **Remplacée** : l'appraisal est produit par l'esprit et stocké dans son état ; le monde ne lit jamais l'état mental d'un esprit |
+| 7 | Le moteur de décision ne lit jamais l'affect | **Remplacée** : l'appraisal est produit par l'esprit et stocké dans son état ; le monde ne lit jamais l'état mental d'un esprit ; les traces des esprits passent par un collecteur injecté, lu seulement par `model/` et `io/` (J72) |
 | 8 | Tout aléa passe par `RngStreams` | **Étendue** : chaque requête LLM reçoit une graine tirée du flux `inference` ; **en mode `replay`, même seed → trajectoire identique au bit près** |
 | 9 | ODD d'abord | **Inchangée**, étendue à ODD+D et ODD+LLM pour `minds/` et `inference/` |
 | 10 | Portes | **Inchangée**, avec les critères de la section 5 |
@@ -146,17 +152,18 @@ kaggle/
 - Écrire `protocol/actions.py` (actions typées et schémas JSON) et `world/executor.py` (exécution, refus motivés, écritures du Ledger).
 - Adapter le satisficing actuel en `baseline/RuleMind`, qui produit des actions typées.
 - Écrire `world/triggers.py` et `protocol/plans.py` (plans compilés), utilisés d'abord par `RuleMind`.
+- Points ouverts de J70 et J71 (J72) : `aspiration_init` hors des situations (T-117) ; faits du monde dans la situation (T-116) ; collecteur de traces et de plans (T-115) ; tests des règles dures 1 et 3 (T-119) ; commande `run` (T-118) ; personas et fiches de conception à jour (T-104).
 
-**Critères de sortie.** Run de 240 mois sur le foyer stylisé, 100 graines, invariants verts ; signe du LCD par membre correct ; temps d'exécution mesuré.
+**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants verts ; signe du LCD par membre correct ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées (Ledger `8214d6a4…`, décisions `504aa06a…`) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
 
 ### Phase 2 — Esprit générique et inférence, sans GPU
 
 **Objectif.** Toute la mécanique LLM, testée sans modèle réel.
 
-- `minds/mind.py`, `scaffold.py`, `persona.py` ; `inference/client.py`, `prompts.py`, `validation.py`, `journal.py`, `mock.py`.
+- `minds/llm_mind.py`, `deliberation.py`, `scaffold.py`, `persona.py` ; `inference/client.py`, `prompts.py`, `validation.py`, `journal.py`, `mock.py`.
 - Gabarits de prompts dans `config/prompts/`, sortie JSON contrainte par schéma.
 - Ordonnancement par lots dans `model/` : collecte des délibérations du mois, résolution groupée, application.
-- Tables Parquet `llm_calls` et `plans`.
+- Table Parquet `llm_calls` (les tables `mind_traces` et `plans` existent depuis T-115).
 
 **Critères de sortie.** Run de 240 mois avec le LLM simulé ; un run enregistré puis rejoué donne une trajectoire identique au bit près ; une sortie invalide déclenche une reprise puis le repli sur `RuleMind`, journalisé.
 
@@ -273,17 +280,25 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 
 | Ticket | Phase | Contenu |
 |---|---|---|
-| T-100 | 0 | Mettre à jour `CLAUDE.md` avec les règles révisées (après validation) |
-| T-101 | 0 | Entrées J pour C1–C6 dans `docs/DECISIONS.md` |
-| T-102 | 0 | `odd/ODD_v2_squelette.md` |
-| T-103 | 0 | `config/hypotheses.yaml` initial et son schéma Pydantic |
-| T-110 | 1 | Déplacer les modules économiques vers `world/` (aucun changement de comportement, tests verts) |
-| T-111 | 1 | `protocol/actions.py` et schémas JSON |
-| T-112 | 1 | `world/executor.py` et refus motivés |
-| T-113 | 1 | `baseline/RuleMind` à partir du satisficing actuel |
-| T-114 | 1 | `world/triggers.py` et `protocol/plans.py` |
-| T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`) |
-| T-121 | 2 | `minds/mind.py`, `scaffold.py`, `persona.py` |
+| T-100 | 0 | Mettre à jour `CLAUDE.md` avec les règles révisées — **fait** |
+| T-101 | 0 | Entrées J pour C1–C6 dans `docs/DECISIONS.md` — **fait** |
+| T-102 | 0 | `odd/ODD_v2_squelette.md` — **fait** |
+| T-103 | 0 | `config/hypotheses.yaml` initial et son schéma Pydantic — **fait** |
+| T-104 | 1 | Personas `.claude/agents/` et `docs/FICHES_CONCEPTION.md` à jour de l'architecture à agents LLM : plus de `DecisionEngine`, point polymorphe `Mind.deliberate()`, plans, traces (J72 (6b)) ; après T-117, avant la porte de la phase 1 |
+| T-110 | 1 | Déplacer les modules économiques vers `world/` — **fait** |
+| T-111 | 1 | `protocol/actions.py` et schémas JSON — **fait** (J67) |
+| T-112 | 1 | `world/executor.py` et refus motivés — **fait** (J68, J69) |
+| T-113 | 1 | `baseline/RuleMind` à partir du satisficing actuel — **fait** (J70) |
+| T-114 | 1 | `world/triggers.py` et `protocol/plans.py` — **fait** (J71) |
+| T-115 | 1 | Traces des esprits (J72 (2)) : `minds/traces.py` (`MindTrace`, `TraceSink`), collecteur `model/traces.py` injecté par le modèle, vidé à chaque pas ; tables Parquet `mind_traces` et `plans` ; `RuleMind` sans `journal` ; empreinte des décisions recalculée sur les traces, identique (`504aa06a…`) ; contrat C11 (`minds.mind` feuille) |
+| T-116 | 1 | Faits du monde dans la situation (J72 (4)) : menu chiffré des niveaux dans la situation de demande, conditions financières dans la situation d'allocation ; `RuleMindSettings` réduit aux préférences ; tableau de classement de chaque paramètre lu par le témoin, relu par `methodologiste-validation` ; déclencheurs remis au chef selon J72 (3) (motif `member`) ; empreintes inchangées |
+| T-117 | 1 | `aspiration_init` hors du profil remis aux esprits (J72 (5)) : liste explicite des paramètres d'échafaudage ; A₀ lu par le modèle à l'initialisation ; test d'absence de la clé dans les situations ; empreintes inchangées |
+| T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) |
+| T-119 | 1 | Tests d'architecture des règles dures 1 et 3 (J72 (6c)) : aucune sous-classe de `PersonAgent`, aucune comparaison sur le rôle dans `src/` ; aucun nombre littéral hors d'une liste blanche documentée, aucune longue chaîne de caractères dans `minds/` et `inference/` (texte de prompt écrit en dur) |
+| T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
+| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |
+
+**Ordre des tickets restants de la phase 1 (J72) :** T-117, T-116, T-115, T-119, T-118, T-104, puis la porte de la phase 1.

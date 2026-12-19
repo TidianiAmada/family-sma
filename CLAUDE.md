@@ -27,7 +27,7 @@ Ordre de priorité pendant la transition : **feuille de route v3** (architecture
 4. **Le `Ledger` est la seule source de vérité monétaire.** Toute variation de valeur = une écriture double entrée. **Aucune sortie de LLM n'écrit un montant** : les esprits émettent des actions typées, et seul `world/executor.py` les traduit en écritures.
 5. **Les invariants échouent durement** (`InvariantViolation`), jamais d'avertissement. Ne jamais affaiblir un ε ni désactiver un invariant pour faire passer un test.
 6. **`nta/` est en lecture seule.** Aucun module de `world/`, `minds/`, `inference/`, `baseline/`, `protocol/` n'importe `nta/` ou `analysis/`. `nta/accounts.py` et `nta/imputation.py` ne s'importent pas mutuellement.
-7. **Le monde ne lit jamais l'état mental d'un esprit.** L'appraisal, les croyances, désirs et intentions sont produits et stockés par l'esprit ; le monde ne reçoit que des actions typées et des messages de négociation.
+7. **Le monde ne lit jamais l'état mental d'un esprit.** L'appraisal, les croyances, désirs et intentions sont produits et stockés par l'esprit ; le monde ne reçoit que des plans, des actions typées et des messages de négociation. Les traces des esprits passent par un collecteur injecté à leur construction (`minds/traces.py`), que seuls `model/` et `io/` lisent (J72).
 8. **Tout aléa passe par `RngStreams`** (sous-flux nommés). Chaque requête LLM reçoit une graine tirée du flux `inference`. **En mode `replay`, même seed → trajectoire identique au bit près.**
 9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans l'ODD (v1.0 pour le monde, v2 pour les esprits et l'inférence, avec ODD+D et ODD+LLM). Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit** (en le signalant à l'auteur, qui en est le seul arbitre).
 10. **Portes.** Ne commence pas une phase tant que les critères de passage de la précédente (feuille de route v3, section 5) ne sont pas verts. Pas de code API/frontend avant la phase 9.
@@ -57,9 +57,9 @@ uv run pytest -q                          # tous les tests
 uv run pytest tests/invariants -q         # invariants
 uv run lint-imports                       # contrats de couches
 uv run mypy src/
-uv run python -m family_abm run --scenario baseline --seed 42
-uv run python -m family_abm figures --all
-# À venir (phases 1 à 3 de la feuille de route v3) :
+# À venir — le point d'entrée python -m family_abm n'existe pas encore (T-118, J72) :
+# uv run python -m family_abm run --scenario baseline --seed 42
+# uv run python -m family_abm figures --all
 # uv run python -m family_abm run --scenario baseline --seed 42 --mind rule
 # uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal record
 # uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal replay

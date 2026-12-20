@@ -300,14 +300,18 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-115 | 1 | Traces des esprits (J72 (2)) : `minds/traces.py` (`MindTrace`, `TraceSink`), collecteur `model/traces.py` injecté par le modèle, vidé à chaque pas ; tables Parquet `mind_traces` et `plans` ; `RuleMind` sans `journal` ; empreinte des décisions recalculée sur les traces, identique (`504aa06a…`) ; contrat C11 (`minds.mind` feuille) — **fait** |
 | T-116 | 1 | Faits du monde dans la situation (J72 (4)) : menu chiffré des niveaux dans la situation de demande, conditions financières dans la situation d'allocation ; `RuleMindSettings` réduit aux préférences ; tableau de classement de chaque paramètre lu par le témoin, relu par `methodologiste-validation` ; déclencheurs remis au chef selon J72 (3) (motif `member`) ; empreintes inchangées — **fait** |
 | T-117 | 1 | `aspiration_init` hors du profil remis aux esprits (J72 (5)) : liste explicite des paramètres d'échafaudage ; A₀ lu par le modèle à l'initialisation ; test d'absence de la clé dans les situations ; empreintes inchangées — **fait** |
-| T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; tables NTA par l'observateur `NTATables` et appel de son `finish()` en fin de run (J78) ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) |
+| T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; tables NTA par l'observateur `NTATables` et appel de son `finish()` en fin de run (J78) ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) ; compte des délibérations par domaine et par régime, temps par run (revue du 2026-12-20, J81, proposé) |
 | T-119 | 1 | Tests d'architecture des règles dures 1 et 3 (J72 (6c)) : aucune sous-classe de `PersonAgent`, aucune comparaison sur le rôle dans `src/` ; aucun nombre littéral hors d'une liste blanche documentée, aucune longue chaîne de caractères dans `minds/` et `inference/` (texte de prompt écrit en dur) — **fait** |
+| T-124 | 1 | *J81, décision D2 adoptée (J82)* — Présentation des options par le monde : K, ι, H, flux `attention` ; θ_ret, β, δ, ς préférences du témoin ; `GOLDEN:` (`docs/REVUE_2026-12-20.md`) |
+| T-125 | 1 | *J81, décision D1 adoptée (J82)* — Projections des critères remises aux deux esprits ; options de référence en configuration ; bras A, B, C de M2 ; empreintes inchangées |
+| T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie de tous les membres ; retrait du motif `member` ; empreintes inchangées |
+| T-127 | 1 | *Proposé (J81)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces` ; empreintes inchangées |
+| T-128 | 1 | *Proposé (J81)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; empreintes inchangées |
+| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit ; avant T-120 |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; avant : classement de θ_ret, β, δ, ς (échafaudage ou préférence) et critère de la catégorie « échafaudage » (J74 (3), J75) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |
 
-**Ordre des tickets restants de la phase 1 (J72) :** T-117, T-116, T-115, T-119, T-118, T-104, puis la porte de la phase 1.
-
-**Ordre proposé après J73 (à valider) :** T-117, T-104, T-116, T-115, T-119, T-105, T-106, T-107, T-108, T-118, puis la porte de la phase 1.
+**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1, T-129, puis T-120. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).

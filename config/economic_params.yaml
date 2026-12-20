@@ -57,6 +57,10 @@ prices:
 
 housing_cost: 69725              # F_house, logement et énergie, FCFA/mois
 
+public_inkind:                   # Cg, consommation publique en nature (SM14, J78), FCFA/mois
+  education_by_age: [[6, 8430], [12, 8825], [19, 101283]]   # par élève inscrit : primaire, moyen et secondaire, supérieur
+  health_per_capita: 752         # santé publique, même montant pour chacun
+
 finance:                         # SM11 (coussin), SM12 ; taux mensuels — ⚑ provisoires (J36)
   asset_rate: 0.002              # r_a — DIRECT attendu (registre avec sa source, J36)
   debt_rate: 0.015               # r_d — DIRECT attendu
@@ -71,6 +75,12 @@ finance:                         # SM11 (coussin), SM12 ; taux mensuels — ⚑ 
 poverty_line_per_capita_annual: 333440   # seuil national par tête (P6, J2)
 
 provenance_by_path:
+  public_inkind.education_by_age:
+    provenance: DIRECT
+    source: "Banque mondiale, WDI, dépense publique par élève en % du PIB par habitant, 2018 (SE.XPD.PRIM.PC.ZS 10,90 ; SE.XPD.SECO.PC.ZS 11,42, moyen et secondaire réunis ; SE.XPD.TERT.PC.ZS 131,01) × PIB par habitant 2018 en FCFA courants (NY.GDP.PCAP.CN 927 684), mensualisée ; niveau déduit de l'âge (6–11, 12–18, 19 ans et plus) ; conversion à vérifier contre une source en FCFA (RESEN) — docs/sources/SOURCES_T105_TVA_CG.md, J78"
+  public_inkind.health_per_capita:
+    provenance: DIRECT
+    source: "OMS GHED via Banque mondiale, WDI SH.XPD.GHED.PC.CD : dépense publique intérieure de santé par habitant, 16,25322 USD courants en 2018 × taux de change officiel 2018 (PA.NUS.FCRF, 555,446 FCFA par USD) = 9 027,79 FCFA par an, soit 752 FCFA par mois ; uniforme par tête (simplification, J78) — docs/sources/SOURCES_T105_TVA_CG.md"
   housing_cost:
     provenance: DIRECT
     source: "ANSD (2021), Rapport final EHCVM Sénégal, données 2018/2019, Graphique VIII-3, p. 100 (loyer moyen des locataires, 53 616 FCFA/mois) ; Tableaux VIII-7 et VIII-8 (électricité 139 964 et eau 53 348 FCFA/an) — valeur dérivée, FCFA 2018/2019 non déflatés"

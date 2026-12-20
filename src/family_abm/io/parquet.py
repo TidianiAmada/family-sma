@@ -38,6 +38,7 @@ NTA_STEP_COLUMNS = (
     "age_years",
     "c",
     "cf",
+    "cf_paid",
     "cg",
     "yl",
     "lcd",
@@ -50,14 +51,17 @@ NTA_STEP_COLUMNS = (
     "ya",
     "s",
     "residual",
+    "residual_imputed",
     "tau_net_behav",
     "tau_net_imputed",
     "tau_gap",
 )
-"""Colonnes de mesure de ``nta_person_steps`` (04 §2.8), champs de ``NTAStepRecord``."""
+"""Colonnes de mesure de ``nta_person_steps`` (04 §2.8 ; ``cf_paid`` et ``residual_imputed``,
+J78), champs de ``NTAStepRecord``."""
 NTA_PROFILE_COLUMNS = (
     "c",
     "cf",
+    "cf_paid",
     "cg",
     "yl",
     "lcd",

@@ -60,6 +60,11 @@ ALLOWED_NUMBERS: Mapping[tuple[str, str], tuple[int, str]] = {
     ),
     ("core/types.py", "12"): (1, "calendrier : mois par an"),
     ("core/types.py", "'0.01'"): (1, "quantum monétaire du Ledger, au centime (CLAUDE.md)"),
+    ("core/types.py", "28"): (
+        1,
+        "précision décimale de la mesure NTA : celle de Python par défaut, rendue explicite "
+        "(convention de calcul, J78)",
+    ),
     ("core/types.py", "48"): (1, "format ULID des identifiants de run : bits de l'horodatage"),
     ("core/types.py", "10"): (1, "format ULID : octets aléatoires"),
     ("core/types.py", "26"): (1, "format ULID : longueur en caractères"),

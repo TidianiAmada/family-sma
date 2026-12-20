@@ -21,6 +21,7 @@ from family_abm.core.types import (
     DecisionDomain,
     DeliberationRegime,
     EducationPriority,
+    NeedKind,
     RoleLabel,
     Sector,
     Sex,
@@ -542,6 +543,19 @@ class Finance(ConfigModel):
     savings_reserve_share: Share  # s_res : réserve d'épargne (allocate), part de la trésorerie
 
 
+class PublicInKind(ConfigModel):
+    """Consommation publique en nature ``Cg`` (ODD v1.0 SM14, J78) : services publics
+    d'éducation et de santé consommés par la personne, FCFA/mois aux prix de base."""
+
+    education_by_age: Table  # coût public par élève inscrit, par paliers d'âge (niveau selon l'âge)
+    health_per_capita: Amount  # santé publique, même montant pour chacun
+
+    @model_validator(mode="after")
+    def _table(self) -> Self:
+        _checked_table(self.education_by_age, "public_inkind.education_by_age")
+        return self
+
+
 class EconomicParams(ConfigModel):
     earnings: Earnings
     labour: Labour
@@ -550,6 +564,7 @@ class EconomicParams(ConfigModel):
     remittances: Remittances
     prices: Prices
     housing_cost: Amount  # F_house, charge fixe mensuelle du foyer (SM4)
+    public_inkind: PublicInKind  # Cg (SM14)
     finance: Finance
     poverty_line_per_capita_annual: Amount  # seuil national par tête (P6, J2)
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
@@ -588,6 +603,29 @@ class Needs(ConfigModel):
         return self
 
 
+# --- nta.yaml (ODD v1.0 SM14, SM15 ; J49, J78)
+
+
+class NTAConventions(ConfigModel):
+    """Conventions de la mesure NTA, lues par ``nta/`` seulement : elles ne changent aucune
+    trajectoire (ODD v1.0 SM14 ; J49, J78)."""
+
+    vat_by_need: dict[NeedKind, Share]  # tva_k : taux de TVA contenu dans le prix payé, par besoin
+    housing_vat: Share  # taux de TVA contenu dans F_house
+    housing_scale: Table  # e(a) : poids de la part de F_house, interpolé linéairement par âge
+    provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _complete(self) -> Self:
+        missing = set(NeedKind) - self.vat_by_need.keys()
+        if missing:
+            raise ValueError(f"nta.vat_by_need : besoins sans taux {sorted(missing)}")
+        _checked_table(self.housing_scale, "nta.housing_scale")
+        if self.housing_scale[0][0] != 0.0 or any(w <= 0.0 for _, w in self.housing_scale):
+            raise ValueError("nta.housing_scale : poids > 0 exigés dès l'âge 0")
+        return self
+
+
 # --- arbre complet
 
 
@@ -608,6 +646,7 @@ class SimulationConfig(ConfigModel):
     household: HouseholdSettings
     economic_params: EconomicParams
     needs: Needs
+    nta: NTAConventions
 
     @model_validator(mode="after")
     def _reconsideration_active_on_trigger(self) -> Self:

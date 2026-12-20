@@ -239,6 +239,53 @@ forbidden_modules = [
 ]
 # J76 : model/traces.py convertit les traces en lignes et appelle io/parquet.py.
 
+[[tool.importlinter.contracts]]
+id = "C15"
+name = "C15: La mesure NTA ne lit que le Ledger : ni agents, ni modèle, ni esprits, ni processus du monde"
+type = "forbidden"
+source_modules = [
+    "family_abm.nta.accounts",
+    "family_abm.nta.imputation",
+    "family_abm.nta.measure",
+    "family_abm.nta.profiles",
+]
+forbidden_modules = [
+    "family_abm.agents",
+    "family_abm.model",
+    "family_abm.minds",
+    "family_abm.baseline",
+    "family_abm.cognition",
+    "family_abm.io",
+    "family_abm.population",
+    "family_abm.protocol",
+    "family_abm.world.executor",
+    "family_abm.world.environment",
+    "family_abm.world.allocation",
+    "family_abm.world.needs",
+    "family_abm.world.health",
+    "family_abm.world.perception",
+    "family_abm.world.triggers",
+    "family_abm.world.finance",
+]
+# J78 : hors du Ledger (world.accounts, world.ledger), la mesure ne reçoit que le chef et les
+# âges (HouseholdFacts) ; nta.invariants, qui lit HouseholdAgent pour I1, I2, I6, I7, en est exclu.
+
+[[tool.importlinter.contracts]]
+id = "C16"
+name = "C16: L'imputation ne dépend que du noyau : elle ignore le Ledger et la mesure observée"
+type = "forbidden"
+source_modules = ["family_abm.nta.imputation"]
+forbidden_modules = [
+    "family_abm.world",
+    "family_abm.config",
+    "family_abm.agents",
+    "family_abm.model",
+    "family_abm.nta.measure",
+    "family_abm.nta.profiles",
+    "family_abm.nta.invariants",
+]
+# J78 (5), SM15 : la règle du manuel ne reçoit que les grandeurs d'ImputationInput.
+
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/
 # (90 §2.1, T-019).

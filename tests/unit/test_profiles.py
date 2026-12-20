@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from family_abm.nta.accounts import NTAStepRecord
+from family_abm.nta.measure import NTAStepRecord
 from family_abm.nta.profiles import annual_transfer_matrix, nta_age_profile
 
 D = Decimal
@@ -21,6 +21,7 @@ def record(
         age_years=age,
         c=D(cf + cg),
         cf=D(cf),
+        cf_paid=D(cf),
         cg=D(cg),
         yl=D(yl),
         lcd=D(cf + cg - yl),
@@ -33,6 +34,7 @@ def record(
         ya=D(7),
         s=D(5),
         residual=zero,
+        residual_imputed=zero,
         tau_net_behav=D(6),
         tau_net_imputed=D(-6),
         tau_gap=D(12),

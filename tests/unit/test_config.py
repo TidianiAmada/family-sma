@@ -14,7 +14,7 @@ from family_abm.config.loader import (
     load_registry,
     read_raw_config,
 )
-from family_abm.config.schemas import SimulationConfig
+from family_abm.config.schemas import NTAConventions, SimulationConfig
 from family_abm.core.errors import ConfigError
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -101,6 +101,23 @@ def test_out_of_bounds_values_are_refused_with_path(
     with pytest.raises(ConfigError, match=fragment) as info:
         load_config(CONFIG_DIR, {path: value})
     assert str(info.value).startswith("configuration invalide")
+
+
+@pytest.mark.parametrize(
+    ("changes", "fragment"),
+    [
+        ({"vat_by_need": {"food": 0.0}}, "besoins sans taux"),
+        ({"housing_scale": ((4.0, 0.4), (20.0, 1.0))}, "dès l'âge 0"),
+        ({"housing_scale": ((0.0, 0.0), (20.0, 1.0))}, "poids > 0"),
+        ({"housing_vat": 1.5}, "housing_vat"),
+    ],
+)
+def test_nta_conventions_are_complete_and_positive(
+    baseline_config: SimulationConfig, changes: dict[str, object], fragment: str
+) -> None:
+    fields = baseline_config.nta.model_dump(exclude={"provenance_by_path"}) | changes
+    with pytest.raises(pydantic.ValidationError, match=fragment):
+        NTAConventions(**fields)
 
 
 def test_duplicate_member_keys_are_refused() -> None:

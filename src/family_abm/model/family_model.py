@@ -8,9 +8,9 @@ Lots L1–L4a : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieilli
 maturation, chocs d'emploi et de santé, encaissements, pensions, transferts reçus) ;
 TEMPS 1 (perception, santé, demande de consommation émise par l'esprit de chaque membre) ;
 TEMPS 2 (action ``allocate`` émise par l'esprit du chef, contrôle et exécution par l'exécuteur
-du monde, T-112) ; TEMPS 3 (travail, consommation, bourse,
-finance du foyer) ; invariants I1, I2, I6, I7 à la clôture. L'usage du temps et les soins
-viennent au lot L4b, la mesure NTA et la collecte au lot L5 (``docs/PLAN_ALIGNEMENT_ODD.md``).
+du monde, T-112) ; TEMPS 3 (travail, consommation, consommation publique en nature ``Cg``,
+bourse, finance du foyer) ; invariants I1, I2, I6, I7 à la clôture ; mesure NTA (SM14, SM15)
+et identités I3–I5 (T-105, J78). L'usage du temps et les soins viennent au lot L4b.
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
 (``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne. Il
@@ -18,6 +18,7 @@ délibère quand le monde repère un déclencheur, et chaque mois en régime ``m
 run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
 esprit le collecteur de traces du run, et le vide à la collecte de chaque pas vers
 l'observateur ``on_traces``, avec les plans adoptés au pas (``model/traces.py`` ; J72 (2)).
+La mesure NTA du pas va de même à l'observateur ``on_measure`` (``model/nta_tables.py``).
 """
 
 import time
@@ -53,11 +54,14 @@ from family_abm.core.types import (
 )
 from family_abm.model import scheduler
 from family_abm.model.events import ModelEvent
+from family_abm.model.nta_tables import MeasureObserver
 from family_abm.model.scheduler import Phase
 from family_abm.model.traces import StepTraces, TraceCollector, TraceObserver, adopted_plans
-from family_abm.nta.invariants import InvariantChecker
+from family_abm.nta.accounts import HouseholdFacts
+from family_abm.nta.invariants import InvariantChecker, check_nta
+from family_abm.nta.measure import HouseholdMeasure, StepMeasure, measure_household
 from family_abm.world import environment, executor, health, needs
-from family_abm.world.ledger import Ledger
+from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.triggers import TriggerSettings
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
@@ -87,6 +91,7 @@ class FamilyModel(mesa.Model):
         run_id: str | None = None,
         on_phase: PhaseObserver | None = None,
         on_traces: TraceObserver | None = None,
+        on_measure: MeasureObserver | None = None,
     ) -> None:
         super().__init__(rng=config.seed)
         self.config = config
@@ -102,6 +107,8 @@ class FamilyModel(mesa.Model):
         self.events: list[ModelEvent] = []
         self._on_phase = on_phase
         self._on_traces = on_traces
+        self._on_measure = on_measure
+        self._measured: StepMeasure | None = None  # mesure du pas en cours, remise à la collecte
         self._trace_collector = TraceCollector()  # injecté dans chaque esprit (J72 (2))
         self.households: list[HouseholdAgent] = [self._build_household(0)]
         checks = config.checks
@@ -290,12 +297,39 @@ class FamilyModel(mesa.Model):
             self._phase(Phase.TIME3, household.household_id)
             household.work(step, params)  # 3.1–3.2
             budget.consume(household, step, params)  # 3.1 ; recours aux soins : L4b
+            household.use_public_services(step, params, price)  # 3.1 : Cg (SM14)
             budget.close_finance(household, step, params, reference[household.household_id])
         for household in self.households:
             self._phase(Phase.CLOSE, household.household_id)  # 3.6
         self.invariants.after_close(self.step_index)  # 3.6 : I1, I2, I6, I7
-        self._phase(Phase.MEASURE)  # couche NTA, I3–I5 : L5
-        self._phase(Phase.COLLECT)  # observation : L5 ; traces vidées par step()
+        self._phase(Phase.MEASURE)  # 3.7 : couche NTA (SM14, SM15), I3–I5
+        self._measure(step)
+        self._phase(Phase.COLLECT)  # observation : traces et mesure remises par step()
+
+    def _measure(self, step: Step) -> None:
+        """Mesure NTA du pas, foyer par foyer, à partir des écritures du pas, puis I3–I5 aux
+        pas vérifiés. La mesure est gardée pour la collecte avant les contrôles : elle est
+        remise même si I3–I5 échouent, puisque c'est elle qui explique l'échec (J76 (3)). Sans
+        observateur ni vérification au pas, rien n'est calculé."""
+        checked = self.invariants.is_checked(step)
+        if self._on_measure is None and not checked:
+            return
+        grouped: dict[HouseholdId, list[LedgerEntry]] = {}
+        for entry in self.ledger.entries(step):
+            grouped.setdefault(entry.household_id, []).append(entry)
+        measured: list[tuple[HouseholdMeasure, list[LedgerEntry]]] = []
+        for household in self.households:
+            own = grouped.get(household.household_id, [])
+            facts = HouseholdFacts(
+                household.household_id,
+                household.state.head_id,
+                {person.person_id: person.age_years for person in household.members},
+            )
+            measured.append((measure_household(step, facts, own, self.config.nta), own))
+        self._measured = StepMeasure(step, tuple(measure for measure, _ in measured))
+        if checked:
+            for measure, own in measured:
+                check_nta(step, measure, own)
 
     def _collect(self, step: Step) -> None:
         """Collecte du pas : vide le collecteur de traces et y joint les plans adoptés au pas ;
@@ -303,6 +337,9 @@ class FamilyModel(mesa.Model):
         traces = self._trace_collector.drain()
         if self._on_traces is not None:
             self._on_traces(StepTraces(step, traces, adopted_plans(self.households, step)))
+        measured, self._measured = self._measured, None
+        if self._on_measure is not None and measured is not None:
+            self._on_measure(measured)
 
     def _log(self, household: HouseholdAgent, events: list[MemberEvent]) -> None:
         self.events.extend(

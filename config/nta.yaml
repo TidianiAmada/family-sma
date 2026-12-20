@@ -1,0 +1,31 @@
+# Conventions de la mesure NTA (ODD v1.0 SM14, SM15 ; J49, J78), lues par nta/ seulement :
+# elles ne changent aucune trajectoire. Sources : docs/sources/SOURCES_T105_TVA_CG.md.
+provenance: DIRECT
+
+vat_by_need:                     # tva_k : taux de TVA contenu dans le prix payé, par besoin (J78)
+  food: 0.0                      # aliments de base non transformés exonérés (CGI 2012, art. 361 c)
+  health: 0.0                    # soins et médicaments exonérés (art. 361 a et b)
+  education: 0.0                 # enseignement exonéré (art. 361 d)
+  other: 0.18                    # taux normal (CGI 2012, art. 369)
+housing_vat: 0.0                 # loyer nu (art. 361 k), eau et électricité de la tranche sociale (361 e) exonérés
+housing_scale: [[0, 0.4], [4, 0.4], [20, 1.0]]   # e(a) de la part de F_house : échelle NTA de la consommation « autre »
+
+provenance_by_path:
+  vat_by_need.food:
+    provenance: DIRECT
+    source: "Code général des impôts du Sénégal, loi n° 2012-31, art. 361 c, pp. 139–141 : exonération des « livraisons de produits alimentaires non transformés et de première nécessité dont la liste est fixée par arrêté » (arrêté non lu) ; aliments transformés ignorés, simplification déclarée (J78 (2))"
+  vat_by_need.health:
+    provenance: DIRECT
+    source: "CGI 2012, art. 361 a et b, pp. 139–141 : exonération des prestations d'hospitalisation et de soins, et des livraisons de médicaments et produits pharmaceutiques (J78 (2))"
+  vat_by_need.education:
+    provenance: DIRECT
+    source: "CGI 2012, art. 361 d, pp. 139–141 : exonération de « l'enseignement scolaire ou universitaire rendu par des établissements publics ou privés » (J78 (2))"
+  housing_vat:
+    provenance: DIRECT
+    source: "CGI 2012, art. 361 k et e, pp. 139–141 : exonération des « locations d'immeubles nus à usage d'habitation » et de l'eau et l'électricité de la tranche sociale (arrêté non lu) (J78 (2))"
+  vat_by_need.other:
+    provenance: DIRECT
+    source: "Code général des impôts du Sénégal, loi n° 2012-31, art. 369, p. 143 : « Le taux de la TVA est fixé à 18% » ; appliqué aux seules catégories taxées, selon le manuel ONU (2013), p. 93 (J78)"
+  housing_scale:
+    provenance: FIX_LIT
+    source: "United Nations (2013), National Transfer Accounts Manual, §5.2, p. 100, éq. 5.8 et figure 5.2 : « constant at 0.4 for those age 4 or younger, increases linearly from age 4 to age 20, and is equal to 1 for adults age 20 and older » ; échelle de toute la consommation privée autre que l'éducation et la santé, loyer de locataire compris (J78)"

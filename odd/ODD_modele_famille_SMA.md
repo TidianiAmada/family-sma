@@ -255,7 +255,8 @@ TEMPS 2 — ARBITRAGE DU FOYER                      (chaque HouseholdAgent, ind�
   2.5  exécution comptable de l'allocation, emprunt éventuel (SM12), notification aux membres
 
 TEMPS 3 — ACTION ET COMPTABILITÉ                  (chaque PersonAgent, puis le foyer)
-  3.1  actions dans la limite de l'allocation (SM11) : travailler, consommer, se soigner, étudier
+  3.1  actions dans la limite de l'allocation (SM11) : travailler, consommer, se soigner, étudier ;
+       consommation publique en nature Cg écrite au Ledger (SM14, J78)
   3.2  revenus acquis au pas t enregistrés (encaissés au pas t+1)
   3.3  intérêts, épargne résiduelle, mise à jour de la dette (SM12)
   3.4  satisfaction des besoins réalisée (SM4)
@@ -389,9 +390,9 @@ Le modèle n'utilise **aucune série temporelle externe** pendant la simulation 
 |---|---|---|---|
 | **EHCVM 2021-2022**, ANSD | Composition, âges, éducation, statut, secteur, revenus, actifs, dette, transferts reçus, coûts de scolarité par niveau, morbidité déclarée par âge | Initialisation + paramétrage direct (équation de gains, taux d'emploi, `p_sick(a)`, transferts inter-ménages, coûts EDUC) ; **cibles de validation** P5, P6, P8, P9, P10 | Le module santé (maladie déclarée sur la période de référence) [À VÉRIFIER] |
 | **Profils NTA Sénégal**, CREFAT, `config/nta_targets/senegal_2011.yaml` | P1, P2, P3, P4 (part transferts) | **Cibles uniquement** | Estimés sur l'ESPS-2, **année de référence 2011**. Ne jamais écrire « profils 2016 » |
-| Profils NTA de consommation **publique** par âge (même source) | Imputation de Cg (SM14) | Paramétrage direct | C'est pourquoi P3 porte sur **Cf seul** |
+| Dépense publique d'éducation par élève (Banque mondiale, WDI, 2018) et de santé par habitant (OMS GHED, 2018) *(Amendement J78 : le document CREFAT ne contient pas de profil public)* | Cg (SM14) | Paramétrage direct | P3 porte sur **Cf seul** |
 | Littérature | λ = 2,25, α = 0,88, γ = 0,61 (Tversky & Kahneman 1992) ; d = 0,5 (ACT-R) ; ancres d'impulsivité (Steinberg) | FIXÉ | — |
-| Paramètres institutionnels | Âge légal de retraite (60 ans, régime général [À VÉRIFIER]), taux de pension, taux de TVA (18 % [À VÉRIFIER]) | DIRECT | — |
+| Paramètres institutionnels | Âge légal de retraite (60 ans, régime général [À VÉRIFIER]), taux de pension, taux de TVA (18 %, Code général des impôts 2012, art. 369, sur les seules catégories taxées, J78) | DIRECT | — |
 | Scénarios | Allocation familiale : barème du Programme national de bourses de sécurité familiale [montant À VÉRIFIER] ; perte d'emploi ; gratuité des soins ; choc de prix | Entrées de scénario | `config/scenarios/` |
 
 **Conséquence** (rappel fermé) : dix ans séparent les cibles des données d'initialisation. On calibre sur des âges de bascule et des ratios sans unité, jamais sur des niveaux en FCFA.
@@ -709,7 +710,7 @@ La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le
 
 **Écriture :** `(t, débit, crédit, montant, catégorie, agent)`, avec `montant ≥ 0`.
 
-**Invariants** (vérifiés à chaque pas ; une violation lève une exception et **arrête le run** ; I1, I2, I6 et I7 sont **exacts**, le Ledger étant en montants décimaux au centime ; tolérance `ε = 1e−9 × total des flux du pas` réservée aux identités NTA I3–I5, qui comportent des parts non quantifiées *(Amendement J46)*) :
+**Invariants** (vérifiés à chaque pas ; une violation lève une exception et **arrête le run** ; I1, I2, I6 et I7 sont **exacts**, le Ledger étant en montants décimaux au centime ; tolérance `ε = 1e−9 × total des flux du foyer au pas` réservée aux identités NTA I3–I5, qui comportent des parts non quantifiées *(Amendements J46, J78 : ε de chaque foyer, à partir de ses seules écritures, pour qu'il ne croisse pas avec le nombre de foyers)*) :
 
 | # | Invariant |
 |---|---|
@@ -725,33 +726,42 @@ La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le
 
 ### SM14 — Couche NTA, module `accounts` (transferts comportementaux) [V1]
 
-Calculée **à partir du Ledger seul**, en lecture seule, pour chaque personne i et chaque pas t :
+Calculée **à partir des seules écritures du pas** de chaque foyer, en lecture seule, pour chaque personne i et chaque pas t ; hors du Ledger, la mesure ne lit que le chef et l'âge des membres *(Amendement J78)*. Chaque compte interne a un titulaire : la personne pour ses comptes, le chef pour ceux du foyer (convention NTA selon laquelle il possède le pot commun et les actifs). Chaque couple (catégorie, source, destination) admis par le Ledger a sa règle de classement. Une écriture est attribuée à son bénéficiaire si sa règle en prévoit un (consommation, transferts publics monétaires, transferts inter-ménages, `Cg`), sinon au titulaire du compte qu'elle touche. Une écriture que la mesure ne sait pas classer (couple sans règle, bénéficiaire que la règle ne prévoit pas) est une violation de I3 : tout nouveau flux est classé ici avant d'être écrit. Une écriture qui touche un compte ou un bénéficiaire hors du foyer est une erreur de la mesure *(Amendement J78)*.
 
 - `Yl_i` = revenu du travail acquis (les pensions n'en font pas partie) ;
-- `Cf_i` = consommation propre (allocation et bourse) + part de `F_house` selon `e_i / Σ e`, **mesurée hors taxe** dans l'identité : `Cf_i = Cf_payé_i / (1 + tva)` ; `Cf_payé_i`, au prix du marché, est aussi enregistré pour la comparaison à P3 *(Amendement J49)* ;
-- `Cg_i` = consommation publique en nature imputée : éducation publique par élève selon le niveau, plus santé publique par âge (profil public NTA renormalisé, DIRECT) ;
-- **Transferts publics :** `τg⁺_i = Cg_i + pension_i + transferts monétaires` (ces derniers sont attribués au chef) ; `τg⁻_i = tva/(1 + tva)·Cf_payé_i`, soit `Cf_payé_i − Cf_i` *(Amendement J49)* ;
-- **Transferts privés inter-ménages :** reçus, attribués au chef ;
-- **Transferts intra-ménage comportementaux**, sous la convention NTA selon laquelle le chef possède le pot commun :
-  - membre non chef : `τ⁻_i = revenu mis en commun + pension versée à la trésorerie`, `τ⁺_i = allocation nette reçue (allocation − retours à la trésorerie) + part de F_house` *(Amendement J49)* ;
+- `Cf_payé_i` = consommation propre (allocation et bourse) + part de `F_house`, au prix payé ; la part de `F_house` suit `e_i / Σ e`, où `e(a)` est l'échelle d'équivalence de la consommation privée « autre » du manuel ONU : 0,4 jusqu'à 4 ans, croissance linéaire jusqu'à 1 à 20 ans (United Nations 2013, §5.2, p. 100, éq. 5.8) ; le chef prend le reste, si bien que la somme des parts est exactement `F_house` *(Amendement J78)* ;
+- `Cf_i = Σ_k Cf_payé_{i,k} / (1 + tva_k)`, **hors taxe** dans l'identité. La TVA n'est retirée que des catégories taxées (United Nations 2013, p. 93) : 18 % sur AUTRES (Code général des impôts, loi n° 2012-31, art. 369) ; 0 % pour ALIM (aliments de base non transformés), SANTÉ, EDUC et `F_house` (loyer nu, tranche sociale de l'eau et de l'électricité), exonérés par l'art. 361. Simplification déclarée : les aliments transformés et les achats sans TVA facturée (commerçants au régime de la contribution globale unique) sont ignorés. `Cf_payé_i` est enregistré à côté de `Cf_i` (colonne `cf_paid`) *(Amendements J49, J78)* ;
+- `Cg_i` = consommation publique en nature, **écrite au Ledger par le monde** au TEMPS 3.1 (ÉTAT → MARCHÉ, au bénéfice de la personne, catégorie `PUBLIC_INKIND`) ; ces écritures ne touchent aucun compte du foyer, si bien qu'elles n'entrent ni dans I2 ni dans aucune décision. Les montants ci-dessous sont aux prix de base ; ils sont multipliés par l'indice des prix du pas `P_t` *(Amendement J78)* :
+  - éducation : coût public par élève inscrit selon le niveau, déduit de l'âge (primaire 6–11 ans, moyen et secondaire 12–18 ans, supérieur 19 ans et plus), aux coûts unitaires de la Banque mondiale (WDI, dépense publique par élève en % du PIB par habitant, 2018, convertie en FCFA par le PIB par habitant de 2018) ; le manuel fait l'hypothèse d'un coût unitaire constant au sein d'un niveau (pp. 101–102) ;
+  - santé : même montant pour chacun, la dépense publique intérieure de santé par habitant de 2018 (OMS GHED, 16,25 USD, au taux de change officiel de 2018), soit 752 FCFA par mois. Simplification déclarée : le manuel préfère un indicateur d'utilisation par âge (p. 103) ; aucun profil public de santé par âge du Sénégal n'est disponible pour 2011 ;
+- **Transferts publics :** `τg⁺_i = Cg_i + transferts monétaires attribués` (pension au retraité, allocation familiale au chef) ; `τg⁻_i = Cf_payé_i − Cf_i`, la TVA contenue dans sa consommation *(Amendements J49, J78)*. Le manuel range les taxes sur les produits dans les flux sortants de transferts publics, répartis par âge comme la consommation taxée (United Nations 2013, pp. 76–78, 125) ;
+- **Transferts privés inter-ménages :** attribués au bénéficiaire de l'écriture, le chef (United Nations 2013, §2.2.4) ;
+- **Transferts intra-ménage comportementaux :** toute valeur qui change de titulaire au sein du foyer, entre deux comptes internes ou par attribution :
+  - membre non chef : `τ⁻_i = revenu mis en commun + pension versée à la trésorerie`, `τ⁺_i = allocation nette reçue (allocation − retours à la trésorerie) + part de F_house` ; le retour d'une allocation non dépensée réduit l'allocation reçue au lieu de créer un transfert inverse *(Amendement J49)* ; un retour qui dépasse ce que le membre a reçu du chef au pas (compte de passage non vidé au pas précédent) est, pour l'excédent, un transfert du membre au chef, si bien qu'aucun transfert n'est négatif *(Amendement J78)* ;
   - chef : la contrepartie exacte (I5) ;
-- **Réallocations par les actifs :** `Ya_i − S_i`. **Chacun épargne sur les comptes qu'il détient** *(Amendement J49)* : pour tout membre, `S_i = Δ purse_i + Δ receivable_i + Δ member_i − Δ personal_debt_i` et `Ya_i = − intérêts de personal_debt_i` (un intérêt payé est un revenu de la propriété négatif) ; le chef y ajoute les comptes du foyer : `S += Δ(cash + assets − debt)` et `Ya += r_a·assets − intérêts de debt`. La somme des S égale la variation du patrimoine du foyer (I2), sans double compte ;
+- **Réallocations par les actifs :** `Ya_i − S_i`. **Chacun épargne sur les comptes qu'il détient** *(Amendement J49)* : pour tout membre, `S_i = Δ purse_i + Δ receivable_i + Δ member_i − Δ personal_debt_i` et `Ya_i = − intérêts de personal_debt_i` ; le chef y ajoute les comptes du foyer : `S += Δ(cash + assets − debt)` et `Ya += r_a·assets − intérêts de debt`. La somme des S égale la variation du patrimoine du foyer (I2), sans double compte ;
 - **Identité contrôlée (I3) :** `Cf_i + Cg_i − Yl_i = (τ⁺_i − τ⁻_i) + (Ya_i − S_i)`, où τ regroupe les transferts publics, inter-ménages et intra-ménage ;
 - `LCD_i = Cf_i + Cg_i − Yl_i`.
 
-**Agrégation.** Profils annuels par âge révolu, par tête, normalisés par le Yl moyen des 30–49 ans de la population simulée.
+Calculs en décimal sans quantification intermédiaire, à 28 chiffres significatifs quel que soit le contexte d'exécution ; seuls les résidus sont comparés à ε (SM13) *(Amendement J78)*. **Observation** (`nta_person_steps`) : une ligne par personne et par pas, avec `cf` et `cf_paid`, le résidu de I3 (`residual`) et celui de I4 (`residual_imputed`) *(Amendement J78)*.
+
+**Agrégation.** Profils annuels par âge révolu, par tête, normalisés par le revenu du travail moyen des 30–49 ans, pris comme **moyenne simple des valeurs par tête de chaque âge d'un an**, pour que la normalisation ne dépende pas de la structure par âge (United Nations 2013, §5.8, p. 107) ; dans la population simulée, les âges de 30 à 49 ans sans personne sont omis *(Amendement J78)*.
 
 ### SM15 — Couche NTA, module `imputation` (règle du manuel) [V1]
 
-Le module ignore l'allocation réelle et applique la convention d'imputation [À VÉRIFIER, mot pour mot, contre le manuel ONU 2013, chapitre sur les transferts privés] :
+Le module ne lit pas les transferts observés : il impute les transferts intra-ménage, à partir de la consommation mesurée de chaque membre (qui résulte de l'allocation réelle), selon le manuel (United Nations 2013, §7.4.1–7.4.3, pp. 146–149 ; formules de l'annexe E, pp. 193–195) *(Amendement J78 : alignement sur le manuel lu ; remplace la formulation initiale, marquée [À VÉRIFIER])* :
 
-1. Revenu disponible : `DI_i = Yl_i + τg⁺_i(monétaire) − τg⁻_i + inter-ménages_i` (ces derniers sont nuls pour les non-chefs).
-2. Déficit : `d_i = Cf_i − DI_i`.
-3. Entrées imputées : `τimp⁺_i = max(0, d_i)` ; on note `T = Σ τimp⁺`.
-4. Sorties imputées : les membres en surplus `u_i = max(0, −d_i)` financent T au prorata de leur surplus. Si `Σ u < T`, le reliquat est financé par le chef au moyen de réallocations par les actifs.
-5. Identité contrôlée (I4) et nullité des transferts nets (I5).
+1. Ressource propre : `X_i = Yl_i + τg⁺_i(monétaire) − τg⁻_i + inter-ménages nets_i − Cf_i`. Le revenu disponible ne compte que les transferts publics **en espèces** et déduit tous les impôts payés, TVA comprise (p. 148) ; les transferts inter-ménages sont ceux que l'écriture attribue, au chef dans le monde actuel (SM14).
+2. `surplus_i = max(0, X_i)`, `déficit_i = max(0, −X_i)` ; `S = Σ surplus`, `D = Σ déficit`.
+3. Taux uniforme `θ = min(1, D/S)` sur les surplus (« flat-rate tax », pp. 148–149 ; nul si S = 0) et reliquat `R = max(0, D − S)`.
+4. Consommation : chaque membre en déficit reçoit son déficit ; chaque non-chef verse `θ·surplus_i` ; le chef verse `θ·surplus_chef + R − déficit_chef` s'il est positif, et reçoit l'opposé sinon (son propre déficit est déduit de ce qu'il verse) ; le reliquat R est financé par le chef au moyen de réallocations par les actifs.
+5. Épargne : le surplus restant de chaque non-chef, `(1 − θ)·surplus_i`, est versé au chef et épargné (p. 147). Le chef reçoit donc, en plus de son éventuel déficit net, l'épargne versée par les autres membres : c'est la contrepartie qu'exige I5, le manuel ne donnant que les flux sortants (§7.4.1) ⚑ à rapprocher de l'annexe E *(Amendement J78)*.
+6. Le chef porte ainsi toutes les réallocations par les actifs du foyer : `R − (1 − θ)·S = D − S`.
+7. Identité contrôlée (I4), avec ces transferts et ces réallocations, et nullité des transferts nets (I5).
 
-**Résultat du mémoire :** l'écart `Δτ_i = τ_comportemental − τ_imputé`, agrégé par âge (Ch. 8). Formulation prudente exigée : « cette comparaison est étudiée ici », pas « personne ne l'a faite ».
+Le logement occupé par son propriétaire, que le manuel exclut de l'imputation et attribue au chef (§7.4.1), est sans objet : `F_house` est un loyer et une charge d'énergie, consommation privée « autre ». Le manuel publie des flux par fonction (éducation, santé, autre) ; le modèle n'en publie qu'un.
+
+**Résultat du mémoire :** l'écart `Δτ_i = τ_comportemental − τ_imputé`, agrégé par âge (Ch. 8). Par construction (I3 et I4, la règle recevant la consommation mesurée), pour un membre autre que le chef, `Δτ_i = S_i − Ya_i`, son épargne propre sur les comptes qu'il détient ; l'écart du chef est l'opposé de la somme de ceux des autres. ⚑ La portée de la comparaison est à trancher avant M9 : garder ce module et déclarer l'identité, ou donner à la règle une consommation conventionnelle, répartie selon l'échelle NTA *(J78 ⚑ (f))*. Formulation prudente exigée : « cette comparaison est étudiée ici », pas « personne ne l'a faite ».
 
 *Alternative écartée :* utiliser cette règle comme mécanisme d'allocation (fiche 3).
 
@@ -840,7 +850,7 @@ Pour ces décisions seulement, SM6 ajoute un critère **C_risque**. Chaque optio
 | D-06 | Ordonnancement en 3 temps, TEMPS 1 synchrone | Asynchrone aléatoire ; action avant allocation | Biais d'ordre ; dépenses non financées |
 | D-07 | Revenu acquis à t, encaissé à t+1 | Revenu disponible dans le même pas | Évite l'inversion action/allocation |
 | D-08 | Exigences par échelle d'équivalence calibrée sur P3 | Profil NTA de consommation injecté | Circularité |
-| D-09 | P3 comparé sur Cf seul | Cf + Cg | Cg est imputé depuis la même source |
+| D-09 | P3 comparé sur Cf seul | Cf + Cg | Cg est imputé (paramétrage direct, sans décision du foyer) *(Amendement J78 : depuis des sources publiques de 2018, plus du profil CREFAT)* |
 | D-10 | P2 : salaires DIRECT, participation endogène | Profil Yl injecté | Circularité |
 | D-11 | BDI dégradé, engagement single-minded, intention = ordre des candidats | BDI complet ; blind ; open-minded | Persistance mesurable (E2), coût faible |
 | D-12 | Mémoire à activation ACT-R, capacité M | Mémoire illimitée ; ACT-R complet | D5 |
@@ -986,7 +996,7 @@ def step(self):
 | Q-I | ~~Vitesses d'aspiration asymétriques~~ — **tranché** (J41) : pas asymétriques `pas_baisse`, `pas_hausse`, après `k_echecs = 3` échecs (Simon 1955) | — | B2 |
 | Q-J | Répartition des patterns non figée (J52) : la refiger avant la première campagne de calibration ? | Recommandé : la figer et la dater au lancement de la calibration, pour qu'aucun pattern ne change de rôle après avoir vu des résultats | Crédibilité de la séparation calibration / validation devant le jury |
 | Q-K | Fréquence des chocs de santé (J5, J38 (5)) : la morbidité déclarée par l'EHCVM (23,5 % sur 30 jours), prise comme `p_sick(a)`, rendrait un épisode coûteux 4 à 12 fois trop fréquent | Morbidité déclarée comme borne supérieure ; probabilité d'épisode fondée sur le recours aux soins payants déclaré | SM2, SM3 ; P6, P9 |
-| Q-L | Convention de la TVA dans les NTA (J49 (1)) : consommation hors taxe dans l'identité, au prix du marché pour P3 | À confirmer contre le manuel ONU 2013 et auprès du CREFAT | SM14 ; P3, P4 |
+| Q-L | ~~Convention de la TVA dans les NTA~~ — **tranché** (J78) : consommation hors taxes sur les produits, TVA en transfert public sortant, conforme au manuel ONU 2013 (pp. 76–78, 91, 93). ⚑ Reste ouvert : la base de prix des profils CREFAT 2011, qui décide si P3 se compare à `Cf` ou à `Cf_payé` | À demander au CREFAT (rapport méthodologique) avant la calibration | SM14 ; P3 |
 | Q-N | Cohérence des valeurs provisoires (J54 (3)) : revenu mis en commun du foyer stylisé 108 618 FCFA/mois, dépense de référence 350 110 FCFA/mois dont `F_house` 69 725 ; déficit structurel dès t = 0 | Reprendre ensemble l'équation de gains, `r_k^ref` et `F_house` avec les données EHCVM ou la calibration, sans ajustement à la main | SM2, SM4, SM10 ; P3, P6 |
 | Q-M | Paramètres cognitifs de la V2 (J41, J43) : β avant 12 ans ; R avant 6 ans ; arrondi de M qui peut évincer des épisodes ; seuil d'un résultat « particulièrement satisfaisant » | À trancher avant la V2, chacun justifié par la littérature sur le développement | SM1, SM6, SM7, SM8 ; E2, E3 |
 

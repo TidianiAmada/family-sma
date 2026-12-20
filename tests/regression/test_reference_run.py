@@ -15,6 +15,11 @@ l'explique.
   vérification, décision par décision, que les décisions de ce run sont celles du code d'avant
   T-113 (J70). Depuis T-115, elle est recalculée sur les traces que le modèle rend à chaque pas
   (J72 (2)), et non plus sur le journal du témoin, supprimé : même valeur.
+
+T-105 (J78, ``GOLDEN:``) : le monde écrit désormais ``Cg`` au Ledger (ÉTAT → MARCHÉ, 9 écritures
+par pas), d'où 4 029 écritures au lieu de 1 869 ; hors de ces écritures, le Ledger est celui
+d'avant au bit près, et l'empreinte des décisions n'a pas changé
+(``tests/integration/test_model_public.py``).
 """
 
 import hashlib
@@ -27,8 +32,8 @@ from family_abm.core.types import MindKind
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
 
-REFERENCE_ENTRIES = 1869
-REFERENCE_SHA256 = "8214d6a4dd53be605db6c578aaa4173cb364c0ace0914fa098737ad39946141e"
+REFERENCE_ENTRIES = 4029
+REFERENCE_SHA256 = "c1970d7d360d108b5aa85be4420edc37239496fa8f09bf2bb6cd4fe6915c1677"
 REFERENCE_DECISIONS = 1680  # 240 pas × (6 demandes + 1 allocation)
 DECISIONS_SHA256 = "504aa06ab61185c808de7988a6b6a07772a992a504368dd3ef12ca4cb0770631"
 

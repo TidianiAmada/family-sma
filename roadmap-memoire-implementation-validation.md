@@ -50,7 +50,7 @@ src/family_abm/
 ├── core/            # types, erreurs, RngStreams (inchangé)
 ├── config/          # chargeur et schémas Pydantic
 ├── world/           # monde déterministe
-│   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2)
+│   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2), Cg (SM14, J78)
 │   ├── health.py        # SM3
 │   ├── needs.py         # SM4
 │   ├── perception.py    # filtre par âge et rôle (SM5)
@@ -83,14 +83,16 @@ src/family_abm/
 │   ├── validation.py    # sortie JSON, reprise unique, repli sur l'esprit à règles
 │   ├── journal.py       # modes live | record | replay, empreinte de chaque appel
 │   └── mock.py          # LLM simulé pour les tests (réponses écrites à l'avance)
-├── nta/             # inchangé, lecture seule
+├── nta/             # lecture seule ; measure.py réunit accounts et imputation (C3, J78)
 ├── population/      # SM19 population EHCVM ; SM20 ajustement fin (hors moteur)
 ├── model/           # boucle mensuelle, ordonnancement par lots
-│   └── traces.py        # collecteur de traces et de plans, vidé à chaque pas (J72)
+│   ├── traces.py        # collecteur de traces et de plans, vidé à chaque pas (J72)
+│   └── nta_tables.py    # observateur de la mesure NTA, tables nta_* (J78)
 ├── __main__.py      # commande run (T-118)
 └── io/              # Parquet, run.json, catalogue
 config/
 ├── simulation.yaml, economic_params.yaml, needs.yaml, household.yaml
+├── nta.yaml                  # conventions de mesure, lues par nta/ seulement (J78)
 ├── profile_schedule.yaml     # devient le profil d'échafaudage
 ├── institutions.yaml         # règles du foyer, règle de référence
 ├── kinship.yaml              # structure du réseau, tontines
@@ -155,7 +157,7 @@ kaggle/
 - Points ouverts de J70 et J71 (J72) : `aspiration_init` hors des situations (T-117) ; faits du monde dans la situation (T-116) ; collecteur de traces et de plans (T-115) ; tests des règles dures 1 et 3 (T-119) ; commande `run` (T-118) ; personas et fiches de conception à jour (T-104).
 - Mesure NTA : SM14, SM15, identités I3–I5 et tables `nta_*` (T-105) ; lot L4b : usage du temps (T-106), recours aux soins (T-107), inscription et `educ_years` (T-108) (J73).
 
-**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées (Ledger `8214d6a4…`, décisions `504aa06a…`) ⚑ sauf L4b, qui en fixe de nouvelles (J73, à valider) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
+**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées : Ledger `c1970d7d…` (4 029 écritures) depuis T-105 (J78, `Cg` écrit au Ledger ; `8214d6a4…` avant), décisions `504aa06a…` ; ⚑ le lot L4b en fixe de nouvelles (J73, à valider) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
 
 ### Phase 2 — Esprit générique et inférence, sans GPU
 
@@ -285,7 +287,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-101 | 0 | Entrées J pour C1–C6 dans `docs/DECISIONS.md` — **fait** |
 | T-102 | 0 | `odd/ODD_v2_squelette.md` — **fait** |
 | T-103 | 0 | `config/hypotheses.yaml` initial et son schéma Pydantic — **fait** |
-| T-105 | 1 | Mesure NTA (J73 (1)) : `nta/accounts.py` (SM14, selon J49), `nta/imputation.py` (SM15), identités I3–I5 dans `nta/invariants.py`, étapes MEASURE et COLLECT du pas, tables `nta_person_steps`, `nta_age_profile`, `nta_transfer_matrix` ; paramètres TVA et `Cg` sourcés (`bibliothecaire`) et soumis à l'auteur ; empreintes inchangées |
+| T-105 | 1 | Mesure NTA (J73 (1)) : `nta/accounts.py` (SM14, selon J49), `nta/imputation.py` (SM15), identités I3–I5 dans `nta/invariants.py`, étapes MEASURE et COLLECT du pas, tables `nta_person_steps`, `nta_age_profile`, `nta_transfer_matrix` ; paramètres TVA et `Cg` sourcés (`bibliothecaire`) et soumis à l'auteur ; `Cg` écrit au Ledger par le monde (J78) : trajectoire et décisions inchangées, nouvelle empreinte du Ledger (`GOLDEN:`) — **fait** |
 | T-106 | 1 | Lot L4b, usage du temps (J73 (3)) : heures, recherche d'emploi, emploi de subsistance PL2, abandon des études, petit travail du retraité ; action typée, exécution par le monde, témoin selon la v1.0 SM6 ; nouvelles empreintes (`GOLDEN:`) |
 | T-107 | 1 | Lot L4b, recours aux soins (J73 (3)) : se soigner ou reporter (seuil A_h, J53 (c)) ; soins des mineurs par décision du chef ; nouvelles empreintes (`GOLDEN:`) |
 | T-108 | 1 | Lot L4b, inscription à la rentrée et `educ_years` (J73 (3) ; SM10, SM11, Q-H) ; nouvelles empreintes (`GOLDEN:`) |
@@ -298,7 +300,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-115 | 1 | Traces des esprits (J72 (2)) : `minds/traces.py` (`MindTrace`, `TraceSink`), collecteur `model/traces.py` injecté par le modèle, vidé à chaque pas ; tables Parquet `mind_traces` et `plans` ; `RuleMind` sans `journal` ; empreinte des décisions recalculée sur les traces, identique (`504aa06a…`) ; contrat C11 (`minds.mind` feuille) — **fait** |
 | T-116 | 1 | Faits du monde dans la situation (J72 (4)) : menu chiffré des niveaux dans la situation de demande, conditions financières dans la situation d'allocation ; `RuleMindSettings` réduit aux préférences ; tableau de classement de chaque paramètre lu par le témoin, relu par `methodologiste-validation` ; déclencheurs remis au chef selon J72 (3) (motif `member`) ; empreintes inchangées — **fait** |
 | T-117 | 1 | `aspiration_init` hors du profil remis aux esprits (J72 (5)) : liste explicite des paramètres d'échafaudage ; A₀ lu par le modèle à l'initialisation ; test d'absence de la clé dans les situations ; empreintes inchangées — **fait** |
-| T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) |
+| T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; tables NTA par l'observateur `NTATables` et appel de son `finish()` en fin de run (J78) ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) |
 | T-119 | 1 | Tests d'architecture des règles dures 1 et 3 (J72 (6c)) : aucune sous-classe de `PersonAgent`, aucune comparaison sur le rôle dans `src/` ; aucun nombre littéral hors d'une liste blanche documentée, aucune longue chaîne de caractères dans `minds/` et `inference/` (texte de prompt écrit en dur) — **fait** |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; avant : classement de θ_ret, β, δ, ς (échafaudage ou préférence) et critère de la catégorie « échafaudage » (J74 (3), J75) ; test : une trace par `deliberate`, pour les deux esprits (J76) |

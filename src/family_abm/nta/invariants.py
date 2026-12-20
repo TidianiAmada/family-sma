@@ -2,8 +2,9 @@
 
 Chaque ``check_*`` lève ``InvariantViolation`` avec de quoi localiser la faute sans
 débogueur. Les invariants du Ledger sont **exacts** : toutes les écritures sont en ``Decimal``
-au centime (J46). La tolérance relative ``ε = 1e−9 × total des flux du pas`` est réservée
-aux identités NTA I3–I5, qui comportent des parts non quantifiées (lot L5).
+au centime (J46). La tolérance relative ``ε = 1e−9 × total des flux du foyer au pas`` est
+réservée aux identités NTA I3–I5, qui comportent des parts non quantifiées (TVA, parts de
+``F_house``, taux de la règle du manuel), calculées dans le contexte décimal ``NTA_CONTEXT``.
 
 - **I1** partie double : la somme des soldes de tous les comptes est nulle ; complété (J45)
   par la variation de chaque compte interne égale à ses écritures, et par l'égalité des
@@ -18,15 +19,22 @@ aux identités NTA I3–I5, qui comportent des parts non quantifiées (lot L5).
   dette courante est ≤ L (J53 (d), J55). Le plafond peut baisser sous la dette (revenu en
   baisse) et les intérêts l'y porter sans faute : seule la décision d'emprunter est bornée.
 
-I3, I4 et I5 (identités NTA) sont vérifiés après la mesure, au lot L5.
+- **I3** identité NTA par personne, module comportemental (SM14) :
+  ``Cf + Cg − Yl = (τ⁺ − τ⁻) + (Ya − S)`` ;
+- **I4** identité NTA par personne, module imputé (SM15), les transferts intra-ménage étant
+  ceux de la règle et les réallocations par les actifs celles qu'elle attribue au chef ;
+- **I5** les transferts intra-ménage nets somment à zéro dans chaque foyer, pour chaque module.
+
+I3–I5 sont vérifiés après la mesure (§3.1, 3.7), aux mêmes pas que les invariants du Ledger.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from family_abm.agents.household import HouseholdAgent
 from family_abm.core.errors import InvariantViolation
-from family_abm.core.types import HouseholdId, Money, Step
+from family_abm.core.types import NTA_CONTEXT, HouseholdId, Money, Step
+from family_abm.nta.measure import HouseholdMeasure
 from family_abm.world.accounts import (
     INCOME_CATEGORIES,
     LIABILITY_ACCOUNTS,
@@ -48,7 +56,7 @@ type Balances = Mapping[AccountId, Money]
 
 
 def tolerance(entries: Iterable[LedgerEntry]) -> Decimal:
-    """``ε = 1e−9 × Σ montants`` des écritures du pas (identités NTA, lot L5)."""
+    """``ε = 1e−9 × Σ montants`` des écritures du pas (identités NTA I3–I5)."""
     return RELATIVE_TOLERANCE * sum((e.amount for e in entries), _ZERO)
 
 
@@ -288,6 +296,60 @@ def check_i7(
                 household_id,
                 f"emprunt {entry.amount} : dette {running} au-delà du plafond {limit}",
             )
+
+
+# --- I3, I4, I5 : identités NTA (SM14, SM15), à ε relatif près (J46)
+
+
+def check_i3(step: Step, measure: HouseholdMeasure, epsilon: Decimal) -> None:
+    """I3 : identité comportementale de chaque personne."""
+    for record in measure.records:
+        if abs(record.residual) > epsilon:
+            raise InvariantViolation(
+                "I3",
+                step,
+                measure.household_id,
+                f"{record.person_id} : résidu {record.residual} > ε {epsilon} (LCD {record.lcd})",
+            )
+
+
+def check_i4(step: Step, measure: HouseholdMeasure, epsilon: Decimal) -> None:
+    """I4 : identité de chaque personne avec les transferts imputés par la règle du manuel."""
+    for record in measure.records:
+        if abs(record.residual_imputed) > epsilon:
+            raise InvariantViolation(
+                "I4",
+                step,
+                measure.household_id,
+                f"{record.person_id} : résidu {record.residual_imputed} > ε {epsilon} "
+                f"(transfert imputé net {record.tau_net_imputed})",
+            )
+
+
+def check_i5(step: Step, measure: HouseholdMeasure, epsilon: Decimal) -> None:
+    """I5 : transferts intra-ménage nets de somme nulle, pour chaque module."""
+    totals = {
+        "comportemental": sum((r.tau_net_behav for r in measure.records), _ZERO),
+        "imputé": sum((r.tau_net_imputed for r in measure.records), _ZERO),
+    }
+    for module, total in totals.items():
+        if abs(total) > epsilon:
+            raise InvariantViolation(
+                "I5",
+                step,
+                measure.household_id,
+                f"module {module} : transferts intra-ménage nets de somme {total} > ε {epsilon}",
+            )
+
+
+def check_nta(step: Step, measure: HouseholdMeasure, entries: Iterable[LedgerEntry]) -> None:
+    """I3, I4 et I5 d'un foyer au pas, à ``ε = 1e−9 ×`` total des flux du foyer au pas, dans
+    le contexte décimal ``NTA_CONTEXT``."""
+    with localcontext(NTA_CONTEXT):
+        epsilon = tolerance(entries)
+        check_i3(step, measure, epsilon)
+        check_i4(step, measure, epsilon)
+        check_i5(step, measure, epsilon)
 
 
 # --- vérificateur

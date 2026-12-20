@@ -238,6 +238,20 @@ class HouseholdAgent(mesa.Agent):
         detail = {"amount": str(amount)}
         return [MemberEvent(self.state.head_id, MemberEventType.REMITTANCE, detail)]
 
+    def use_public_services(self, step: Step, params: EconomicParams, price_index: float) -> None:
+        """3.1 : consommation publique en nature ``Cg`` de chaque membre, dans l'ordre des
+        membres, écrite par l'exécuteur (SM14, J78) ; aucun compte du foyer n'est touché."""
+        for person in self.members:
+            amounts = environment.public_inkind(
+                person.age_years,
+                enrolled=person.econ.enrolled,
+                params=params.public_inkind,
+                price_index=price_index,
+            )
+            executor.provide_public_services(
+                self.ledger, step, self.household_id, person.person_id, amounts
+            )
+
     # --- TEMPS 1 : perception (SM5), puis santé (SM3)
 
     def requirements_of(

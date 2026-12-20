@@ -8,7 +8,7 @@ n'est jamais testée dans la logique du modèle (D-01).
 import math
 import os
 import time
-from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Literal
 
@@ -32,6 +32,11 @@ MONTHS_PER_YEAR = 12
 
 MONEY_QUANTUM = Decimal("0.01")
 """Quantum monétaire du ``Ledger`` (convention de mesure, pas un paramètre du modèle)."""
+
+NTA_CONTEXT = Context(prec=28, rounding=ROUND_HALF_EVEN)
+"""Contexte décimal de la mesure NTA (SM14, SM15) et de ses identités I3–I5 : la précision
+par défaut de Python (28 chiffres significatifs), fixée pour que la mesure ne dépende pas du
+contexte du fil d'exécution (convention de calcul, pas un paramètre du modèle)."""
 
 
 def q(value: Decimal | int | float | str) -> Decimal:

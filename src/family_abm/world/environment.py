@@ -1,8 +1,9 @@
-"""Environnement : marché du travail, chocs, retraite, transferts reçus (ODD SM2).
+"""Environnement : marché du travail, chocs, retraite, transferts reçus (ODD SM2), services
+publics en nature (SM14).
 
-Fonctions pures, appelées par le foyer à l'étape 0 du pas. Les tirages sont faits par
-l'appelant dans les flux nommés et passés ici, en nombre constant par pas (nombres
-aléatoires communs entre scénarios) :
+Fonctions pures, appelées par le foyer à l'étape 0 du pas, sauf ``public_inkind`` (TEMPS 3.1).
+Les tirages sont faits par l'appelant dans les flux nommés et passés ici, en nombre constant
+par pas (nombres aléatoires communs entre scénarios) :
 
 - flux ``labour`` de la personne : ``transition`` (perte ou retour à l'emploi), ``sector``
   (secteur à l'embauche) ;
@@ -10,14 +11,29 @@ aléatoires communs entre scénarios) :
 
 La décision de chercher un emploi, de prendre un emploi de subsistance ou de partir à la
 retraite dans l'informel relève du moteur de décision (SM6, lot L4).
+
+La consommation publique en nature ``Cg`` (J78) comprend des services consommés par la
+personne au pas, financés par l'État, aux prix du pas :
+
+- **éducation** : coût public par élève inscrit, selon le niveau déduit de l'âge (primaire,
+  moyen et secondaire, supérieur ; paliers de ``public_inkind.education_by_age``) ; rien hors
+  inscription ;
+- **santé** : même montant pour chacun (``public_inkind.health_per_capita``), simplification
+  déclarée : le manuel ONU de 2013 répartit de préférence la santé publique selon un
+  indicateur d'utilisation par âge.
+
+L'exécuteur les écrit au Ledger, de l'ÉTAT vers le MARCHÉ, au bénéfice de la personne : aucun
+compte du foyer n'est touché, si bien que ``Cg`` n'entre ni dans la trésorerie, ni dans le
+patrimoine (I2), ni dans aucune décision. La mesure NTA le lit au Ledger (SM14).
 """
 
 import math
 from dataclasses import dataclass
 from decimal import Decimal
 
-from family_abm.config.schemas import EconomicParams, EmploymentGroup
-from family_abm.core.types import MemberEventType, Money, Sector, Sex, Status, q
+from family_abm.config.schemas import EconomicParams, EmploymentGroup, PublicInKind
+from family_abm.core.curves import step_lookup
+from family_abm.core.types import MemberEventType, Money, NeedKind, Sector, Sex, Status, q
 
 
 def experience(age_years: float, educ_years: float, school_start_age: float) -> float:
@@ -157,3 +173,27 @@ def remittance(params: EconomicParams, draw: TransferDraw) -> Money:
 def price_index(params: EconomicParams) -> float:
     """``P_t`` : constant en baseline (FCFA 2021) ; les chocs de prix viennent des scénarios."""
     return params.prices.base_index
+
+
+def public_inkind(
+    age_years: float, *, enrolled: bool, params: PublicInKind, price_index: float
+) -> dict[NeedKind, Money]:
+    """``Cg`` de la personne au pas, par besoin, aux prix du pas (SM14, J78).
+
+    Paramètres
+    ----------
+    age_years : âge au pas, en années.
+    enrolled : inscription scolaire au pas ; sans elle, pas de clé ``EDUCATION``.
+    params : barème ``public_inkind`` (FCFA par mois, aux prix de base).
+    price_index : ``P_t`` (sans unité).
+
+    Retourne
+    --------
+    Montants en FCFA quantifiés au centime : ``HEALTH`` toujours, ``EDUCATION`` pour un inscrit
+    seulement (nul avant le premier palier d'âge).
+    """
+    price = Decimal(repr(price_index))
+    values = {NeedKind.HEALTH: params.health_per_capita}
+    if enrolled:
+        values[NeedKind.EDUCATION] = step_lookup(params.education_by_age, age_years)
+    return {kind: q(Decimal(repr(value)) * price) for kind, value in values.items()}

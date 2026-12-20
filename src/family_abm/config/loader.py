@@ -35,6 +35,7 @@ NAMESPACE_FILES: Mapping[str, str] = MappingProxyType(
         "household": "household.yaml",
         "economic_params": "economic_params.yaml",
         "needs": "needs.yaml",
+        "nta": "nta.yaml",
     }
 )
 """Espaces de noms chargés (ODD Annexe C). ``plans``, ``affect``, ``population`` et

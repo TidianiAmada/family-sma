@@ -296,6 +296,36 @@ def receive_remittance(
     )
 
 
+# --- TEMPS 3.1 : consommation publique en nature (SM14, J78)
+
+
+def provide_public_services(
+    ledger: Ledger,
+    step: Step,
+    household_id: HouseholdId,
+    person_id: PersonId,
+    amounts: Mapping[NeedKind, Money],
+) -> None:
+    """``Cg`` : services publics consommés par la personne (``amounts``, FCFA par besoin,
+    calculés par ``environment.public_inkind``), de l'ÉTAT vers le MARCHÉ, à son bénéfice,
+    dans l'ordre de ``NeedKind`` ; un montant nul ou absent n'écrit rien, et aucun compte du
+    foyer n'est touché.
+
+    Référence : ODD v1.0 SM14, §3.1 TEMPS 3.1 (J78 (1))."""
+    for need in NeedKind:
+        _post(
+            ledger,
+            step,
+            household_id,
+            AccountId(AccountKind.STATE, None),
+            AccountId(AccountKind.MARKET, None),
+            amounts.get(need, ZERO),
+            FlowCategory.PUBLIC_INKIND,
+            need=need,
+            beneficiary=person_id,
+        )
+
+
 # --- TEMPS 1.5 : l'action « demand » (SM6.1)
 
 

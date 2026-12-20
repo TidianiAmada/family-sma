@@ -153,5 +153,6 @@ def test_the_trigger_vocabulary_is_closed() -> None:
         "status",
         "coverage",
         "demand",
+        "options",
         "member",
     ]

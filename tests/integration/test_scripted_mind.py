@@ -6,11 +6,18 @@ et sa situation porte les déclencheurs et le plan en vigueur (SM6.3 ; J71)."""
 from collections.abc import Callable
 
 import pytest
+from tests.conftest import keep_time_use
 
 from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import SCAFFOLD_PARAMETERS, SimulationConfig
 from family_abm.core.errors import AllocationError, DecisionError
-from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
+from family_abm.minds.mind import (
+    AllocationSituation,
+    DemandSituation,
+    Mind,
+    Situation,
+    TimeUseSituation,
+)
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     AllocationAction,
@@ -18,6 +25,8 @@ from family_abm.protocol.actions import (
     DemandAction,
     DemandLevel,
     MemberGrant,
+    TimeUseAction,
+    TimeUseOption,
 )
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.accounts import FlowCategory
@@ -65,6 +74,8 @@ def _scripted(
     demand: DemandLevel, allocate: Callable[[AllocationSituation], AnyAction]
 ) -> Callable[[Situation], AnyAction]:
     def respond(situation: Situation) -> AnyAction:
+        if isinstance(situation, TimeUseSituation):
+            return keep_time_use(situation)
         if isinstance(situation, DemandSituation):
             return _demand(demand)
         return allocate(situation)
@@ -92,7 +103,12 @@ def test_the_household_runs_with_another_mind(baseline_config: SimulationConfig)
     assert [s.percept.step for s in allocations] == [0, 1, 2]
     members = [p.person_id for p in household.members]
     assert all([r.person_id for r in s.view.requests] == members for s in allocations)
-    assert all(len(m.seen) == 3 + (3 if m is head else 0) for m in minds.values())
+    for person in household.members:
+        seen = minds[person.person_id].seen
+        uses = [s for s in seen if isinstance(s, TimeUseSituation)]
+        # usage du temps : le père, la mère et l'aîné (21 ans), pas l'élève ni les enfants
+        assert len(uses) == (3 if person.age_years >= 18 else 0)
+        assert len(seen) - len(uses) == 3 + (3 if minds[person.person_id] is head else 0)
     assert all(0.0 <= p.needs.ration_ratio <= 1.0 for p in household.members)
 
 
@@ -106,7 +122,7 @@ def test_monthly_situations_carry_the_triggers_and_the_plan_in_force(
     for _ in range(3):
         model.step()
     for mind in minds.values():
-        for domain in (DemandSituation, AllocationSituation):
+        for domain in (TimeUseSituation, DemandSituation, AllocationSituation):
             seen = [s for s in mind.seen if isinstance(s, domain)]
             if not seen:
                 continue
@@ -127,7 +143,7 @@ def test_situations_never_carry_the_initial_aspiration(baseline_config: Simulati
     for _ in range(2):
         model.step()
     seen = [situation for mind in minds.values() for situation in mind.seen]
-    assert {type(s) for s in seen} == {DemandSituation, AllocationSituation}
+    assert {type(s) for s in seen} == {TimeUseSituation, DemandSituation, AllocationSituation}
     assert all(set(s.scaffold.values) == SCAFFOLD_PARAMETERS for s in seen)
     assert all("aspiration_init" not in s.scaffold.values for s in seen)
 
@@ -171,6 +187,30 @@ def test_an_allocation_from_another_domain_is_a_hard_error(
     expected = rf"h0000 au pas 0 : {head} rend un plan du domaine demand"
     with pytest.raises(DecisionError, match=expected + " au lieu du domaine allocation"):
         model.step()
+
+
+def test_a_time_use_from_another_domain_is_a_hard_error(
+    baseline_config: SimulationConfig,
+) -> None:
+    model, _ = _model(baseline_config, _scripted(NORM, _granting(None)))
+    father = model.households[0].members[0]
+    father.mind = ScriptedMind(lambda _situation: _demand(NORM))
+    expected = rf"h0000 au pas 0 : {father.person_id} rend un plan du domaine demand"
+    with pytest.raises(DecisionError, match=expected + " au lieu du domaine time_use"):
+        model.step()
+
+
+def test_a_closed_time_use_option_is_a_hard_error(baseline_config: SimulationConfig) -> None:
+    """Le père, occupé, choisit d'étudier : option fermée à son statut, refus
+    ``option_unavailable`` (SM6.2 ; J79) ; son occupation ne change pas."""
+    model, _ = _model(baseline_config, _scripted(NORM, _granting(None)))
+    father = model.households[0].members[0]
+    study = TimeUseAction(kind="time_use", option=TimeUseOption.STUDY)
+    father.mind = ScriptedMind(lambda _situation: study)
+    before = (father.econ.status, father.econ.sector, father.econ.hours)
+    with pytest.raises(DecisionError, match="refusé.*option_unavailable"):
+        model.step()
+    assert (father.econ.status, father.econ.sector, father.econ.hours) == before
 
 
 def test_a_refused_allocation_is_a_hard_error(baseline_config: SimulationConfig) -> None:

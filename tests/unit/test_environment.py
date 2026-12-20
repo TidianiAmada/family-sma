@@ -138,6 +138,7 @@ def test_searching_unemployed_finds_a_job_with_drawn_sector(params: EconomicPara
         (Status.INACTIVE, {}),
         (Status.TOO_YOUNG, {"age_years": 1.0}),
         (Status.RETIRED, {"age_years": 65.0}),
+        (Status.STUDENT_WORKER, {}),  # travail de subsistance : rien à perdre (J79)
     ],
 )
 def test_other_statuses_do_not_change_at_step_zero(

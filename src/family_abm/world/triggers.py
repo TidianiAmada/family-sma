@@ -6,9 +6,10 @@ fonctions pures, sans tirage ni écriture :
 
 - ``MemberState`` : ce que le monde retient d'un membre et qui fait délibérer de nouveau s'il
   change. Ce sont l'état de maladie et sa gravité, le statut d'activité, la couverture serrée
-  (part servie du pas précédent sous le seuil de SM5) et, pour l'allocation, les niveaux
-  demandés au pas. Tous sont lus dans la perception du TEMPS 1.1 et dans les demandes du pas,
-  jamais dans un esprit (règle dure 7) ;
+  (part servie du pas précédent sous le seuil de SM5), pour l'allocation, les niveaux demandés
+  au pas et, pour l'usage du temps, les options ouvertes au membre. Tous sont lus dans la
+  perception du TEMPS 1.1, dans les demandes du pas et dans les règles d'usage du temps du
+  monde, jamais dans un esprit (règle dure 7) ;
 - ``StandingPlan`` : le plan en vigueur d'un membre dans un domaine, avec son pas d'adoption,
   son échéance, son contexte et les déclencheurs qui l'ont fait adopter ;
 - ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3 ;
@@ -24,7 +25,7 @@ from dataclasses import dataclass
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DeliberationRegime, PersonId, Status, Step
-from family_abm.protocol.actions import DemandAction
+from family_abm.protocol.actions import DemandAction, TimeUseOption
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.perception import Percept
 
@@ -64,13 +65,19 @@ class MemberState:
     status: Status
     coverage_tight: bool  # part servie du pas précédent sous le seuil de couverture serrée
     demand: DemandAction | None = None  # niveaux demandés au pas (contexte de l'allocation)
+    # options ouvertes au pas, dans l'ordre du catalogue (contexte de l'usage du temps, J79)
+    options: tuple[TimeUseOption, ...] | None = None
 
     @classmethod
     def of(
-        cls, percept: Percept, threshold: float, demand: DemandAction | None = None
+        cls,
+        percept: Percept,
+        threshold: float,
+        demand: DemandAction | None = None,
+        options: tuple[TimeUseOption, ...] | None = None,
     ) -> "MemberState":
         """État lu dans la perception du TEMPS 1.1 ; ``demand`` : action du pas, pour
-        l'allocation."""
+        l'allocation ; ``options`` : options d'usage du temps ouvertes au pas."""
         return cls(
             percept.person_id,
             percept.sick,
@@ -78,6 +85,7 @@ class MemberState:
             percept.status,
             percept.ration_ratio < threshold,
             demand,
+            options,
         )
 
 
@@ -114,8 +122,8 @@ def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> t
     -------
     tuple[Trigger, ...]
         Dans l'ordre de SM6.3 : ``no_plan`` (seul, sans plan), ``expired``, puis, membre par
-        membre, ``health`` (maladie ou gravité), ``status``, ``coverage``, ``demand``. Vide si
-        le plan en vigueur s'applique sans délibération.
+        membre, ``health`` (maladie ou gravité), ``status``, ``coverage``, ``demand``,
+        ``options``. Vide si le plan en vigueur s'applique sans délibération.
 
     Raises
     ------
@@ -126,7 +134,10 @@ def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> t
     Notes
     -----
     Le contexte compare deux états, pas des événements : une part servie restée basse ne fait
-    pas délibérer chaque mois, puisque le plan a été adopté en la connaissant.
+    pas délibérer chaque mois, puisque le plan a été adopté en la connaissant. Une option
+    d'usage du temps fermée depuis l'adoption, sans changement de statut (capacité de travail
+    passée sous le seuil du travail de subsistance), fait délibérer par ``options`` : le plan
+    en vigueur n'est jamais repris sur une option que l'exécuteur refuserait (J79).
 
     Référence : ODD v2 SM6.3.
     """
@@ -146,6 +157,7 @@ def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> t
             (TriggerKind.STATUS, then.status is not current.status),
             (TriggerKind.COVERAGE, then.coverage_tight != current.coverage_tight),
             (TriggerKind.DEMAND, then.demand != current.demand),
+            (TriggerKind.OPTIONS, then.options != current.options),
         )
         found.extend(
             Trigger(kind=kind, member=current.person_id) for kind, changed in changes if changed
@@ -174,7 +186,7 @@ def delivered(found: tuple[Trigger, ...], deliberant: PersonId) -> tuple[Trigger
 
     Notes
     -----
-    Le monde détecte toujours les six déclencheurs, et le plan adopté garde ceux qui ont été
+    Le monde détecte toujours les sept déclencheurs, et le plan adopté garde ceux qui ont été
     détectés (``StandingPlan.triggers``) : seul ce qui est remis à l'esprit change. Sans effet
     sur le témoin, qui ne lit pas les déclencheurs (SM21).
 

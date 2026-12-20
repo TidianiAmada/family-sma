@@ -9,8 +9,14 @@ par pas (nombres aléatoires communs entre scénarios) :
   (secteur à l'embauche) ;
 - flux ``transfers`` du foyer : ``occurs``, ``amount`` (transferts reçus, J50).
 
-La décision de chercher un emploi, de prendre un emploi de subsistance ou de partir à la
-retraite dans l'informel relève du moteur de décision (SM6, lot L4).
+La décision de chercher un emploi, de prendre un travail de subsistance, d'étudier ou de
+travailler relève de l'usage du temps (action ``time_use``, ODD v2 SM6.1 ; J79). Ce module en
+porte les règles du monde, sans tirage : options ouvertes selon le statut, l'âge et la
+capacité de travail ; issue de chaque option (statut, secteur, heures, travail de
+subsistance) ; revenu du travail d'une occupation, qui sert au menu chiffré de la situation
+comme au revenu acquis du TEMPS 3.1. Tout travail obtenu sans recherche est un travail de
+subsistance, payé ``w_sub = ω_sub × w_inf`` ; un emploi au salaire de l'équation de gains ne
+s'obtient que par la recherche (``p_find``).
 
 La consommation publique en nature ``Cg`` (J78) comprend des services consommés par la
 personne au pas, financés par l'État, aux prix du pas :
@@ -28,12 +34,16 @@ patrimoine (I2), ni dans aucune décision. La mesure NTA le lit au Ledger (SM14)
 """
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from types import MappingProxyType
+from typing import assert_never
 
-from family_abm.config.schemas import EconomicParams, EmploymentGroup, PublicInKind
+from family_abm.config.schemas import EconomicParams, EmploymentGroup, PublicInKind, TimeUse
 from family_abm.core.curves import step_lookup
 from family_abm.core.types import MemberEventType, Money, NeedKind, Sector, Sex, Status, q
+from family_abm.protocol.actions import TimeUseOption
 
 
 def experience(age_years: float, educ_years: float, school_start_age: float) -> float:
@@ -119,9 +129,10 @@ def next_employment(
     """Transition mensuelle d'emploi (SM2).
 
     Occupé : retraite à l'âge légal dans le formel, sinon perte avec ``p_loss(secteur)``.
-    Étudiant-travailleur : perte de l'emploi, retour au statut d'étudiant. Chômeur en
-    recherche, à partir de l'âge minimal : retour à l'emploi avec ``p_find(groupe)``, secteur
-    tiré selon la part informelle du groupe. Les autres statuts ne changent pas ici.
+    Étudiant-travailleur qui tient un emploi : perte de l'emploi, retour au statut d'étudiant ;
+    un travail de subsistance ne se perd pas (J79). Chômeur, en recherche, avec ou sans travail
+    de subsistance, à partir de l'âge minimal : retour à l'emploi avec ``p_find(groupe)``,
+    secteur tiré selon la part informelle du groupe. Les autres statuts ne changent pas ici.
     """
     labour = params.labour
     if (
@@ -130,7 +141,7 @@ def next_employment(
         and age_years >= params.retirement.formal_age
     ):
         return EmploymentChange(Status.RETIRED, Sector.FORMAL, MemberEventType.RETIREMENT)
-    if status in (Status.EMPLOYED, Status.STUDENT_WORKER):
+    if status in (Status.EMPLOYED, Status.STUDENT_WORKER) and sector is not Sector.NONE:
         rate = labour.p_loss.formal if sector is Sector.FORMAL else labour.p_loss.informal
         if draw.transition < rate:
             after = Status.UNEMPLOYED if status is Status.EMPLOYED else Status.STUDENT
@@ -197,3 +208,302 @@ def public_inkind(
     if enrolled:
         values[NeedKind.EDUCATION] = step_lookup(params.education_by_age, age_years)
     return {kind: q(Decimal(repr(value)) * price) for kind, value in values.items()}
+
+
+# --- usage du temps (ODD v1.0 SM6 ; v2 SM6.1, SM6.2 ; J79)
+
+
+@dataclass(frozen=True, slots=True)
+class Occupation:
+    """Ce que fait une personne de son temps : statut, secteur de l'emploi qu'elle tient,
+    heures en fraction d'un temps plein, travail de subsistance."""
+
+    status: Status
+    sector: Sector
+    hours: float
+    subsistence: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TimeUseOutcome:
+    """Issue d'une option d'usage du temps : la nouvelle occupation, et la fin de l'inscription
+    pour un abandon des études."""
+
+    occupation: Occupation
+    ends_enrollment: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TimeUseEntry:
+    """Une option ouverte du menu chiffré : revenu du travail anticipé au pas (FCFA/mois) et
+    poursuite des études."""
+
+    option: TimeUseOption
+    income: Money
+    studying: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TimeUseMenu:
+    """Menu chiffré de l'usage du temps d'une personne au pas (J72 (4), J79) : ses options
+    ouvertes dans l'ordre du catalogue, son option courante (``None`` si son occupation n'en
+    est pas une option ouverte), le revenu anticipé de son occupation courante (FCFA/mois) et
+    la capacité de travail wc qui a servi à le calculer, celle d'après la mise à jour de la
+    santé (1.2), et non celle de la perception du TEMPS 1.1."""
+
+    entries: tuple[TimeUseEntry, ...]
+    current: TimeUseOption | None
+    current_income: Money
+    work_capacity: float
+
+    @property
+    def options(self) -> tuple[TimeUseOption, ...]:
+        """Options ouvertes, dans l'ordre du catalogue."""
+        return tuple(entry.option for entry in self.entries)
+
+
+CATALOGUE: Mapping[Status, tuple[TimeUseOption, ...]] = MappingProxyType(
+    {
+        Status.EMPLOYED: (TimeUseOption.FULL, TimeUseOption.REDUCED, TimeUseOption.REST),
+        Status.UNEMPLOYED: (
+            TimeUseOption.SEARCH,
+            TimeUseOption.INACTIVE,
+            TimeUseOption.SUBSISTENCE,
+        ),
+        Status.INACTIVE: (TimeUseOption.SEARCH, TimeUseOption.INACTIVE, TimeUseOption.SUBSISTENCE),
+        Status.STUDENT: (TimeUseOption.STUDY, TimeUseOption.STUDY_WORK, TimeUseOption.DROP_OUT),
+        Status.STUDENT_WORKER: (
+            TimeUseOption.STUDY,
+            TimeUseOption.STUDY_WORK,
+            TimeUseOption.DROP_OUT,
+        ),
+        Status.RETIRED: (TimeUseOption.REST, TimeUseOption.LIGHT_WORK),
+    }
+)
+"""Options de chaque statut, dans l'ordre du catalogue de l'ODD v1.0 SM6 ; les autres statuts
+(élève, trop jeune) n'en ont aucune."""
+WITHOUT_SEARCH = frozenset(
+    {
+        TimeUseOption.SUBSISTENCE,
+        TimeUseOption.STUDY_WORK,
+        TimeUseOption.DROP_OUT,
+        TimeUseOption.LIGHT_WORK,
+    }
+)
+"""Options qui font travailler sans passer par la recherche : travail de subsistance, sauf
+pour qui tient déjà un emploi (SM2 amendé, J79)."""
+STUDY_OPTIONS = frozenset({TimeUseOption.STUDY, TimeUseOption.STUDY_WORK})
+"""Options qui poursuivent les études."""
+
+
+def holds_job(occupation: Occupation) -> bool:
+    """Vrai pour un emploi ordinaire, au salaire de l'équation de gains de son secteur :
+    occupé ou étudiant-travailleur, avec un secteur, sans travail de subsistance."""
+    return (
+        occupation.status in (Status.EMPLOYED, Status.STUDENT_WORKER)
+        and occupation.sector is not Sector.NONE
+        and not occupation.subsistence
+    )
+
+
+def time_use_options(
+    occupation: Occupation, *, age_years: float, work_capacity: float, params: EconomicParams
+) -> tuple[TimeUseOption, ...]:
+    """Options d'usage du temps ouvertes à une personne au TEMPS 1.5.
+
+    Parameters
+    ----------
+    occupation
+        Occupation courante de la personne.
+    age_years
+        Âge (années).
+    work_capacity
+        Capacité de travail wc ∈ [0, 1] du pas, après la mise à jour de la santé (1.2).
+    params
+        ``labour.min_work_age``, ``time_use.student_decision_age``,
+        ``time_use.subsistence_min_capacity``.
+
+    Returns
+    -------
+    tuple[TimeUseOption, ...]
+        Dans l'ordre du catalogue ; vide pour un élève, un enfant trop jeune, un étudiant
+        avant ``student_decision_age`` ou une personne avant ``min_work_age``. Un travail sans
+        recherche n'est ouvert que si ``wc > subsistence_min_capacity`` (SM2), sauf à qui tient
+        un emploi ordinaire et le garde.
+
+    Référence : ODD v1.0 SM2, SM6 ; v2 SM6.1 ; J79.
+    """
+    status, settings = occupation.status, params.time_use
+    if status in (Status.STUDENT, Status.STUDENT_WORKER):
+        minimum = settings.student_decision_age
+    elif status is Status.RETIRED:
+        minimum = 0.0  # aucune condition d'âge pour le retraité (v1.0 SM6)
+    else:
+        minimum = params.labour.min_work_age
+    if age_years < minimum:
+        return ()
+    able = work_capacity > settings.subsistence_min_capacity or holds_job(occupation)
+    return tuple(
+        option for option in CATALOGUE.get(status, ()) if able or option not in WITHOUT_SEARCH
+    )
+
+
+def time_use_outcome(
+    option: TimeUseOption, occupation: Occupation, settings: TimeUse
+) -> TimeUseOutcome:
+    """Issue d'une option : l'occupation qu'elle réalise jusqu'à la décision suivante.
+
+    Tout travail obtenu sans recherche est un travail de subsistance, sauf pour l'étudiant-
+    travailleur qui tient un emploi ordinaire : il le garde à mi-temps (``study_work``) ou à
+    plein temps (``drop_out``, occupé). L'option n'est pas contrôlée ici
+    (``time_use_options``).
+
+    Référence : ODD v2 SM6.1 ; J79.
+    """
+    hours, sector = settings.hours, occupation.sector
+    job = holds_job(occupation)
+    match option:
+        case TimeUseOption.FULL:
+            result = Occupation(Status.EMPLOYED, sector, hours.full, False)
+        case TimeUseOption.REDUCED:
+            result = Occupation(Status.EMPLOYED, sector, hours.reduced, False)
+        case TimeUseOption.REST:
+            result = Occupation(occupation.status, sector, 0.0, False)
+        case TimeUseOption.SEARCH:
+            result = Occupation(Status.UNEMPLOYED, Sector.NONE, 0.0, False)
+        case TimeUseOption.INACTIVE:
+            result = Occupation(Status.INACTIVE, Sector.NONE, 0.0, False)
+        case TimeUseOption.SUBSISTENCE:
+            result = Occupation(Status.UNEMPLOYED, Sector.NONE, hours.subsistence, True)
+        case TimeUseOption.STUDY:
+            result = Occupation(Status.STUDENT, Sector.NONE, 0.0, False)
+        case TimeUseOption.STUDY_WORK:
+            kept = sector if job else Sector.NONE
+            result = Occupation(Status.STUDENT_WORKER, kept, hours.study_work, not job)
+        case TimeUseOption.DROP_OUT if job:
+            result = Occupation(Status.EMPLOYED, sector, hours.full, False)
+        case TimeUseOption.DROP_OUT:
+            result = Occupation(Status.UNEMPLOYED, Sector.NONE, hours.drop_out, True)
+        case TimeUseOption.LIGHT_WORK:
+            result = Occupation(Status.RETIRED, sector, hours.light_work, True)
+        case unreachable:
+            assert_never(unreachable)
+    return TimeUseOutcome(result, ends_enrollment=option is TimeUseOption.DROP_OUT)
+
+
+def current_time_use(occupation: Occupation, settings: TimeUse) -> TimeUseOption | None:
+    """Option que l'occupation réalise : la première du catalogue de son statut dont l'issue
+    est l'occupation elle-même ; ``None`` si aucune (heures hors des niveaux de la
+    configuration, statut sans option). Une seule source de vérité, ``time_use_outcome`` ;
+    la configuration garantit que deux options n'ont pas la même issue (``TimeUseHours``).
+
+    Référence : ODD v2 SM6.2 ; J79.
+    """
+    for option in CATALOGUE.get(occupation.status, ()):
+        if time_use_outcome(option, occupation, settings).occupation == occupation:
+            return option
+    return None
+
+
+def subsistence_wage(
+    age_years: float, educ_years: float, sex: Sex, params: EconomicParams
+) -> Money:
+    """``w_sub = ω_sub × w_inf`` (FCFA/mois, temps plein) : salaire informel de l'équation de
+    gains de la personne multiplié par ``subsistence_wage_ratio`` (SM2 amendé, J79)."""
+    informal = monthly_wage(age_years, educ_years, sex, Sector.INFORMAL, params)
+    return q(informal * Decimal(repr(params.time_use.subsistence_wage_ratio)))
+
+
+def wage_of(
+    occupation: Occupation,
+    *,
+    age_years: float,
+    educ_years: float,
+    sex: Sex,
+    params: EconomicParams,
+) -> Money | None:
+    """Salaire mensuel à temps plein de l'occupation (FCFA/mois) : celui de l'équation de gains
+    du secteur pour un emploi ordinaire, ``w_sub`` pour un travail de subsistance ; ``None``
+    sinon."""
+    if occupation.subsistence:
+        return subsistence_wage(age_years, educ_years, sex, params)
+    if holds_job(occupation):
+        return monthly_wage(age_years, educ_years, sex, occupation.sector, params)
+    return None
+
+
+def earnings(
+    occupation: Occupation,
+    *,
+    age_years: float,
+    educ_years: float,
+    sex: Sex,
+    work_capacity: float,
+    params: EconomicParams,
+) -> Money:
+    """Revenu du travail du mois de l'occupation, ``w × heures × wc`` (FCFA ; SM2) ; 0 sans
+    travail. Seule fonction qui chiffre ce revenu : pour le menu de la situation comme pour le
+    revenu acquis au TEMPS 3.1 (J72 (4), J79)."""
+    wage = wage_of(occupation, age_years=age_years, educ_years=educ_years, sex=sex, params=params)
+    if wage is None:
+        return q(0)
+    return labour_income(wage, occupation.hours, work_capacity)
+
+
+def time_use_menu(
+    occupation: Occupation,
+    *,
+    age_years: float,
+    educ_years: float,
+    sex: Sex,
+    work_capacity: float,
+    params: EconomicParams,
+) -> TimeUseMenu:
+    """Menu chiffré de l'usage du temps d'une personne au pas.
+
+    Parameters
+    ----------
+    occupation
+        Occupation courante.
+    age_years, educ_years, sex
+        Profil de la personne pour l'équation de gains (années, années d'études).
+    work_capacity
+        wc ∈ [0, 1] du pas, après la mise à jour de la santé (1.2).
+    params
+        Paramètres économiques du monde.
+
+    Returns
+    -------
+    TimeUseMenu
+        Pour chaque option ouverte (``time_use_options``), le revenu du travail que le TEMPS
+        3.1 acquerra si elle est choisie (``earnings`` de son issue) ; l'option courante si
+        elle est ouverte, et le revenu de l'occupation courante.
+
+    Référence : ODD v2 SM13 ; J72 (4), J79.
+    """
+
+    def income(of: Occupation) -> Money:
+        return earnings(
+            of,
+            age_years=age_years,
+            educ_years=educ_years,
+            sex=sex,
+            work_capacity=work_capacity,
+            params=params,
+        )
+
+    options = time_use_options(
+        occupation, age_years=age_years, work_capacity=work_capacity, params=params
+    )
+    entries = tuple(
+        TimeUseEntry(
+            option,
+            income(time_use_outcome(option, occupation, params.time_use).occupation),
+            option in STUDY_OPTIONS,
+        )
+        for option in options
+    )
+    current = current_time_use(occupation, params.time_use)
+    return TimeUseMenu(
+        entries, current if current in options else None, income(occupation), work_capacity
+    )

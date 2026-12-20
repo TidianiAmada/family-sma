@@ -16,13 +16,16 @@ esprits et l'inférence puissent tous l'importer (contrat C10).
 
 Situations de la phase 1, une par domaine de décision qui a une action (SM6.1) :
 
+- ``TimeUseSituation`` (TEMPS 1.5, avant la demande) : la perception du membre, son profil
+  d'échafaudage, le menu chiffré de ses options (``world.environment.TimeUseMenu``), la part de
+  son revenu mise en commun, la somme des exigences du foyer et sa santé de référence (J79) ;
 - ``DemandSituation`` (TEMPS 1.5) : la perception du membre, son profil d'échafaudage, la
   taille du foyer et le menu chiffré des niveaux (``world.needs.LevelMenu``) ;
 - ``AllocationSituation`` (TEMPS 2) : la perception du chef, son profil d'échafaudage, ce
   qu'il perçoit pour allouer (``world.perception.AllocationView``) et les conditions
   financières du monde (``world.allocation.FinancialConditions``).
 
-Toutes deux portent aussi les déclencheurs de la délibération, tels que le délibérant les
+Toutes portent aussi les déclencheurs de la délibération, tels que le délibérant les
 perçoit (``world.triggers.delivered``), et le plan en vigueur du domaine (J71) ; la persona
 s'ajoute en phase 2. Les faits du monde passent par la situation, pour que les deux esprits y
 aient le même accès ; seules les préférences du témoin restent dans sa configuration
@@ -34,11 +37,28 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from family_abm.cognition.maturation import ProfileValues
-from family_abm.core.types import DecisionDomain
+from family_abm.core.types import DecisionDomain, Money
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world.allocation import FinancialConditions
+from family_abm.world.environment import TimeUseMenu
 from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import AllocationView, Percept
+
+
+@dataclass(frozen=True, slots=True)
+class TimeUseSituation:
+    """Usage du temps d'un membre au TEMPS 1.5, avant sa demande (domaine ``time_use``)."""
+
+    domain: ClassVar[DecisionDomain] = DecisionDomain.TIME_USE
+
+    percept: Percept
+    scaffold: ProfileValues
+    menu: TimeUseMenu  # options ouvertes et revenu anticipé de chacune (J72 (4), J79)
+    pooling: float  # part de son revenu que le membre met en commun (état du foyer)
+    household_requirements: Money  # somme des exigences des membres aux prix du pas (SM21)
+    reference_health: float  # santé de référence h*(a) à l'âge du membre (SM3)
+    triggers: tuple[Trigger, ...]
+    plan: Plan | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +89,7 @@ class AllocationSituation:
     plan: Plan | None
 
 
-type Situation = DemandSituation | AllocationSituation
+type Situation = TimeUseSituation | DemandSituation | AllocationSituation
 """Une situation de délibération, quel que soit son domaine."""
 
 
@@ -89,10 +109,10 @@ class Mind(ABC):
         Returns
         -------
         Plan
-            Un plan dont l'action est du domaine de la situation (``demand`` ou ``allocate`` en
-            phase 1), sans aucun montant (règle dure 4). Le monde l'applique chaque mois
-            jusqu'au déclencheur suivant (SM6.3) ; l'exécuteur contrôle et écrit son action à
-            chaque application (SM6.2).
+            Un plan dont l'action est du domaine de la situation (``time_use``, ``demand`` ou
+            ``allocate`` en phase 1), sans aucun montant (règle dure 4). Le monde l'applique
+            chaque mois jusqu'au déclencheur suivant (SM6.3) ; l'exécuteur contrôle et écrit son
+            action à chaque application (SM6.2).
 
         Notes
         -----

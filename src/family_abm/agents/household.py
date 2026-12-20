@@ -1,8 +1,9 @@
 """``HouseholdAgent`` — collectif imposé : budget commun, actifs, dette (ODD §2.1, §2.4).
 
 Il exécute pour ses membres les étapes de l'environnement (chocs d'emploi et de santé,
-encaissements, pension, transferts reçus), la perception, la santé et la demande du TEMPS 1,
-et le travail du TEMPS 3 ; les événements sont rendus à l'ordonnanceur (``MemberEvent``).
+encaissements, pension, transferts reçus), la perception, la santé, l'usage du temps et la
+demande du TEMPS 1, et le travail du TEMPS 3 ; les événements sont rendus à l'ordonnanceur
+(``MemberEvent``).
 Le budget (TEMPS 2, consommation et finance du TEMPS 3) est dans ``agents.budget``.
 
 Le foyer porte les stocks ; la décision d'allocation est prise par l'esprit du chef de
@@ -37,16 +38,16 @@ from family_abm.core.types import (
     Money,
     NeedKind,
     PersonId,
-    Sector,
     Status,
     Step,
 )
-from family_abm.minds.mind import DemandSituation, Situation
-from family_abm.protocol.actions import AllocationAction, DemandAction
+from family_abm.minds.mind import DemandSituation, Situation, TimeUseSituation
+from family_abm.protocol.actions import AllocationAction, DemandAction, TimeUseAction, TimeUseOption
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world import environment, executor, finance, health, needs
 from family_abm.world.accounts import AccountKind
 from family_abm.world.allocation import AllocationPlan, DemandBasis, DemandRecord, MemberDemand
+from family_abm.world.environment import Occupation, TimeUseOutcome
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.perception import HouseholdView, Percept
 from family_abm.world.triggers import (
@@ -58,7 +59,6 @@ from family_abm.world.triggers import (
     detect,
 )
 
-WORKING = frozenset({Status.EMPLOYED, Status.STUDENT_WORKER})
 ZERO = Decimal(0)
 RECONSIDERATION = "reconsideration_period"  # R du profil d'échafaudage (ODD v2 §2.4, SM6.3)
 
@@ -81,6 +81,63 @@ def _demand_situation(
     que dans ce cas, jamais quand le plan en vigueur s'applique (J72 (4))."""
     menu = needs.level_menu(percept.requirements, needs_config)
     return DemandSituation(percept, person.profile, size, menu, triggers, plan)
+
+
+def _time_use_situation(
+    triggers: tuple[Trigger, ...],
+    plan: Plan | None,
+    *,
+    person: PersonAgent,
+    percept: Percept,
+    params: EconomicParams,
+    pooling: float,
+    household_requirements: Money,
+) -> TimeUseSituation:
+    """Situation d'usage du temps d'un membre qui délibère : le menu chiffré de ses options
+    et sa santé de référence h*(a) ne sont calculés que dans ce cas, jamais quand le plan en
+    vigueur s'applique (J72 (4), J79). Options et revenus à la capacité de travail du pas,
+    après la mise à jour de la santé (1.2)."""
+    menu = environment.time_use_menu(
+        occupation_of(person),
+        age_years=person.age_years,
+        educ_years=person.econ.educ_years,
+        sex=person.sex,
+        work_capacity=person.phys.work_capacity,
+        params=params,
+    )
+    reference = health.reference_health(person.age_years, params.health)
+    return TimeUseSituation(
+        percept,
+        person.profile,
+        menu,
+        pooling,
+        household_requirements,
+        reference,
+        triggers,
+        plan,
+    )
+
+
+def occupation_of(person: PersonAgent) -> Occupation:
+    """Occupation courante d'un membre, lue dans son état économique."""
+    econ = person.econ
+    return Occupation(econ.status, econ.sector, econ.hours, econ.subsistence)
+
+
+def _occupy(person: PersonAgent, outcome: TimeUseOutcome) -> None:
+    """Applique l'issue d'une option d'usage du temps à l'état économique du membre : statut,
+    secteur, heures, travail de subsistance et, pour un abandon, fin de l'inscription."""
+    econ, result = person.econ, outcome.occupation
+    econ.status, econ.sector = result.status, result.sector
+    econ.hours, econ.subsistence = result.hours, result.subsistence
+    if outcome.ends_enrollment:
+        econ.enrolled = False
+
+
+def _household_requirements(percepts: list[Percept]) -> Money:
+    """``D̄_foyer`` : somme des exigences de tous les membres aux prix du pas, lues dans leurs
+    perceptions du TEMPS 1.1 (dénominateur de C_ration, SM21)."""
+    return sum((sum(p.requirements.values(), ZERO) for p in percepts), ZERO)
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,8 +242,10 @@ class HouseholdAgent(mesa.Agent):
         return events
 
     def _employment_shock(self, person: PersonAgent, params: EconomicParams) -> list[MemberEvent]:
-        """Transition d'emploi du mois. Un chômeur est en recherche tant que la décision
-        d'usage du temps n'existe pas (SM6, lot L4 ; J50 (1))."""
+        """Transition d'emploi du mois. Un chômeur cherche un emploi, qu'il travaille ou non à
+        la subsistance, depuis sa dernière décision d'usage du temps (SM6 ; J79) ; un inactif
+        ne cherche pas. Embauché, il travaille à plein temps dans l'emploi trouvé ; l'emploi
+        perdu, il ne travaille plus, jusqu'à sa décision d'usage du temps du pas."""
         econ = person.econ
         draws = person.streams["labour"].random(2)
         change = environment.next_employment(
@@ -202,6 +261,10 @@ class HouseholdAgent(mesa.Agent):
         if change.event is MemberEventType.RETIREMENT:
             econ.pension = environment.pension(econ.last_wage, params)
         econ.status, econ.sector = change.status, change.sector
+        if change.event is MemberEventType.JOB_FOUND:
+            econ.hours, econ.subsistence = params.time_use.hours.full, False
+        elif change.event in (MemberEventType.JOB_LOSS, MemberEventType.RETIREMENT):
+            econ.hours, econ.subsistence = 0.0, False
         return [] if change.event is None else [MemberEvent(person.person_id, change.event)]
 
     def _health_shock(self, person: PersonAgent, params: EconomicParams) -> list[MemberEvent]:
@@ -339,25 +402,34 @@ class HouseholdAgent(mesa.Agent):
     # --- TEMPS 3 : travailler (SM11)
 
     def work(self, step: Step, params: EconomicParams) -> None:
-        """3.1–3.2 : chaque membre occupé acquiert ``yl = w × heures × wc`` au pas t, encaissé
-        au pas t+1 (§3.3). Les heures viennent de la décision d'usage du temps (lot L4)."""
+        """3.1–3.2 : chaque membre qui travaille acquiert ``yl = w × heures × wc`` au pas t,
+        encaissé au pas t+1 (§3.3) ; ``w`` est le salaire de l'équation de gains de son secteur
+        dans un emploi, ``w_sub`` dans un travail de subsistance (SM2, J79). Les heures viennent
+        de la décision d'usage du temps du TEMPS 1.5. Le dernier salaire, base de la pension,
+        n'est mis à jour que par un mois travaillé dans un emploi."""
         for person in self.members:
             econ = person.econ
-            econ.yl = ZERO
-            if econ.status not in WORKING or econ.sector is Sector.NONE:
-                continue
-            wage = environment.monthly_wage(
-                person.age_years, econ.educ_years, person.sex, econ.sector, params
+            occupation = occupation_of(person)
+            profile = {"age_years": person.age_years, "educ_years": econ.educ_years}
+            # même fonction que le menu chiffré de la situation (J72 (4), J79)
+            econ.yl = environment.earnings(
+                occupation,
+                **profile,
+                sex=person.sex,
+                work_capacity=person.phys.work_capacity,
+                params=params,
             )
-            econ.last_wage = environment.labour_income(wage, econ.hours, 1.0)
-            econ.yl = environment.labour_income(wage, econ.hours, person.phys.work_capacity)
-            executor.accrue_labor_income(
+            if environment.holds_job(occupation) and econ.hours > 0:
+                econ.last_wage = environment.earnings(
+                    occupation, **profile, sex=person.sex, work_capacity=1.0, params=params
+                )
+            executor.accrue_labor_income(  # un revenu nul n'écrit rien
                 self.ledger, step, self.household_id, person.person_id, econ.yl
             )
 
     # --- plans compilés et déclencheurs (ODD v2 SM6.3, SM13 ; J71)
 
-    def consult[A: (DemandAction, AllocationAction)](
+    def consult[A: (TimeUseAction, DemandAction, AllocationAction)](
         self,
         person: PersonAgent,
         expected: type[A],
@@ -374,11 +446,14 @@ class HouseholdAgent(mesa.Agent):
         Parameters
         ----------
         person
-            Le décideur : le membre pour sa demande, le chef pour l'allocation.
+            Le décideur : le membre pour son usage du temps et sa demande, le chef pour
+            l'allocation.
         expected
-            Type d'action du domaine (``DemandAction`` ou ``AllocationAction``).
+            Type d'action du domaine (``TimeUseAction``, ``DemandAction`` ou
+            ``AllocationAction``).
         context
-            États des membres concernés au pas (``demand_context``, ``allocation_context``).
+            États des membres concernés au pas (``time_use_context``, ``demand_context``,
+            ``allocation_context``).
         situation_of
             Construit la situation à partir des déclencheurs remis au décideur
             (``world.triggers.delivered``) et du plan en vigueur, dans cet ordre, par exemple
@@ -412,7 +487,7 @@ class HouseholdAgent(mesa.Agent):
         self.standing_plans[key] = StandingPlan(plan, step, expires_at, context, found)
         return action
 
-    def _action_of[A: (DemandAction, AllocationAction)](
+    def _action_of[A: (TimeUseAction, DemandAction, AllocationAction)](
         self, plan: Plan, expected: type[A], person: PersonAgent, step: Step
     ) -> A:
         """L'action du plan, si le plan est du domaine attendu ; sinon ``DecisionError``."""
@@ -447,6 +522,12 @@ class HouseholdAgent(mesa.Agent):
         """Contexte d'un plan de demande : l'état du membre lui-même (SM6.3)."""
         return (MemberState.of(percept, self.trigger_settings.tight_coverage_threshold),)
 
+    def time_use_context(self, percept: Percept, options: tuple[TimeUseOption, ...]) -> PlanContext:
+        """Contexte d'un plan d'usage du temps : l'état du membre lui-même et les options qui
+        lui sont ouvertes au pas (SM6.3 ; J79)."""
+        threshold = self.trigger_settings.tight_coverage_threshold
+        return (MemberState.of(percept, threshold, options=options),)
+
     def allocation_context(self) -> PlanContext:
         """Contexte d'un plan d'allocation : l'état de chaque membre, dans l'ordre du foyer, et
         les niveaux qu'il demande au pas (SM6.3)."""
@@ -462,7 +543,73 @@ class HouseholdAgent(mesa.Agent):
             states.append(MemberState.of(percept, threshold, request.action))
         return tuple(states)
 
-    # --- TEMPS 1.5 : demande de consommation (SM6)
+    # --- TEMPS 1.5 : usage du temps (SM6 ; J79), puis demande de consommation
+
+    def decide_time_use(self, params: EconomicParams) -> None:
+        """Chaque membre à qui son statut, son âge et sa capacité de travail ouvrent au moins
+        une option émet l'action ``time_use`` de son plan en vigueur, ou délibère sur sa
+        perception, son profil d'échafaudage et le menu chiffré de ses options
+        (``TimeUseSituation``) si un déclencheur est présent (SM6.3). L'exécuteur contrôle
+        l'option (refus : erreur dure en phase 1) et rend son issue, appliquée à l'état du
+        membre : statut, secteur, heures, travail de subsistance et, pour un abandon, fin de
+        l'inscription (SM6.1, SM6.2).
+
+        Les options et le menu sont calculés sur la capacité de travail du pas, après la mise
+        à jour de la santé (1.2), celle qui produit le revenu du TEMPS 3.1.
+
+        Raises
+        ------
+        DecisionError
+            Membre sans perception, ou action refusée par l'exécuteur.
+
+        Référence : ODD v2 SM6.1, SM6.2, SM13, SM21 ; v1.0 SM6.
+        """
+        percepts = [self._perceived(person) for person in self.members]
+        household_requirements = _household_requirements(percepts)
+        for person, percept in zip(self.members, percepts, strict=True):
+            occupation, capacity = occupation_of(person), person.phys.work_capacity
+            options = environment.time_use_options(
+                occupation, age_years=person.age_years, work_capacity=capacity, params=params
+            )
+            if not options:
+                continue
+            situation_of = partial(
+                _time_use_situation,
+                person=person,
+                percept=percept,
+                params=params,
+                pooling=self.state.pooling[person.person_id],
+                household_requirements=household_requirements,
+            )
+            action = self.consult(
+                person,
+                TimeUseAction,
+                self.time_use_context(percept, options),
+                situation_of,
+                percept.step,
+            )
+            execution = executor.execute_time_use(
+                action,
+                emitter=person.person_id,
+                occupation=occupation,
+                age_years=person.age_years,
+                work_capacity=capacity,
+                params=params,
+            )
+            if execution.outcome is None:
+                codes = ", ".join(refusal.code.value for refusal in execution.refusals)
+                raise DecisionError(
+                    f"{self.household_id} au pas {percept.step} : option"
+                    f" {action.option.value} de {person.person_id} refusée ({codes}) ;"
+                    f" options ouvertes : {', '.join(options)}"
+                )
+            _occupy(person, execution.outcome)
+
+    def _perceived(self, person: PersonAgent) -> Percept:
+        """Perception du TEMPS 1.1 d'un membre qui décide ; ``DecisionError`` s'il n'en a pas."""
+        if person.percept is None:
+            raise DecisionError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
+        return person.percept
 
     def decide_demands(self, needs_config: Needs) -> None:
         """Chaque membre émet l'action ``demand`` de son plan en vigueur, ou délibère sur sa

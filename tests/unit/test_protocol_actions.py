@@ -42,6 +42,8 @@ from family_abm.protocol.actions import (
     MemberGrant,
     ProrataStructure,
     TieredStructure,
+    TimeUseAction,
+    TimeUseOption,
     action_json_schema,
     action_type,
     parse_action,
@@ -52,6 +54,7 @@ SCHEMA_FILE = Path(__file__).resolve().parents[2] / "docs" / "schemas" / "action
 PRIORITIES: tuple[EducationPriority, ...] = get_args(EducationPriority)
 
 DEMAND = {"kind": "demand", "food": "norm", "other": "sub"}
+TIME_USE = {"kind": "time_use", "option": "subsistence"}
 ALLOCATE = {
     "kind": "allocate",
     "granted": [
@@ -84,6 +87,12 @@ def test_demand_action_is_read_from_json() -> None:
     action = parse_action(json.dumps(DEMAND))
     assert action == DemandAction(kind="demand", food=DemandLevel.NORM, other=DemandLevel.SUB)
     assert action.domain is DecisionDomain.DEMAND
+
+
+def test_time_use_action_is_read_from_json() -> None:
+    action = parse_action(json.dumps(TIME_USE))
+    assert action == TimeUseAction(kind="time_use", option=TimeUseOption.SUBSISTENCE)
+    assert action.domain is DecisionDomain.TIME_USE
 
 
 def test_allocation_action_is_read_from_json() -> None:
@@ -138,6 +147,9 @@ INVALID = {
     "priorité inconnue": _with(ALLOCATE, ("structure", "education", "priority"), "girls_first"),
     "palier inconnu": _with(ALLOCATE, ("structure", "tiering"), "lexicographic"),
     "montant accordé": _with(ALLOCATE, ("granted", 0, "food"), 25000),
+    "option inconnue": _with(TIME_USE, ("option",), "migrate"),
+    "heures demandées": _with(TIME_USE, ("hours",), 0.5),
+    "option absente": {"kind": "time_use"},
 }
 
 
@@ -271,6 +283,7 @@ def test_objects_are_closed_and_fully_required() -> None:
 def test_schema_enumerations_follow_the_code() -> None:
     defs = action_json_schema()["$defs"]
     assert defs["DemandLevel"]["enum"] == [level.value for level in DemandLevel]
+    assert defs["TimeUseOption"]["enum"] == [option.value for option in TimeUseOption]
     priority = defs["EducationOwnTier"]["properties"]["priority"]
     assert priority["enum"] == list(PRIORITIES)
 
@@ -301,7 +314,11 @@ def test_each_action_type_belongs_to_one_domain() -> None:
 
 @pytest.mark.parametrize(
     "domain",
-    [d for d in DecisionDomain if d not in (DecisionDomain.DEMAND, DecisionDomain.ALLOCATION)],
+    [
+        d
+        for d in DecisionDomain
+        if d not in (DecisionDomain.DEMAND, DecisionDomain.ALLOCATION, DecisionDomain.TIME_USE)
+    ],
 )
 def test_domains_of_later_phases_have_no_action_yet(domain: DecisionDomain) -> None:
     with pytest.raises(ProtocolError, match="pas d'action"):
@@ -353,6 +370,7 @@ structures = st.one_of(
 )
 actions = st.one_of(
     st.builds(DemandAction, kind=st.just("demand"), food=levels, other=levels),
+    st.builds(TimeUseAction, kind=st.just("time_use"), option=st.sampled_from(TimeUseOption)),
     st.builds(
         AllocationAction,
         kind=st.just("allocate"),
@@ -364,7 +382,7 @@ actions = st.one_of(
 
 @given(actions)
 def test_valid_actions_round_trip_and_conform_to_the_schema(
-    action: DemandAction | AllocationAction,
+    action: DemandAction | AllocationAction | TimeUseAction,
 ) -> None:
     payload = action.model_dump_json()
     assert parse_action(payload) == action

@@ -19,13 +19,19 @@ from dataclasses import replace
 from itertools import cycle, pairwise
 
 import pytest
-from tests.conftest import observed_model, traces_of
+from tests.conftest import keep_time_use, observed_model, traces_of
 
 from family_abm.baseline.rule_mind import RuleMind
 from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.types import DecisionDomain, DeliberationRegime
-from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
+from family_abm.minds.mind import (
+    AllocationSituation,
+    DemandSituation,
+    Mind,
+    Situation,
+    TimeUseSituation,
+)
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     AllocationAction,
@@ -72,6 +78,8 @@ def _changing() -> Callable[[Situation], AnyAction]:
     levels = cycle([NORM, SUB, ASP])
 
     def respond(situation: Situation) -> AnyAction:
+        if isinstance(situation, TimeUseSituation):
+            return keep_time_use(situation)
         if isinstance(situation, DemandSituation):
             level = next(levels)
             return DemandAction(kind="demand", food=level, other=level)

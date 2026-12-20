@@ -165,6 +165,38 @@
         "savings_reserve"
       ],
       "type": "object"
+    },
+    "TimeUseAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "time_use",
+          "type": "string"
+        },
+        "option": {
+          "$ref": "#/$defs/TimeUseOption"
+        }
+      },
+      "required": [
+        "kind",
+        "option"
+      ],
+      "type": "object"
+    },
+    "TimeUseOption": {
+      "enum": [
+        "full",
+        "reduced",
+        "rest",
+        "search",
+        "inactive",
+        "subsistence",
+        "study",
+        "study_work",
+        "drop_out",
+        "light_work"
+      ],
+      "type": "string"
     }
   },
   "additionalProperties": false,
@@ -176,6 +208,9 @@
         },
         {
           "$ref": "#/$defs/AllocationAction"
+        },
+        {
+          "$ref": "#/$defs/TimeUseAction"
         }
       ]
     }

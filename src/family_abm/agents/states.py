@@ -31,6 +31,7 @@ class EconomicState:
     educ_years: float  # années d'études accomplies, 0–20
     enrolled: bool  # inscrit pour l'année scolaire en cours (décision annuelle, SM10)
     hours: float  # offre de travail en fraction d'un temps plein
+    subsistence: bool = False  # travail de subsistance, payé w_sub (SM2 amendé, J79)
     yl: Money = Decimal(0)  # revenu du travail acquis au pas t (encaissé en t+1)
     purse_cached: Money = Decimal(0)  # bourse personnelle (cache du Ledger)
     personal_debt_cached: Money = Decimal(0)  # dette d'études, montant dû (cache du Ledger)

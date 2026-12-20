@@ -4,13 +4,14 @@ Toute l'aléa passe par ``RngStreams`` (règle 8) : le générateur propre de Me
 initialisé avec la seed mais aucune logique n'y tire. La population existe dès la V1
 (N ≥ 1, Annexe C) ; le foyer stylisé du §5.1 en est le cas N = 1.
 
-Lots L1–L4a : foyer stylisé et stocks initiaux (pas −1) ; étape 0 (vieillissement et
-maturation, chocs d'emploi et de santé, encaissements, pensions, transferts reçus) ;
-TEMPS 1 (perception, santé, demande de consommation émise par l'esprit de chaque membre) ;
+Lots L1–L4a et usage du temps du lot L4b : foyer stylisé et stocks initiaux (pas −1) ; étape
+0 (vieillissement et maturation, chocs d'emploi et de santé, encaissements, pensions,
+transferts reçus) ; TEMPS 1 (perception, santé, puis usage du temps et demande de
+consommation émis par l'esprit de chaque membre, T-106, J79) ;
 TEMPS 2 (action ``allocate`` émise par l'esprit du chef, contrôle et exécution par l'exécuteur
 du monde, T-112) ; TEMPS 3 (travail, consommation, consommation publique en nature ``Cg``,
 bourse, finance du foyer) ; invariants I1, I2, I6, I7 à la clôture ; mesure NTA (SM14, SM15)
-et identités I3–I5 (T-105, J78). L'usage du temps et les soins viennent au lot L4b.
+et identités I3–I5 (T-105, J78). Les soins et l'inscription viennent au lot L4b.
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
 (``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne. Il
@@ -30,7 +31,7 @@ from typing import Any, Literal
 import mesa
 
 from family_abm.agents import budget
-from family_abm.agents.household import WORKING, HouseholdAgent, MemberEvent
+from family_abm.agents.household import HouseholdAgent, MemberEvent
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, PhysicalState
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
@@ -44,7 +45,6 @@ from family_abm.core.types import (
     Money,
     NeedKind,
     PersonId,
-    Sector,
     Status,
     Step,
     make_household_id,
@@ -233,7 +233,9 @@ class FamilyModel(mesa.Model):
     def _initial_wage(self, member: MemberSpec, age: float) -> Money:
         """Dernier salaire ``w × heures`` d'un membre occupé à t = 0, base de sa pension s'il
         part à la retraite avant d'avoir travaillé dans la simulation (J50) ; 0 sinon."""
-        if member.status not in WORKING or member.sector is Sector.NONE:
+        if not environment.holds_job(
+            environment.Occupation(member.status, member.sector, member.hours, False)
+        ):
             return q(0)
         params = self.config.economic_params
         wage = environment.monthly_wage(age, member.educ_years, member.sex, member.sector, params)
@@ -280,7 +282,8 @@ class FamilyModel(mesa.Model):
             )
             # 1.2 : dépenses du pas précédent, à ses prix ; constants jusqu'aux scénarios (L6)
             self._log(household, household.update_health(params, config.needs, price))
-            household.decide_demands(config.needs)  # 1.5 ; usage du temps : L4b
+            household.decide_time_use(params)  # 1.5, avant la demande (J79)
+            household.decide_demands(config.needs)  # 1.5
         # dépense de référence du pas, aux prix de base : coussin du chef et de la clôture
         reference = {h.household_id: self.reference_spending(h) for h in self.households}
         for household in self.households:

@@ -4,7 +4,8 @@ Critères d'acceptation :
 - sans plan en vigueur, seul ``no_plan`` ; avec un plan, aucun déclencheur tant que le contexte
   est inchangé et l'échéance non atteinte ;
 - chaque changement d'état d'un membre depuis l'adoption (maladie ou gravité, statut,
-  couverture serrée, niveaux demandés) déclenche, en nommant le membre, dans l'ordre de SM6.3 ;
+  couverture serrée, niveaux demandés, options d'usage du temps ouvertes) déclenche, en nommant
+  le membre, dans l'ordre de SM6.3 ;
 - un état durablement différent de la norme ne déclenche pas s'il était connu à l'adoption ;
 - un contexte dont les membres ont changé est un cas non défini (D-24) ;
 - le régime est une clé de configuration fermée et obligatoire ; ``on_trigger`` exige R actif.
@@ -20,7 +21,7 @@ from hypothesis import strategies as st
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DeliberationRegime, NeedKind, Sector, Status, q
-from family_abm.protocol.actions import DemandAction, DemandLevel
+from family_abm.protocol.actions import DemandAction, DemandLevel, TimeUseOption
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.perception import Percept
 from family_abm.world.triggers import (
@@ -53,8 +54,12 @@ def _state(
     status: Status = Status.EMPLOYED,
     tight: bool = False,
     demand: DemandAction | None = None,
+    options: tuple[TimeUseOption, ...] | None = None,
 ) -> MemberState:
-    return MemberState(person, sick, severity, status, tight, demand)
+    return MemberState(person, sick, severity, status, tight, demand, options)
+
+
+SEARCHING = (TimeUseOption.SEARCH, TimeUseOption.INACTIVE, TimeUseOption.SUBSISTENCE)
 
 
 def _standing(
@@ -91,12 +96,14 @@ def test_the_plan_expires_at_its_expiry_step() -> None:
         ({"status": Status.RETIRED}, TriggerKind.STATUS),
         ({"coverage_tight": True}, TriggerKind.COVERAGE),
         ({"demand": _demand(SUB)}, TriggerKind.DEMAND),
+        # capacité de travail passée sous le seuil : le travail de subsistance se ferme (J79)
+        ({"options": SEARCHING[:2]}, TriggerKind.OPTIONS),
     ],
 )
 def test_each_change_of_a_member_state_triggers_naming_the_member(
     changes: dict[str, object], kind: TriggerKind
 ) -> None:
-    before = (_state(), _state(B, demand=_demand(NORM)))
+    before = (_state(), _state(B, demand=_demand(NORM), options=SEARCHING))
     now = (before[0], replace(before[1], **changes))  # type: ignore[arg-type]
     assert detect(_standing(before), now, 1) == (Trigger(kind=kind, member=B),)
 
@@ -124,10 +131,10 @@ def test_a_state_known_at_adoption_does_not_trigger_again() -> None:
 
 
 def test_triggers_come_in_the_order_of_sm6_3() -> None:
-    before = (_state(), _state(B, demand=_demand(NORM)))
+    before = (_state(), _state(B, demand=_demand(NORM), options=SEARCHING))
     now = (
         _state(sick=True, severity=0.3, tight=True),
-        _state(B, status=Status.UNEMPLOYED, demand=_demand(ASP)),
+        _state(B, status=Status.UNEMPLOYED, demand=_demand(ASP), options=SEARCHING[:2]),
     )
     found = detect(_standing(before, expires_at=1), now, 1)
     assert [(t.kind, t.member) for t in found] == [
@@ -136,6 +143,7 @@ def test_triggers_come_in_the_order_of_sm6_3() -> None:
         (TriggerKind.COVERAGE, A),
         (TriggerKind.STATUS, B),
         (TriggerKind.DEMAND, B),
+        (TriggerKind.OPTIONS, B),
     ]
 
 
@@ -153,6 +161,7 @@ def _states(person: str) -> st.SearchStrategy[MemberState]:
         status=st.sampled_from(list(Status)),
         coverage_tight=st.booleans(),
         demand=st.one_of(st.none(), st.sampled_from([_demand(level) for level in DemandLevel])),
+        options=st.one_of(st.none(), st.sampled_from([SEARCHING, SEARCHING[:2]])),
     )
 
 

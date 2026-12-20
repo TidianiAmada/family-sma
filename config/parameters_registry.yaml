@@ -44,3 +44,5 @@ parameters:
   - { path: economic_params.finance.credit_multiple,          bounds: [1.0, 6.0],       treatment: EXPLORE,   sa: true }
   - { path: economic_params.finance.min_repayment,            bounds: [0.02, 0.1],      treatment: EXPLORE,   sa: true }
   - { path: economic_params.finance.cash_buffer_months,       bounds: [0.5, 3.0],       treatment: EXPLORE,   sa: true }
+  # lot L4b — usage du temps (SM6, J79)
+  - { path: economic_params.time_use.subsistence_wage_ratio, bounds: [0.3, 0.8],       treatment: EXPLORE,   sa: true }

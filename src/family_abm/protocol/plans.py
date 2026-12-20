@@ -38,7 +38,7 @@ class Plan(ActionModel):
 
 
 class TriggerKind(StrEnum):
-    """Motif d'une délibération (SM6.3) : les six premiers, détectés par le monde, dans l'ordre
+    """Motif d'une délibération (SM6.3) : les sept premiers, détectés par le monde, dans l'ordre
     où il les rapporte ; ``member`` n'est jamais détecté, seulement remis au délibérant à la
     place de ``health`` ou ``status`` d'un autre membre (``world.triggers.delivered``)."""
 
@@ -48,6 +48,7 @@ class TriggerKind(StrEnum):
     STATUS = "status"  # statut d'activité d'un membre différent (emploi, retraite)
     COVERAGE = "coverage"  # part servie d'un membre passée de l'autre côté du seuil de SM5
     DEMAND = "demand"  # niveaux demandés par un membre différents (allocation seulement)
+    OPTIONS = "options"  # options d'usage du temps ouvertes différentes (usage du temps, J79)
     MEMBER = "member"  # santé ou statut d'un autre membre, cause hors de la vue (J72 (3))
 
 
@@ -57,6 +58,7 @@ MEMBER_TRIGGERS = frozenset(
         TriggerKind.STATUS,
         TriggerKind.COVERAGE,
         TriggerKind.DEMAND,
+        TriggerKind.OPTIONS,
         TriggerKind.MEMBER,
     }
 )

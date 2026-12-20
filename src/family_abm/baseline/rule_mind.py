@@ -6,6 +6,9 @@ règle (SM16). Le témoin délibère quand le monde le lui demande (SM6.3), chaq
 ``monthly``, aux déclencheurs en régime ``on_trigger`` ; il ne lit ni les déclencheurs ni le plan
 en vigueur, qui est sa décision précédente dans le domaine (J71).
 
+- **Usage du temps** (TEMPS 1.5, avant la demande) : le membre choisit une option parmi celles
+  que le monde lui ouvre, par satisficing sur ses critères d'études, de ration et de santé
+  (``domains.time_use_problem``) ; son statu quo est l'option courante, fait du monde (J79).
 - **Demande** (TEMPS 1.5) : le membre choisit un niveau ℓ ∈ {sub, norm, asp} par satisficing
   sur ses critères de besoin et de retenue (``domains.demand_problem``), et l'émet pour ALIM et
   AUTRES (J67 (2)).
@@ -16,7 +19,9 @@ en vigueur, qui est sa décision précédente dans le domaine (J71).
 
 État propre au témoin, que le monde ne lit pas (règle dure 7), réduit à ce qui lui sert à
 décider : aspirations ``A_k``, fixes en V1 (J41) ; statu quo par domaine, l'option retenue à la
-décision précédente (« norm » pour la première demande, aucun pour la première allocation). Ce
+décision précédente (« norm » pour la première demande, aucun pour la première allocation).
+L'usage du temps n'en a pas : son statu quo est l'option courante de la situation, fait du
+monde, aucun si l'occupation n'en réalise aucune (J79). Ce
 qui explique une décision (SM6, 6. de la v1.0) n'est pas gardé : il part, à chaque délibération,
 dans le collecteur de traces injecté à la construction (``minds.traces``, J72 (2)). Tous les
 tirages viennent du générateur du témoin, le flux ``cognition`` de sa personne (règle dure 8).
@@ -38,9 +43,15 @@ from family_abm.baseline.satisficing import (
 from family_abm.baseline.templates import Outlook, catalogue, compile_template
 from family_abm.config.schemas import AllocationSettings, SimulationConfig
 from family_abm.core.types import DecisionDomain, MindKind, NeedKind
-from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind, Situation
+from family_abm.minds.mind import (
+    AllocationSituation,
+    DemandSituation,
+    Mind,
+    Situation,
+    TimeUseSituation,
+)
 from family_abm.minds.traces import JsonValue, MindTrace, TraceSink
-from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel
+from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel, TimeUseAction
 from family_abm.protocol.plans import Plan
 
 
@@ -78,22 +89,36 @@ class RuleMind(Mind):
         self.status_quo: dict[DecisionDomain, str | None] = {
             DecisionDomain.DEMAND: DemandLevel.NORM.value,
             DecisionDomain.ALLOCATION: None,
-        }
+        }  # usage du temps : sans objet, le statu quo est l'option courante (J79)
 
     def deliberate(self, situation: Situation) -> Plan:
         """Résout le domaine de la situation par satisficing, en inscrit la trace dans le
-        collecteur, en fait le statu quo du domaine, et rend un plan dont l'action est ``demand`` ou
-        ``allocate``.
+        collecteur, en fait le statu quo du domaine (sauf pour l'usage du temps), et rend un
+        plan dont l'action est ``time_use``, ``demand`` ou ``allocate``.
 
         Référence : ODD v2 SM21, SM16 ; v1.0 SM6, SM10.
         """
         match situation:
+            case TimeUseSituation():
+                return Plan(action=self._time_use(situation))
             case DemandSituation():
                 return Plan(action=self._demand(situation))
             case AllocationSituation():
                 return Plan(action=self._allocate(situation))
             case unreachable:
                 assert_never(unreachable)
+
+    def _time_use(self, situation: TimeUseSituation) -> TimeUseAction:
+        problem = domains.time_use_problem(
+            situation.percept,
+            aspiration=self.aspiration,
+            menu=situation.menu,
+            pooling=situation.pooling,
+            household_requirements=situation.household_requirements,
+            reference_health=situation.reference_health,
+        )
+        option = self._decide(problem, situation).choice
+        return TimeUseAction(kind="time_use", option=option)
 
     def _demand(self, situation: DemandSituation) -> DemandAction:
         problem = domains.demand_problem(
@@ -135,7 +160,8 @@ class RuleMind(Mind):
 
     def _decide[T](self, problem: DecisionProblem[T], situation: Situation) -> Decision[T]:
         """Satisficing avec le profil d'échafaudage du décideur, dans son générateur ; la trace
-        part dans le collecteur, et l'option retenue devient le statu quo du domaine."""
+        part dans le collecteur, et l'option retenue devient le statu quo du domaine, sauf pour
+        l'usage du temps, dont le statu quo est l'option courante de la situation (J79)."""
         profile = EffectiveCognitiveProfile.from_profile(situation.scaffold)
         decision = satisfice(problem, profile, self._rng)
         percept = situation.percept
@@ -150,7 +176,8 @@ class RuleMind(Mind):
                 detail=_detail(problem, profile, decision),
             )
         )
-        self.status_quo[problem.domain] = decision.label
+        if problem.domain in self.status_quo:  # pas l'usage du temps (J79)
+            self.status_quo[problem.domain] = decision.label
         return decision
 
 

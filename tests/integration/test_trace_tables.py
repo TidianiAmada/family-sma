@@ -146,4 +146,7 @@ def test_a_failing_step_still_hands_over_its_traces(baseline_config: SimulationC
         model.step()
     (collected,) = seen
     assert collected.step == 0 and model.step_index == 0
-    assert [t.person_id for t in collected.traces] == [p.person_id for p in members[:-1]]
+    # l'usage du temps des adultes (J79), puis la demande des cinq premiers membres
+    adults = [p.person_id for p in members if p.age_years >= 18]
+    expected = adults + [p.person_id for p in members[:-1]]
+    assert [t.person_id for t in collected.traces] == expected

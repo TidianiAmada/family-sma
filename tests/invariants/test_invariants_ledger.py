@@ -10,14 +10,16 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from tests.conftest import CONFIG_DIR
+from tests.conftest import CONFIG_DIR, keep_time_use
 
 from family_abm.config.loader import load_config
 from family_abm.core.errors import InvariantViolation
 from family_abm.core.types import NeedKind, q
+from family_abm.minds.mind import Mind, Situation, TimeUseSituation
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
 from family_abm.nta.invariants import InvariantChecker
+from family_abm.protocol.plans import Plan
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.executor import accrue_labor_income
 from family_abm.world.ledger import Ledger
@@ -392,6 +394,18 @@ def test_healthy_step_with_debt_interest_repayment_and_transfers() -> None:
     assert household.member(ELDEST).econ.personal_debt_cached == before["study"] + q(900) - q(1500)
 
 
+class _Resting(Mind):
+    """Garde l'occupation courante (sans heure : aucun salaire) et délègue le reste."""
+
+    def __init__(self, inner: Mind) -> None:
+        self._inner = inner
+
+    def deliberate(self, situation: Situation) -> Plan:
+        if isinstance(situation, TimeUseSituation):
+            return Plan(action=keep_time_use(situation))
+        return self._inner.deliberate(situation)
+
+
 def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path: Path) -> None:
     gates = tmp_path / "GATES.md"
     gates.write_text("gate_v1: passed\n", encoding="utf-8")
@@ -412,6 +426,8 @@ def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path
 
     model = FamilyModel(config, on_phase=on_phase)
     holder.append(model)
+    mother = model.households[0].member(MOTHER)
+    mother.mind = _Resting(mother.mind)  # au repos tout le run (J79)
     assert not model.invariants.every_step
     model.run()  # aucune fausse alerte malgré des flux à chaque pas non vérifié
     to_purse = [

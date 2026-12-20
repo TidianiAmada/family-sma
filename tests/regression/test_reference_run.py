@@ -20,6 +20,14 @@ T-105 (J78, ``GOLDEN:``) : le monde écrit désormais ``Cg`` au Ledger (ÉTAT �
 par pas), d'où 4 029 écritures au lieu de 1 869 ; hors de ces écritures, le Ledger est celui
 d'avant au bit près, et l'empreinte des décisions n'a pas changé
 (``tests/integration/test_model_public.py``).
+
+T-106 (J79, ``GOLDEN:``) : chaque membre à qui une option est ouverte décide de son usage du
+temps au TEMPS 1.5, avant sa demande (le père, la mère et l'aîné du foyer stylisé : 720
+décisions ``time_use``, d'où 2 400 décisions au lieu de 1 680). Le travail de subsistance
+(``w_sub``) et les heures choisies changent les revenus du travail, donc tout ce qui en dépend :
+5 249 écritures au lieu de 4 029 (revenu du travail 238 → 509, encaissements 312 → 852,
+consommation privée 324 → 636, allocations 222 → 264, charges de logement 184 → 232 ; ``Cg``
+inchangé, 2 160). Les décisions de demande et d'allocation changent avec les revenus.
 """
 
 import hashlib
@@ -32,10 +40,10 @@ from family_abm.core.types import MindKind
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
 
-REFERENCE_ENTRIES = 4029
-REFERENCE_SHA256 = "c1970d7d360d108b5aa85be4420edc37239496fa8f09bf2bb6cd4fe6915c1677"
-REFERENCE_DECISIONS = 1680  # 240 pas × (6 demandes + 1 allocation)
-DECISIONS_SHA256 = "504aa06ab61185c808de7988a6b6a07772a992a504368dd3ef12ca4cb0770631"
+REFERENCE_ENTRIES = 5249
+REFERENCE_SHA256 = "85a92a8b694c35bab58bf220f1272e9e1b21190ac19138e079494d48a67893d5"
+REFERENCE_DECISIONS = 2400  # 240 pas × (3 usages du temps + 6 demandes + 1 allocation)
+DECISIONS_SHA256 = "31d64c1d4144f5d631963acbd67f38d5e42d196f676035b47e3524b0ee91c937"
 
 
 @pytest.fixture(scope="module")

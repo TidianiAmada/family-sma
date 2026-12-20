@@ -30,6 +30,12 @@ labour:                          # transitions mensuelles, flux « labour »
     - { sex: F, age: [60, 121], educ_years: [0, 6],  employment_rate: 0.25, informal_share: 0.99 }
     - { sex: F, age: [60, 121], educ_years: [6, 21], employment_rate: 0.20, informal_share: 0.95 }
 
+time_use:                        # usage du temps (ODD v1.0 SM2, SM6 ; v2 SM6.1 ; J79)
+  hours: { full: 1.0, reduced: 0.5, subsistence: 1.0, study_work: 0.5, drop_out: 1.0, light_work: 0.5 }   # v1.0 SM6, sauf subsistence (J79 (5))
+  subsistence_wage_ratio: 0.5    # ω_sub : w_sub = ω_sub × w_inf — PLACEHOLDER, exploré (J79 (3))
+  subsistence_min_capacity: 0.3  # travail sans recherche ouvert si wc > 0,3 (ODD v1.0 SM2)
+  student_decision_age: 18       # un étudiant décide de son usage du temps à partir de 18 ans (ODD v1.0 SM6)
+
 retirement:
   formal_age: 60                 # âge légal, régime général [À VÉRIFIER] (ODD §6)
   pension_rate: 0.5              # τ_pens — DIRECT attendu ; provisoire
@@ -102,3 +108,30 @@ provenance_by_path:
   earnings.school_start_age:
     provenance: FIX_LIT
     source: "ODD SM2 : exp = max(0, a − educ − 6)"
+  time_use.hours.full:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : occupé, plein temps 1,0"
+  time_use.hours.reduced:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : occupé, temps réduit 0,5"
+  time_use.hours.study_work:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : étudiant, étudier + travailler 0,5"
+  time_use.hours.drop_out:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : étudiant, travailler 1,0 (abandon)"
+  time_use.hours.light_work:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : retraité, petit travail 0,5"
+  time_use.hours.subsistence:
+    provenance: PLACEHOLDER
+    source: "heures du travail de subsistance d'un chômeur ou d'un inactif : la v1.0 (SM2, SM6, PL2) n'en donne pas ; plein temps proposé (ODD v2 SM6.1 ; J79 (5), à valider)"
+  time_use.subsistence_wage_ratio:
+    provenance: PLACEHOLDER
+    source: "ω_sub : w_sub = ω_sub × w_inf (ODD v1.0 SM2, PL2 ; J79 (3)) ; valeur provisoire, source à chercher (EHCVM, ANSD, BIT)"
+  time_use.subsistence_min_capacity:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM2 et SM6 : emploi de subsistance et petit travail du retraité accessibles si wc > 0,3"
+  time_use.student_decision_age:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : l'étudiant décide de son usage du temps à partir de 18 ans"

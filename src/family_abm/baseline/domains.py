@@ -1,8 +1,21 @@
 """Domaines de décision du témoin ``RuleMind`` : options, critères et évaluation sous
 anticipations (ODD v1.0 SM6, SM10 ; v2 SM21).
 
-Demande de consommation (chaque membre) et allocation du foyer (le chef). L'usage du temps et
-le recours aux soins suivent au lot L4b.
+Usage du temps et demande de consommation (chaque membre), allocation du foyer (le chef). Le
+recours aux soins et l'inscription suivent au lot L4b.
+
+**Usage du temps** (J79). Le membre choisit une option parmi celles que le menu chiffré de sa
+situation lui ouvre (``world.environment.TimeUseMenu``). Critères, dans l'ordre : pour un
+étudiant ``C_études``, ``C_ration``, ``C_santé`` ; pour les autres ``C_ration``, ``C_santé`` :
+
+- ``C_ration`` : ``ρ̂(o) = min(1, max(0, ρ_last + π_i·Δyl(o)/D̄_foyer)) ≥ A_ALIM``, part
+  servie anticipée, bornée à [0, 1] ;
+- ``C_santé`` : ``h / h*(a) ≥ A_h``, identique pour toutes les options (la santé ne dépend
+  pas des heures, SM3) ;
+- ``C_études`` : l'option poursuit les études (1) ou non (0), seuil 1.
+
+Statu quo : l'option courante, fait du monde. Option la plus gratifiante : celle de moindre
+effort, sans travail ni recherche (``rest``, ``inactive``, ``study``).
 
 **Demande de consommation.** Le témoin choisit un seul niveau ℓ ∈ {sub = φ_sub ; norm = 1 ;
 asp = 1 + α_asp} et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; SANTÉ et EDUC sont
@@ -38,14 +51,92 @@ from family_abm.baseline.templates import (
     project,
 )
 from family_abm.config.schemas import AllocationSettings, HeadCriterion
-from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, q
-from family_abm.protocol.actions import DemandLevel
+from family_abm.core.errors import DecisionError
+from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, Status, q
+from family_abm.protocol.actions import DemandLevel, TimeUseOption
 from family_abm.world import needs as needs_model
 from family_abm.world.allocation import AllocationParams, MemberDemand, Tiers, tiers
+from family_abm.world.environment import TimeUseMenu
 from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import Percept
 
 ZERO = Decimal(0)
+LEAST_EFFORT = (TimeUseOption.REST, TimeUseOption.INACTIVE, TimeUseOption.STUDY)
+"""Options sans travail ni recherche : les plus gratifiantes immédiatement (v1.0 SM6, 1.)."""
+
+# --- usage du temps
+
+
+def time_use_problem(
+    percept: Percept,
+    *,
+    aspiration: Mapping[NeedKind, float],
+    menu: TimeUseMenu,
+    pooling: float,
+    household_requirements: Money,
+    reference_health: float,
+) -> DecisionProblem[TimeUseOption]:
+    """Domaine « usage du temps » d'une personne au TEMPS 1.5, avant sa demande (J79).
+
+    Parameters
+    ----------
+    percept
+        Perception du TEMPS 1.1 : part servie du pas précédent ``ρ_last``, santé ``h``, statut.
+    aspiration
+        Aspirations ``A_k`` du témoin : ``A_ALIM`` pour C_ration, ``A_h`` (SANTÉ) pour C_santé.
+    menu
+        Options ouvertes, revenu anticipé de chacune et de l'option courante (FCFA/mois).
+    pooling
+        ``π_i``, part de son revenu que le membre met en commun.
+    household_requirements
+        ``D̄_foyer``, somme des exigences des membres aux prix du pas (FCFA/mois), > 0.
+    reference_health
+        ``h*(a)``, santé de référence à l'âge du membre, > 0.
+
+    Raises
+    ------
+    DecisionError
+        Menu sans option, ``D̄_foyer`` ou ``h*(a)`` non positif : C_ration ou C_santé ne sont
+        pas définis (⚑ J79 (e) pour h*(a) = 0).
+
+    Référence : ODD v2 SM21 ; v1.0 SM6.
+    """
+    where = f"{percept.person_id} au pas {percept.step}"
+    if not menu.entries:
+        raise DecisionError(f"{where} : usage du temps sans option ouverte")
+    if household_requirements <= 0 or reference_health <= 0:
+        raise DecisionError(
+            f"{where} : exigences du foyer {household_requirements} ou santé de référence"
+            f" {reference_health} non positives, C_ration ou C_santé non définis"
+        )
+    studying = percept.status in (Status.STUDENT, Status.STUDENT_WORKER)  # C_études d'abord
+    criteria = [Criterion("studies", 1.0)] if studying else []
+    criteria += [
+        Criterion("ration", aspiration[NeedKind.FOOD]),
+        Criterion("health", aspiration[NeedKind.HEALTH]),
+    ]
+    entries = {entry.option: entry for entry in menu.entries}
+    relative_health = percept.health / reference_health
+
+    def evaluate(option: TimeUseOption, months: int) -> list[Sequence[float]]:
+        entry = entries[option]
+        gain = pooling * float((entry.income - menu.current_income) / household_requirements)
+        values = [min(1.0, max(0.0, percept.ration_ratio + gain)), relative_health]
+        if studying:
+            values.insert(0, 1.0 if entry.studying else 0.0)
+        return [values] * months
+
+    current = menu.current
+    return DecisionProblem(
+        domain=DecisionDomain.TIME_USE,
+        options=menu.options,
+        label=lambda option: option.value,
+        criteria=tuple(criteria),
+        evaluate=evaluate,
+        most_gratifying=tuple(o.value for o in menu.options if o in LEAST_EFFORT),
+        status_quo=None if current is None else current.value,
+    )
+
 
 # --- demande de consommation
 

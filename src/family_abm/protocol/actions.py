@@ -10,7 +10,9 @@ du foyer.
 - ``demand`` (domaine « demande ») : un niveau pour ALIM et un pour AUTRES ;
 - ``allocate`` (domaine « allocation », le chef) : niveau accordé à chaque membre pour ALIM et
   AUTRES, et structure d'allocation. Le témoin y compile ses gabarits G1–G6 (J64 (1) tranché
-  par J67, option (b)).
+  par J67, option (b)) ;
+- ``time_use`` (domaine « usage du temps ») : une option parmi celles que le statut du membre
+  lui ouvre (ODD v1.0 SM6 ; J79). Les heures et le salaire de l'option sont lus par le monde.
 
 Le schéma JSON exporté (``action_json_schema``) est structurel : ni titre ni description,
 puisqu'il vient de ``src/`` (règle dure 3) ; le sens des champs, pour le modèle de langage,
@@ -36,6 +38,22 @@ class DemandLevel(StrEnum):
     SUB = "sub"
     NORM = "norm"
     ASP = "asp"
+
+
+class TimeUseOption(StrEnum):
+    """Option d'usage du temps (ODD v1.0 SM6 ; v2 SM6.1 ; J79). Les options ouvertes dépendent
+    du statut du membre ; heures et salaire sont des faits du monde (``economic_params``)."""
+
+    FULL = "full"  # occupé : plein temps
+    REDUCED = "reduced"  # occupé : temps réduit
+    REST = "rest"  # occupé ou retraité : aucune heure
+    SEARCH = "search"  # chômeur ou inactif : chercher un emploi
+    INACTIVE = "inactive"  # chômeur ou inactif : ne pas chercher
+    SUBSISTENCE = "subsistence"  # chômeur ou inactif : chercher et travailler à la subsistance
+    STUDY = "study"  # étudiant : étudier
+    STUDY_WORK = "study_work"  # étudiant : étudier et travailler
+    DROP_OUT = "drop_out"  # étudiant : abandonner pour travailler, puis chercher
+    LIGHT_WORK = "light_work"  # retraité : petit travail
 
 
 class ActionModel(BaseModel):
@@ -141,7 +159,17 @@ class AllocationAction(DomainAction):
         return self
 
 
-AnyAction = DemandAction | AllocationAction
+class TimeUseAction(DomainAction):
+    """Usage du temps d'un membre (TEMPS 1.5, avant la demande) : une option ; l'exécuteur
+    refuse une option que le statut du membre ne lui ouvre pas (ODD v2 SM6.1, SM6.2)."""
+
+    domain: ClassVar[DecisionDomain] = DecisionDomain.TIME_USE
+
+    kind: Literal["time_use"]
+    option: TimeUseOption
+
+
+AnyAction = DemandAction | AllocationAction | TimeUseAction
 """Une action, quel que soit son domaine ; seule liste des types d'action, que ``Action`` et
 ``ACTION_TYPES`` reprennent."""
 
@@ -169,6 +197,7 @@ class RefusalCode(StrEnum):
     MEMBER_UNKNOWN = "member_unknown"  # identifiant hors du foyer
     MEMBER_MISSING = "member_missing"  # membre du foyer absent de ``granted``
     ABOVE_DEMAND = "above_demand"  # niveau accordé au-dessus du niveau demandé
+    OPTION_UNAVAILABLE = "option_unavailable"  # option d'usage du temps fermée au membre
 
 
 class Refusal(BaseModel):

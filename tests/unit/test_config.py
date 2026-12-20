@@ -120,6 +120,26 @@ def test_nta_conventions_are_complete_and_positive(
         NTAConventions(**fields)
 
 
+@pytest.mark.parametrize(
+    ("path", "value", "fragment"),
+    [
+        ("economic_params.time_use.hours.reduced", 1.0, "0 < reduced"),
+        ("economic_params.time_use.hours.reduced", 0.0, "0 < reduced"),
+        ("economic_params.time_use.hours.full", 0.4, "0 < reduced"),
+        ("economic_params.time_use.hours.subsistence", 0.0, "subsistence"),
+        ("economic_params.time_use.hours.light_work", 0.0, "light_work"),
+        ("economic_params.time_use.subsistence_wage_ratio", 1.5, "subsistence_wage_ratio"),
+    ],
+)
+def test_time_use_hours_keep_the_options_distinguishable(
+    path: str, value: float, fragment: str
+) -> None:
+    """J79 : l'option courante se lit dans les heures ; des heures confondues la rendraient
+    fausse (temps plein lu comme temps réduit, petit travail lu comme repos)."""
+    with pytest.raises(ConfigError, match=fragment):
+        load_config(CONFIG_DIR, {path: value})
+
+
 def test_duplicate_member_keys_are_refused() -> None:
     with pytest.raises(ConfigError, match="doublons"):
         load_config(CONFIG_DIR, {"household.stylized.members.1.key": "father"})

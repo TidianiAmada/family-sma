@@ -1,7 +1,9 @@
 """Exécuteur du monde : seul module qui écrit au Ledger (ODD v2 SM6.2 ; règle dure 4 ; J69).
 
-Il traduit les actions des esprits : la demande de chaque membre au TEMPS 1.5 en montants,
-sans écriture (``execute_demand``) ; l'allocation du chef au TEMPS 2 en écritures
+Il traduit les actions des esprits : l'usage du temps de chaque membre au TEMPS 1.5 en
+occupation, sans écriture (``execute_time_use`` : contrôle et refus motivé, puis issue de
+l'option ; le revenu en est acquis au TEMPS 3) ; la demande de chaque membre au TEMPS 1.5 en
+montants, sans écriture (``execute_demand``) ; l'allocation du chef au TEMPS 2 en écritures
 (``execute_allocate`` : contrôle et refus motivés, cibles, calcul, écritures, dans cet ordre et
 en un seul appel) ; la consommation des demandes au TEMPS 3. Il passe aussi les écritures des
 processus du monde, dont les montants viennent de leurs sous-modèles : stocks initiaux (§5.1),
@@ -18,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
 
-from family_abm.config.schemas import Finance, Needs
+from family_abm.config.schemas import EconomicParams, Finance, Needs
 from family_abm.core.errors import AllocationError, LedgerError
 from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step, q
 from family_abm.protocol.actions import (
@@ -27,6 +29,7 @@ from family_abm.protocol.actions import (
     DemandLevel,
     Refusal,
     RefusalCode,
+    TimeUseAction,
 )
 from family_abm.world.accounts import OPENING_STEP, AccountId, AccountKind, FlowCategory
 from family_abm.world.allocation import (
@@ -39,6 +42,12 @@ from family_abm.world.allocation import (
     MonthAllocation,
     allocate_month,
     member_demand,
+)
+from family_abm.world.environment import (
+    Occupation,
+    TimeUseOutcome,
+    time_use_options,
+    time_use_outcome,
 )
 from family_abm.world.finance import owed
 from family_abm.world.ledger import Ledger
@@ -324,6 +333,49 @@ def provide_public_services(
             need=need,
             beneficiary=person_id,
         )
+
+
+# --- TEMPS 1.5 : l'action « time_use » (SM6.1, SM6.2 ; J79)
+
+
+@dataclass(frozen=True, slots=True)
+class TimeUseExecution:
+    """Résultat de l'action ``time_use`` : ses refus motivés et, si elle est acceptée, l'issue
+    de l'option (nouvelle occupation, fin de l'inscription)."""
+
+    refusals: tuple[Refusal, ...]
+    outcome: TimeUseOutcome | None  # None si l'action est refusée
+
+
+def execute_time_use(
+    action: TimeUseAction,
+    *,
+    emitter: PersonId,
+    occupation: Occupation,
+    age_years: float,
+    work_capacity: float,
+    params: EconomicParams,
+) -> TimeUseExecution:
+    """Contrôle puis traduit l'usage du temps d'un membre (SM6.1, SM6.2), sans écriture : le
+    revenu de l'occupation est acquis au TEMPS 3 (``accrue_labor_income``).
+
+    L'exécuteur calcule lui-même les options ouvertes (``environment.time_use_options``, à
+    l'âge et à la capacité de travail wc du pas) : une option que le statut, l'âge ou la
+    capacité du membre ne lui ouvre pas est refusée avec le motif ``option_unavailable`` ;
+    l'appelant en fait une erreur dure en phase 1.
+
+    Référence : ODD v2 SM6.2 ; J79.
+    """
+    options = time_use_options(
+        occupation, age_years=age_years, work_capacity=work_capacity, params=params
+    )
+    if action.option not in options:
+        refusal = Refusal(
+            domain=action.domain, code=RefusalCode.OPTION_UNAVAILABLE, members=(emitter,)
+        )
+        return TimeUseExecution((refusal,), None)
+    outcome = time_use_outcome(action.option, occupation, params.time_use)
+    return TimeUseExecution((), outcome)
 
 
 # --- TEMPS 1.5 : l'action « demand » (SM6.1)

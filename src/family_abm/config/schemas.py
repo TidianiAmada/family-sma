@@ -556,9 +556,55 @@ class PublicInKind(ConfigModel):
         return self
 
 
+class TimeUseHours(ConfigModel):
+    """Heures, en fraction d'un temps plein, des options d'usage du temps qui font travailler
+    (ODD v1.0 SM6 ; v2 SM6.1) ; les autres options ne font travailler aucune heure."""
+
+    full: Share
+    reduced: Share
+    subsistence: Share
+    study_work: Share
+    drop_out: Share
+    light_work: Share
+
+    @model_validator(mode="after")
+    def _options_are_distinguishable(self) -> Self:
+        """L'option courante d'une personne se lit dans ses heures (``current_time_use``) :
+        ``0 < reduced < full``, sans quoi temps plein, temps réduit et repos se confondent ; une
+        option qui fait travailler a des heures, sans quoi elle se confond avec le repos."""
+        if not 0 < self.reduced < self.full:
+            raise ValueError(f"heures : il faut 0 < reduced ({self.reduced}) < full ({self.full})")
+        working = {
+            "subsistence": self.subsistence,
+            "study_work": self.study_work,
+            "drop_out": self.drop_out,
+            "light_work": self.light_work,
+        }
+        idle = [name for name, hours in working.items() if hours <= 0]
+        if idle:
+            raise ValueError(f"heures nulles pour des options qui font travailler : {idle}")
+        if self.drop_out != self.subsistence:
+            # l'étudiant qui abandonne devient chômeur au travail de subsistance : relu dans
+            # son état, c'est l'option ``subsistence``, qui doit avoir les mêmes heures (J79)
+            raise ValueError(
+                f"heures : drop_out ({self.drop_out}) doit valoir subsistence ({self.subsistence})"
+            )
+        return self
+
+
+class TimeUse(ConfigModel):
+    """Usage du temps (ODD v1.0 SM2, SM6 ; v2 SM6.1, SM6.2 ; J79) : faits du monde."""
+
+    hours: TimeUseHours
+    subsistence_wage_ratio: Share  # ω_sub : w_sub = ω_sub × w_inf (PLACEHOLDER, J79 (3))
+    subsistence_min_capacity: Share  # travail de subsistance ouvert si wc > ce seuil (SM2)
+    student_decision_age: Age  # un étudiant décide de son usage du temps à partir de cet âge
+
+
 class EconomicParams(ConfigModel):
     earnings: Earnings
     labour: Labour
+    time_use: TimeUse  # usage du temps (SM6, J79)
     retirement: Retirement
     health: HealthParams
     remittances: Remittances

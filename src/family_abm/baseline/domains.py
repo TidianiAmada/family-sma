@@ -1,8 +1,8 @@
 """Domaines de décision du témoin ``RuleMind`` : options, critères et évaluation sous
 anticipations (ODD v1.0 SM6, SM10 ; v2 SM21).
 
-Usage du temps et demande de consommation (chaque membre), allocation du foyer (le chef). Le
-recours aux soins et l'inscription suivent au lot L4b.
+Usage du temps et demande de consommation (chaque membre), recours aux soins (le malade
+majeur, le chef pour un mineur), allocation du foyer (le chef). L'inscription suit au lot L4b.
 
 **Usage du temps** (J79). Le membre choisit une option parmi celles que le menu chiffré de sa
 situation lui ouvre (``world.environment.TimeUseMenu``). Critères, dans l'ordre : pour un
@@ -30,6 +30,17 @@ J72 (4)). Critères, dans l'ordre :
   chef) ⇒ demande totale ≤ ``θ_ret × trésorerie / nombre de membres`` ; signal « serré » ⇒
   demande totale ≤ ``θ_ret × Σ r_k`` ; signal « normal » ⇒ satisfait (J53).
 
+**Recours aux soins** (J80). Le décideur choisit, pour un malade, ``seek`` ou ``postpone``
+dans le menu chiffré de sa situation (``world.health.CareMenu``). Critères, dans l'ordre :
+
+- ``C_santé`` : ``h'(o) / h*(a) ≥ A_h``, santé du malade projetée au mois suivant avec l'option,
+  rapportée à sa santé de référence ; ``A_h`` est l'aspiration SANTÉ du décideur ;
+- ``C_retenue`` (à partir de l'âge où ``θ_ret`` est défini) : demande totale du malade avec
+  l'option ≤ plafond de la retenue du décideur, celui de la demande.
+
+Statu quo : l'option retenue à la décision précédente des soins de ce malade (donné par
+l'esprit). Option la plus gratifiante : ``seek``, la plus forte consommation au pas.
+
 **Allocation (chef).** Options : gabarits G1–G6 × ``education_priority``. Le chef rejoue le
 gabarit compilé sur son horizon (``baseline.templates.project``) et lit, chaque mois projeté :
 C1 couverture vitale ``min_i``, C2 part des coûts EDUC couverte, C3 dette /
@@ -53,10 +64,11 @@ from family_abm.baseline.templates import (
 from family_abm.config.schemas import AllocationSettings, HeadCriterion
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, Status, q
-from family_abm.protocol.actions import DemandLevel, TimeUseOption
+from family_abm.protocol.actions import CareOption, DemandLevel, TimeUseOption
 from family_abm.world import needs as needs_model
 from family_abm.world.allocation import AllocationParams, MemberDemand, Tiers, tiers
 from family_abm.world.environment import TimeUseMenu
+from family_abm.world.health import CareMenu
 from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import Percept
 
@@ -167,7 +179,7 @@ def demand_problem(
     expected_ratio = percept.ration_ratio
     cap = restraint_cap(percept, restraint, n_members)
     criteria = [Criterion(f"need_{k.value}", aspiration[k]) for k in needs_model.SCALED_NEEDS]
-    restrained = restraint is not None  # θ_ret n'est défini qu'à partir de 12 ans
+    restrained = restraint is not None  # θ_ret : défini à partir de l'âge que fixe le calendrier
     if restrained:
         criteria.append(Criterion("restraint", 1.0, at_most=True))
 
@@ -186,6 +198,72 @@ def demand_problem(
         criteria=tuple(criteria),
         evaluate=evaluate,
         most_gratifying=(DemandLevel.ASP.value,),
+        status_quo=status_quo,
+    )
+
+
+# --- recours aux soins (J80)
+
+
+def care_problem(
+    percept: Percept,
+    *,
+    aspiration: Mapping[NeedKind, float],
+    restraint: float | None,
+    n_members: int,
+    menu: CareMenu,
+    status_quo: str | None,
+) -> DecisionProblem[CareOption]:
+    """Domaine « recours aux soins » au TEMPS 1.5, après la demande (J80).
+
+    Parameters
+    ----------
+    percept
+        Perception du TEMPS 1.1 du décideur : le malade majeur, ou le chef pour un mineur.
+    aspiration
+        Aspirations ``A_k`` du décideur : ``A_h`` (SANTÉ) pour C_santé.
+    restraint
+        ``θ_ret`` du décideur à son âge ; None avant l'âge où il est défini (pas de C_retenue).
+    n_members
+        Taille du foyer, dénominateur de la part équitable du budget perçu.
+    menu
+        Menu chiffré des soins du malade : demande et santé projetée de chaque option.
+    status_quo
+        Option retenue à la décision précédente des soins de ce malade ; None avant.
+
+    Raises
+    ------
+    DecisionError
+        Santé de référence ``h*(a)`` non positive : C_santé n'est pas défini (⚑ J79 (e)).
+
+    Référence : ODD v2 SM21 ; v1.0 SM6.
+    """
+    if menu.reference_health <= 0:
+        raise DecisionError(
+            f"{percept.person_id} au pas {percept.step} : santé de référence"
+            f" {menu.reference_health} de {menu.patient} non positive, C_santé non défini"
+        )
+    cap = restraint_cap(percept, restraint, n_members)
+    criteria = [Criterion("health", aspiration[NeedKind.HEALTH])]
+    restrained = restraint is not None  # θ_ret : défini à partir de l'âge que fixe le calendrier
+    if restrained:
+        criteria.append(Criterion("restraint", 1.0, at_most=True))
+    entries = {entry.option: entry for entry in menu.entries}
+
+    def evaluate(option: CareOption, months: int) -> list[Sequence[float]]:
+        entry = entries[option]
+        values = [entry.health / menu.reference_health]
+        if restrained:
+            values.append(_ratio(entry.demand.total, cap))
+        return [values] * months
+
+    return DecisionProblem(
+        domain=DecisionDomain.CARE,
+        options=menu.options,
+        label=lambda option: option.value,
+        criteria=tuple(criteria),
+        evaluate=evaluate,
+        most_gratifying=(CareOption.SEEK.value,),
         status_quo=status_quo,
     )
 

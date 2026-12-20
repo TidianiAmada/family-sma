@@ -51,7 +51,7 @@ src/family_abm/
 ├── config/          # chargeur et schémas Pydantic
 ├── world/           # monde déterministe
 │   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2), Cg (SM14, J78) ; usage du temps : options, issues, w_sub, menu chiffré (SM6.1, J79)
-│   ├── health.py        # SM3
+│   ├── health.py        # SM3 ; recours aux soins : santé projetée, menu chiffré (SM6.1, J80)
 │   ├── needs.py         # SM4
 │   ├── perception.py    # filtre par âge et rôle (SM5)
 │   ├── executor.py      # exécution des actions et des plans, refus motivés (SM6)
@@ -157,7 +157,7 @@ kaggle/
 - Points ouverts de J70 et J71 (J72) : `aspiration_init` hors des situations (T-117) ; faits du monde dans la situation (T-116) ; collecteur de traces et de plans (T-115) ; tests des règles dures 1 et 3 (T-119) ; commande `run` (T-118) ; personas et fiches de conception à jour (T-104).
 - Mesure NTA : SM14, SM15, identités I3–I5 et tables `nta_*` (T-105) ; lot L4b : usage du temps (T-106), recours aux soins (T-107), inscription et `educ_years` (T-108) (J73).
 
-**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées : Ledger `85a92a8b…` (5 249 écritures) et décisions `31d64c1d…` (2 400) depuis T-106 (J79, usage du temps ; avant : Ledger `c1970d7d…` depuis T-105, J78, et `8214d6a4…` avant T-105, décisions `504aa06a…`) ; ⚑ T-107 et T-108 en fixeront de nouvelles (J73) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
+**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées : Ledger `e64c49a8…` (5 262 écritures) et décisions `8f493358…` (2 551) depuis T-107 (J80, recours aux soins ; avant : Ledger `85a92a8b…` et décisions `31d64c1d…` depuis T-106, J79 ; Ledger `c1970d7d…` depuis T-105, J78, et `8214d6a4…` avant T-105, décisions `504aa06a…`) ; ⚑ T-108 en fixera de nouvelles (J73) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
 
 ### Phase 2 — Esprit générique et inférence, sans GPU
 
@@ -289,7 +289,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-103 | 0 | `config/hypotheses.yaml` initial et son schéma Pydantic — **fait** |
 | T-105 | 1 | Mesure NTA (J73 (1)) : `nta/accounts.py` (SM14, selon J49), `nta/imputation.py` (SM15), identités I3–I5 dans `nta/invariants.py`, étapes MEASURE et COLLECT du pas, tables `nta_person_steps`, `nta_age_profile`, `nta_transfer_matrix` ; paramètres TVA et `Cg` sourcés (`bibliothecaire`) et soumis à l'auteur ; `Cg` écrit au Ledger par le monde (J78) : trajectoire et décisions inchangées, nouvelle empreinte du Ledger (`GOLDEN:`) — **fait** |
 | T-106 | 1 | Lot L4b, usage du temps (J73 (3)) : heures, recherche d'emploi, emploi de subsistance PL2, abandon des études, petit travail du retraité ; action typée, exécution par le monde, témoin selon la v1.0 SM6 ; nouvelles empreintes (`GOLDEN:`) ; déclencheur `options` (J79) — **fait** |
-| T-107 | 1 | Lot L4b, recours aux soins (J73 (3)) : se soigner ou reporter (seuil A_h, J53 (c)) ; soins des mineurs par décision du chef ; nouvelles empreintes (`GOLDEN:`) |
+| T-107 | 1 | Lot L4b, recours aux soins (J73 (3)) : se soigner ou reporter (seuil A_h, J53 (c)) ; soins des mineurs par décision du chef ; nouvelles empreintes (`GOLDEN:`) (J80) — **fait** |
 | T-108 | 1 | Lot L4b, inscription à la rentrée et `educ_years` (J73 (3) ; SM10, SM11, Q-H) ; nouvelles empreintes (`GOLDEN:`) |
 | T-104 | 1 | Personas `.claude/agents/` et `docs/FICHES_CONCEPTION.md` à jour de l'architecture à agents LLM : plus de `DecisionEngine`, point polymorphe `Mind.deliberate()`, plans, traces (J72 (6b)) ; après T-117, avant la porte de la phase 1 — **fait** (les skills de `.claude/skills/` restent à revoir) |
 | T-110 | 1 | Déplacer les modules économiques vers `world/` — **fait** |

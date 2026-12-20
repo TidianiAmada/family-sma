@@ -21,12 +21,18 @@ Situations de la phase 1, une par domaine de décision qui a une action (SM6.1) 
   son revenu mise en commun, la somme des exigences du foyer et sa santé de référence (J79) ;
 - ``DemandSituation`` (TEMPS 1.5) : la perception du membre, son profil d'échafaudage, la
   taille du foyer et le menu chiffré des niveaux (``world.needs.LevelMenu``) ;
+- ``CareSituation`` (TEMPS 1.5, après la demande) : la perception du décideur, son profil
+  d'échafaudage, la taille du foyer et le menu chiffré des soins d'un malade
+  (``world.health.CareMenu``) : le malade lui-même s'il est majeur, un mineur dont le chef
+  décide sinon (J80) ;
 - ``AllocationSituation`` (TEMPS 2) : la perception du chef, son profil d'échafaudage, ce
   qu'il perçoit pour allouer (``world.perception.AllocationView``) et les conditions
   financières du monde (``world.allocation.FinancialConditions``).
 
 Toutes portent aussi les déclencheurs de la délibération, tels que le délibérant les
-perçoit (``world.triggers.delivered``), et le plan en vigueur du domaine (J71) ; la persona
+perçoit (``world.triggers.delivered``), et le plan en vigueur du domaine (J71) ; chacune dit
+quel membre la décision concerne (``member``) : le délibérant, sauf pour les soins d'un
+mineur (J80). La persona
 s'ajoute en phase 2. Les faits du monde passent par la situation, pour que les deux esprits y
 aient le même accès ; seules les préférences du témoin restent dans sa configuration
 (J72 (4)), et sa connaissance de la mécanique d'allocation lui reste propre (SM21).
@@ -37,10 +43,11 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from family_abm.cognition.maturation import ProfileValues
-from family_abm.core.types import DecisionDomain, Money
+from family_abm.core.types import DecisionDomain, Money, PersonId
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world.allocation import FinancialConditions
 from family_abm.world.environment import TimeUseMenu
+from family_abm.world.health import CareMenu
 from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import AllocationView, Percept
 
@@ -60,6 +67,11 @@ class TimeUseSituation:
     triggers: tuple[Trigger, ...]
     plan: Plan | None
 
+    @property
+    def member(self) -> PersonId:
+        """Membre concerné par la décision : le délibérant (J80)."""
+        return self.percept.person_id
+
 
 @dataclass(frozen=True, slots=True)
 class DemandSituation:
@@ -73,6 +85,31 @@ class DemandSituation:
     menu: LevelMenu  # ce que vaut chaque niveau, calculé par le monde (J72 (4))
     triggers: tuple[Trigger, ...]  # motifs de la délibération, tels que perçus (SM6.3)
     plan: Plan | None  # plan en vigueur du domaine ; None à la première délibération
+
+    @property
+    def member(self) -> PersonId:
+        """Membre concerné par la décision : le délibérant (J80)."""
+        return self.percept.person_id
+
+
+@dataclass(frozen=True, slots=True)
+class CareSituation:
+    """Recours aux soins d'un malade au TEMPS 1.5, après sa demande (domaine ``care``) : le
+    décideur est le malade s'il est majeur, le chef sinon (J80)."""
+
+    domain: ClassVar[DecisionDomain] = DecisionDomain.CARE
+
+    percept: Percept  # perception du décideur
+    scaffold: ProfileValues  # profil d'échafaudage du décideur
+    household_size: int
+    menu: CareMenu  # le malade, sa santé, et ce que vaut chaque option (J72 (4), J80)
+    triggers: tuple[Trigger, ...]  # ceux du malade, tels quels (J80)
+    plan: Plan | None  # plan de soins en vigueur pour ce malade
+
+    @property
+    def member(self) -> PersonId:
+        """Membre concerné par la décision : le malade (J80)."""
+        return self.menu.patient
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +125,13 @@ class AllocationSituation:
     triggers: tuple[Trigger, ...]  # sans la cause hors de la vue du chef (J72 (3))
     plan: Plan | None
 
+    @property
+    def member(self) -> PersonId:
+        """Membre concerné par la décision : le délibérant (J80)."""
+        return self.percept.person_id
 
-type Situation = TimeUseSituation | DemandSituation | AllocationSituation
+
+type Situation = TimeUseSituation | DemandSituation | CareSituation | AllocationSituation
 """Une situation de délibération, quel que soit son domaine."""
 
 
@@ -109,10 +151,10 @@ class Mind(ABC):
         Returns
         -------
         Plan
-            Un plan dont l'action est du domaine de la situation (``time_use``, ``demand`` ou
-            ``allocate`` en phase 1), sans aucun montant (règle dure 4). Le monde l'applique
-            chaque mois jusqu'au déclencheur suivant (SM6.3) ; l'exécuteur contrôle et écrit son
-            action à chaque application (SM6.2).
+            Un plan dont l'action est du domaine de la situation (``time_use``, ``demand``,
+            ``care`` ou ``allocate`` en phase 1), sans aucun montant (règle dure 4). Le monde
+            l'applique chaque mois jusqu'au déclencheur suivant (SM6.3) ; l'exécuteur contrôle et
+            écrit son action à chaque application (SM6.2).
 
         Notes
         -----

@@ -286,6 +286,19 @@ forbidden_modules = [
 ]
 # J78 (5), SM15 : la règle du manuel ne reçoit que les grandeurs d'ImputationInput.
 
+[[tool.importlinter.contracts]]
+id = "C17"
+name = "C17: La demande et l'exécuteur n'importent pas le processus de santé"
+type = "forbidden"
+source_modules = [
+    "family_abm.world.needs",
+    "family_abm.world.allocation",
+    "family_abm.world.executor",
+]
+forbidden_modules = ["family_abm.world.health"]
+# J80 : world.health (SM3 et menu chiffré des soins) importe world.allocation (with_care), qui
+# traduit la demande pour l'exécuteur ; ce contrat fixe le sens et empêche le cycle inverse.
+
 # C5 — Pas d'état global (aucun singleton, aucune variable de module mutable) :
 # non exprimable comme contrat d'import. Vérifié par analyse AST dans tests/architecture/
 # (90 §2.1, T-019).

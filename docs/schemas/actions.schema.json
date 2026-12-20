@@ -32,6 +32,35 @@
       ],
       "type": "object"
     },
+    "CareAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "care",
+          "type": "string"
+        },
+        "member": {
+          "pattern": "^h[0-9]{4,}-p[0-9]+$",
+          "type": "string"
+        },
+        "option": {
+          "$ref": "#/$defs/CareOption"
+        }
+      },
+      "required": [
+        "kind",
+        "member",
+        "option"
+      ],
+      "type": "object"
+    },
+    "CareOption": {
+      "enum": [
+        "seek",
+        "postpone"
+      ],
+      "type": "string"
+    },
     "DemandAction": {
       "additionalProperties": false,
       "properties": {
@@ -208,6 +237,9 @@
     },
     {
       "$ref": "#/$defs/TimeUseAction"
+    },
+    {
+      "$ref": "#/$defs/CareAction"
     }
   ]
 }

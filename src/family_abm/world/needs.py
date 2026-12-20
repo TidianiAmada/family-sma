@@ -1,6 +1,7 @@
 """Besoins, exigences et satisfaction (ODD SM4).
 
-Catégories : ALIM (vital jusqu'au seuil de subsistance), SANTÉ (vital en cas de maladie),
+Catégories : ALIM (vital jusqu'au seuil de subsistance), SANTÉ (vital pour un malade qui se
+soigne, J80),
 EDUC (si inscrit), AUTRES. Le logement et l'énergie forment une charge fixe du foyer
 (``F_house``), payée avant toute allocation.
 
@@ -164,8 +165,8 @@ def vital_part(
     sick: bool,
     config: Needs,
 ) -> dict[NeedKind, Money]:
-    """Part vitale : ``φ_sub·r_ALIM`` (dans la limite du montant ALIM) et, en cas de
-    maladie, la santé (SM4, SM6.1)."""
+    """Part vitale : ``φ_sub·r_ALIM`` (dans la limite du montant ALIM) et, si ``sick``, la
+    santé (SM4, SM6.1). ``sick`` : malade qui ne reporte pas ses soins (J80)."""
     vital = {NeedKind.FOOD: min(amounts[NeedKind.FOOD], subsistence(requirements_of, config))}
     if sick:
         vital[NeedKind.HEALTH] = amounts.get(NeedKind.HEALTH, ZERO_MONEY)

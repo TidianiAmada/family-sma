@@ -12,7 +12,10 @@ du foyer.
   AUTRES, et structure d'allocation. Le témoin y compile ses gabarits G1–G6 (J64 (1) tranché
   par J67, option (b)) ;
 - ``time_use`` (domaine « usage du temps ») : une option parmi celles que le statut du membre
-  lui ouvre (ODD v1.0 SM6 ; J79). Les heures et le salaire de l'option sont lus par le monde.
+  lui ouvre (ODD v1.0 SM6 ; J79). Les heures et le salaire de l'option sont lus par le monde ;
+- ``care`` (domaine « recours aux soins ») : se soigner ou reporter, pour un membre malade, par
+  lui-même s'il est majeur, par le chef sinon (ODD v1.0 SM6 ; J80). Les montants de la demande
+  qui en résultent sont lus par le monde.
 
 Le schéma JSON exporté (``action_json_schema``) est structurel : ni titre ni description,
 puisqu'il vient de ``src/`` (règle dure 3) ; le sens des champs, pour le modèle de langage,
@@ -54,6 +57,14 @@ class TimeUseOption(StrEnum):
     STUDY_WORK = "study_work"  # étudiant : étudier et travailler
     DROP_OUT = "drop_out"  # étudiant : abandonner pour travailler, puis chercher
     LIGHT_WORK = "light_work"  # retraité : petit travail
+
+
+class CareOption(StrEnum):
+    """Option de recours aux soins d'un malade (ODD v1.0 SM6 ; v2 SM6.1 ; J80). Ce qu'elle fait
+    de la demande SANTÉ et de la part vitale est une règle du monde (``world.allocation``)."""
+
+    SEEK = "seek"  # se soigner : soins demandés, dans la part vitale
+    POSTPONE = "postpone"  # reporter : SANTÉ à la routine, hors de la part vitale
 
 
 class ActionModel(BaseModel):
@@ -169,7 +180,19 @@ class TimeUseAction(DomainAction):
     option: TimeUseOption
 
 
-AnyAction = DemandAction | AllocationAction | TimeUseAction
+class CareAction(DomainAction):
+    """Recours aux soins d'un malade (TEMPS 1.5, après la demande) : ``member`` est le malade,
+    l'émetteur lui-même s'il est majeur, un mineur dont le chef décide sinon ; l'exécuteur
+    refuse un membre non malade ou un émetteur non autorisé (ODD v2 SM6.1, SM6.2 ; J80)."""
+
+    domain: ClassVar[DecisionDomain] = DecisionDomain.CARE
+
+    kind: Literal["care"]
+    member: MemberRef
+    option: CareOption
+
+
+AnyAction = DemandAction | AllocationAction | TimeUseAction | CareAction
 """Une action, quel que soit son domaine ; seule liste des types d'action, que ``Action`` et
 ``ACTION_TYPES`` reprennent."""
 
@@ -193,17 +216,22 @@ class ActionPayload(RootModel[Action]):
 class RefusalCode(StrEnum):
     """Motif d'un refus de l'exécuteur."""
 
-    NOT_AUTHORIZED = "not_authorized"  # domaine fermé à l'émetteur
+    NOT_AUTHORIZED = "not_authorized"  # action que l'émetteur ne peut pas décider
     MEMBER_UNKNOWN = "member_unknown"  # identifiant hors du foyer
     MEMBER_MISSING = "member_missing"  # membre du foyer absent de ``granted``
     ABOVE_DEMAND = "above_demand"  # niveau accordé au-dessus du niveau demandé
     OPTION_UNAVAILABLE = "option_unavailable"  # option d'usage du temps fermée au membre
+    NOT_SICK = "not_sick"  # soins décidés pour un membre qui n'est pas perçu malade
 
 
 class Refusal(BaseModel):
     """Refus d'une action valide par l'exécuteur : un motif et les membres en cause, sans
     texte, puisque le retour au modèle de langage est rédigé par les gabarits de prompts
-    (SM18 ; règle dure 3)."""
+    (SM18 ; règle dure 3).
+
+    Membres en cause : pour ``not_authorized``, l'émetteur dans l'usage du temps et
+    l'allocation, mais le malade dans les soins, domaine ouvert au chef pour les mineurs
+    seulement ; pour les autres motifs, les membres que le motif désigne (J80)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 

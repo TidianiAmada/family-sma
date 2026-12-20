@@ -10,7 +10,7 @@ Critères d'acceptation :
 
 import json
 import math
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from types import MappingProxyType
 
 import pytest
@@ -40,6 +40,7 @@ def _trace(person: str = P0, step: int = 0, label: str = "norm") -> MindTrace:
         step=step,
         person_id=person,
         domain=DecisionDomain.DEMAND,
+        member=person,
         mind_kind=MindKind.RULE,
         label=label,
         reason="threshold",
@@ -78,6 +79,20 @@ def test_a_trace_becomes_a_row_of_mind_traces() -> None:
         "k": 2,
         "evaluated": [{"label": "norm", "values": [0.9, "inf"]}],
     }
+    assert row["member"] == P0
+
+
+def test_a_care_trace_names_the_minor_the_head_decides_for() -> None:
+    """J80 : le chef décide des soins d'un mineur ; la ligne nomme le délibérant et le membre
+    concerné, par lesquels elle se joint à la ligne de ``plans``."""
+    trace = replace(_trace(P0, label="seek"), domain=DecisionDomain.CARE, member=P1)
+    (row,) = trace_rows(RUN, StepTraces(step=0, traces=(trace,), plans=()))
+    assert (row["person_id"], row["domain"], row["member"], row["label"]) == (
+        P0,
+        "care",
+        P1,
+        "seek",
+    )
 
 
 def test_a_plan_adopted_at_the_step_becomes_a_row_of_plans() -> None:
@@ -86,6 +101,7 @@ def test_a_plan_adopted_at_the_step_becomes_a_row_of_plans() -> None:
         household_id="h0000",
         person_id=P1,
         domain=DecisionDomain.DEMAND,
+        member=P1,
         adopted_at=5,
         expires_at=8,
         plan=plan,
@@ -100,7 +116,7 @@ def test_a_plan_adopted_at_the_step_becomes_a_row_of_plans() -> None:
         P1,
         "demand",
     )
-    assert row["expires_at"] == 8
+    assert (row["member"], row["expires_at"]) == (P1, 8)
     assert Plan.model_validate_json(str(row["plan"])) == plan
     assert json.loads(str(row["triggers"])) == [
         {"kind": "expired", "member": None},

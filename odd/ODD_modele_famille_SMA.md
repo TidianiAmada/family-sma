@@ -243,7 +243,8 @@ TEMPS 1 — PERCEPTION ET DEMANDE                     (chaque PersonAgent, synch
   1.2  mise à jour de l'état objectif : santé, capacité de travail (SM3)
   1.3  [V2] mise à jour des croyances, rappel mémoire, révision de l'intention (SM7, SM8)
   1.4  [V3] appraisal → émotions → profil effectif modulé (SM16, SM17)
-  1.5  décision satisficing : usage du temps + demandes priorisées (SM6, [V2] SM9)
+  1.5  décision satisficing : usage du temps, demandes priorisées, puis recours aux soins
+       (SM6, [V2] SM9 ; J79, J80)
   →    émission d'une liste de demandes D_i = [(besoin, montant, palier)]
 
 TEMPS 2 — ARBITRAGE DU FOYER                      (chaque HouseholdAgent, indépendant)
@@ -531,7 +532,9 @@ Un même moteur sert **tous** les domaines : usage du temps, demande de consomma
 
 *Usage du temps (Amendement J79, T-106).* Dans C_ration, `ρ_last` est la part servie du pas précédent, `π_i` la part mise en commun du revenu de l'agent, `Δyl(o)` l'écart entre le revenu du travail anticipé de l'option et celui de l'option courante, au salaire du pas, et `D̄_foyer` la somme des exigences des membres aux prix du pas ; la part anticipée est bornée à [0, 1] : `ρ̂(o) = min(1, max(0, ρ_last + π_i·Δyl(o)/D̄_foyer))`. La santé ne dépendant pas des heures (SM3), la projection naïve de C_santé est la même pour toutes les options : le critère, gardé, ne les départage pas. Il n'est pas neutre pour autant : sous `A_h`, aucune option ne passe, et le choix suit le repli lexicographique (5.) au lieu du premier candidat suffisant (ODD v2 SM21 ; ⚑ J79 (f)). Le statu quo est l'option courante, lue dans l'état de l'agent ; l'option la plus gratifiante est celle de moindre effort, sans travail ni recherche (repos, inactif, étudier). Options et effets : ODD v2 SM6.1.
 
-Le seuil `A_h` de **C_santé** est l'aspiration SANTÉ de l'agent, comparée à la santé relative `h / h*(a)`, pour ne pas faire échouer le critère du seul fait du vieillissement *(Amendement J53)*. Jusqu'au domaine « recours aux soins », SANTÉ et EDUC sont demandées à hauteur de l'exigence ; la part vitale d'une demande est `min(demande ALIM, φ_sub·r_ALIM)`, plus la santé en cas de maladie.
+*Recours aux soins (Amendement J80, T-107).* La décision se prend au TEMPS 1.5, après la demande, pour chaque membre perçu malade : par le malade lui-même à partir de 18 ans (`health.care_decision_age`), par le chef avant cet âge, à raison d'une délibération par mineur malade. Reporter réduit pour le mois la demande SANTÉ à la routine `r_routine(a)` et retire la santé de la part vitale ; se soigner garde la demande SANTÉ à hauteur de l'exigence. **C_santé** projette la santé du mois suivant par SM3, sans guérison aléatoire ni malnutrition : `h + γ_care·(h* − h)` pour se soigner, `h − κ_U·gravité` pour reporter, rapportée à `h*(a)` et comparée à `A_h`. **C_retenue** compare la demande totale du malade avec l'option (les niveaux ALIM et AUTRES qu'il vient de demander, plus SANTÉ) au plafond de la demande. Pour un mineur, le chef applique ses propres seuils à la santé et à la demande du mineur. Le statu quo est la décision précédente des soins de ce malade ; l'option la plus gratifiante est « se soigner ». Détails : ODD v2 SM6.1, SM6.2, SM13, SM21.
+
+Le seuil `A_h` de **C_santé** est l'aspiration SANTÉ de l'agent, comparée à la santé relative `h / h*(a)`, pour ne pas faire échouer le critère du seul fait du vieillissement *(Amendement J53)*. SANTÉ et EDUC sont demandées à hauteur de l'exigence, sauf des soins reportés : SANTÉ à la routine *(Amendement J80)* ; la part vitale d'une demande est `min(demande ALIM, φ_sub·r_ALIM)`, plus la santé en cas de maladie, sauf soins reportés.
 
 **Conséquences voulues.**
 - Un agent qui anticipe un rationnement (ρ_last < 1) **sur-demande** pour l'atteindre, ce qui est réaliste et produit la tension sur le budget. Cela ne vaut que pour un rationnement modéré (`ρ̂ ≥ A/(1 + α_asp)`) ; sous un rationnement plus fort, aucun niveau ne passe les critères de besoin et le repli retient le niveau qui passe le plus de critères, souvent « sub » quand C_retenue est actif *(précision J55)*.

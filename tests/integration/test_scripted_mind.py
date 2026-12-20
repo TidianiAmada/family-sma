@@ -6,13 +6,14 @@ et sa situation porte les déclencheurs et le plan en vigueur (SM6.3 ; J71)."""
 from collections.abc import Callable
 
 import pytest
-from tests.conftest import keep_time_use
+from tests.conftest import keep_time_use, seek_care
 
 from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import SCAFFOLD_PARAMETERS, SimulationConfig
 from family_abm.core.errors import AllocationError, DecisionError
 from family_abm.minds.mind import (
     AllocationSituation,
+    CareSituation,
     DemandSituation,
     Mind,
     Situation,
@@ -78,6 +79,8 @@ def _scripted(
             return keep_time_use(situation)
         if isinstance(situation, DemandSituation):
             return _demand(demand)
+        if isinstance(situation, CareSituation):
+            return seek_care(situation)
         return allocate(situation)
 
     return respond
@@ -108,7 +111,8 @@ def test_the_household_runs_with_another_mind(baseline_config: SimulationConfig)
         uses = [s for s in seen if isinstance(s, TimeUseSituation)]
         # usage du temps : le père, la mère et l'aîné (21 ans), pas l'élève ni les enfants
         assert len(uses) == (3 if person.age_years >= 18 else 0)
-        assert len(seen) - len(uses) == 3 + (3 if minds[person.person_id] is head else 0)
+        others = [s for s in seen if not isinstance(s, (TimeUseSituation, CareSituation))]
+        assert len(others) == 3 + (3 if minds[person.person_id] is head else 0)
     assert all(0.0 <= p.needs.ration_ratio <= 1.0 for p in household.members)
 
 
@@ -143,7 +147,8 @@ def test_situations_never_carry_the_initial_aspiration(baseline_config: Simulati
     for _ in range(2):
         model.step()
     seen = [situation for mind in minds.values() for situation in mind.seen]
-    assert {type(s) for s in seen} == {TimeUseSituation, DemandSituation, AllocationSituation}
+    kinds = {TimeUseSituation, DemandSituation, AllocationSituation}
+    assert kinds <= {type(s) for s in seen} <= kinds | {CareSituation}
     assert all(set(s.scaffold.values) == SCAFFOLD_PARAMETERS for s in seen)
     assert all("aspiration_init" not in s.scaffold.values for s in seen)
 

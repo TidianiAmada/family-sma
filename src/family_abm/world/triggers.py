@@ -13,7 +13,8 @@ fonctions pures, sans tirage ni écriture :
 - ``StandingPlan`` : le plan en vigueur d'un membre dans un domaine, avec son pas d'adoption,
   son échéance, son contexte et les déclencheurs qui l'ont fait adopter ;
 - ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3 ;
-- ``delivered`` : ceux que le délibérant reçoit dans sa situation, selon sa vue (J72 (3)).
+- ``delivered`` : ceux que le délibérant reçoit dans sa situation, selon sa vue (J72 (3) ;
+  pour les soins d'un mineur, J80).
 
 La même règle vaut pour les deux esprits (règle dure 2). L'échéance d'un plan est fixée à son
 adoption par l'orchestrateur du foyer (``HouseholdAgent``), qui tire la période de
@@ -33,9 +34,9 @@ NO_PLAN = Trigger(kind=TriggerKind.NO_PLAN)
 EXPIRED = Trigger(kind=TriggerKind.EXPIRED)
 OUTSIDE_THE_VIEW = frozenset({TriggerKind.HEALTH, TriggerKind.STATUS})
 """Causes qu'un délibérant ne perçoit pas chez un autre membre : la vue du chef exclut la base
-des demandes (exigences, maladie ; J70 (5), confirmé par J72 (3)). Règle de perception des
-phases 1 à 3, que remplacera la table « qui perçoit quoi » de la phase 4, en configuration
-(SM5)."""
+des demandes (exigences, maladie ; J70 (5), confirmé par J72 (3)), sauf la maladie du mineur
+dont il décide les soins (J80). Règle de perception des phases 1 à 3, que remplacera la table
+« qui perçoit quoi » de la phase 4, en configuration (SM5)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +65,7 @@ class MemberState:
     severity: float  # gravité de l'épisode en cours ; change au début et à la fin d'un épisode
     status: Status
     coverage_tight: bool  # part servie du pas précédent sous le seuil de couverture serrée
-    demand: DemandAction | None = None  # niveaux demandés au pas (contexte de l'allocation)
+    demand: DemandAction | None = None  # niveaux demandés au pas (allocation, soins)
     # options ouvertes au pas, dans l'ordre du catalogue (contexte de l'usage du temps, J79)
     options: tuple[TimeUseOption, ...] | None = None
 
@@ -77,7 +78,7 @@ class MemberState:
         options: tuple[TimeUseOption, ...] | None = None,
     ) -> "MemberState":
         """État lu dans la perception du TEMPS 1.1 ; ``demand`` : action du pas, pour
-        l'allocation ; ``options`` : options d'usage du temps ouvertes au pas."""
+        l'allocation et les soins ; ``options`` : options d'usage du temps ouvertes au pas."""
         return cls(
             percept.person_id,
             percept.sick,
@@ -90,8 +91,9 @@ class MemberState:
 
 
 type PlanContext = tuple[MemberState, ...]
-"""Membres concernés par un plan, dans l'ordre du foyer : le membre lui-même pour sa demande,
-tous les membres pour l'allocation du chef."""
+"""Membres concernés par un plan, dans l'ordre du foyer : le membre lui-même pour son usage du
+temps et sa demande, le malade pour les soins (J80), tous les membres pour l'allocation du
+chef."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,24 +167,26 @@ def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> t
     return tuple(found)
 
 
-def delivered(found: tuple[Trigger, ...], deliberant: PersonId) -> tuple[Trigger, ...]:
+def delivered(found: tuple[Trigger, ...], in_view: PersonId) -> tuple[Trigger, ...]:
     """Déclencheurs remis au délibérant dans sa situation.
 
     Parameters
     ----------
     found
         Déclencheurs détectés par le monde (``detect``), dans l'ordre de SM6.3.
-    deliberant
-        Le membre qui délibère : lui-même pour sa demande, le chef pour l'allocation.
+    in_view
+        Le membre dont la santé et le statut sont dans la vue du délibérant : le délibérant
+        lui-même (pour son usage du temps, sa demande, ses soins, et pour le chef l'allocation),
+        ou le mineur dont le chef décide les soins (J80).
 
     Returns
     -------
     tuple[Trigger, ...]
-        ``found``, où la santé (``health``) et le statut (``status``) d'un autre membre sont
-        remplacés par le motif générique ``member``, qui nomme le membre sans la cause, une
-        seule fois par membre ; l'ordre est conservé et rien d'autre n'est retiré. Les
-        déclencheurs du délibérant lui-même, l'échéance, la couverture serrée et la demande lui
-        parviennent tels quels.
+        ``found``, où la santé (``health``) et le statut (``status``) d'un autre membre que
+        ``in_view`` sont remplacés par le motif générique ``member``, qui nomme le membre sans la
+        cause, une seule fois par membre ; l'ordre est conservé et rien d'autre n'est retiré.
+        Les déclencheurs de ``in_view``, l'échéance, la couverture serrée et la demande parviennent
+        tels quels.
 
     Notes
     -----
@@ -190,11 +194,11 @@ def delivered(found: tuple[Trigger, ...], deliberant: PersonId) -> tuple[Trigger
     détectés (``StandingPlan.triggers``) : seul ce qui est remis à l'esprit change. Sans effet
     sur le témoin, qui ne lit pas les déclencheurs (SM21).
 
-    Référence : ODD v2 SM6.3 ; J72 (3).
+    Référence : ODD v2 SM6.3 ; J72 (3), J80.
     """
     remitted: list[Trigger] = []
     for trigger in found:
-        if trigger.kind in OUTSIDE_THE_VIEW and trigger.member != deliberant:
+        if trigger.kind in OUTSIDE_THE_VIEW and trigger.member != in_view:
             masked = Trigger(kind=TriggerKind.MEMBER, member=trigger.member)
             if masked not in remitted:
                 remitted.append(masked)

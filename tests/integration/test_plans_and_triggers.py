@@ -19,14 +19,16 @@ from dataclasses import replace
 from itertools import cycle, pairwise
 
 import pytest
-from tests.conftest import keep_time_use, observed_model, traces_of
+from tests.conftest import keep_time_use, observed_model, seek_care, traces_of
 
+from family_abm.agents.household import PlanKey
 from family_abm.baseline.rule_mind import RuleMind
 from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
-from family_abm.core.types import DecisionDomain, DeliberationRegime
+from family_abm.core.types import DecisionDomain, DeliberationRegime, PersonId
 from family_abm.minds.mind import (
     AllocationSituation,
+    CareSituation,
     DemandSituation,
     Mind,
     Situation,
@@ -48,6 +50,11 @@ EXPIRED = Trigger(kind=TriggerKind.EXPIRED)
 FATHER, MOTHER, CHILD, BABY = 0, 1, 4, 5  # positions dans le foyer stylisé (§5.1)
 ADULTS = (FATHER, MOTHER)  # R = 3 exactement à 42 et 48 ans
 STEPS = 24
+
+
+def _own(person: PersonId, domain: DecisionDomain) -> PlanKey:
+    """Clé du plan en vigueur d'un membre pour une décision qui le concerne lui-même (J80)."""
+    return PlanKey(person, domain, person)
 
 
 def _regime(config: SimulationConfig, regime: DeliberationRegime) -> SimulationConfig:
@@ -83,6 +90,8 @@ def _changing() -> Callable[[Situation], AnyAction]:
         if isinstance(situation, DemandSituation):
             level = next(levels)
             return DemandAction(kind="demand", food=level, other=level)
+        if isinstance(situation, CareSituation):
+            return seek_care(situation)
         grants = tuple(
             MemberGrant(member=r.person_id, food=r.action.food, other=r.action.other)
             for r in situation.view.requests
@@ -168,7 +177,9 @@ def test_without_r_the_baby_deliberates_every_month(
     monthly, sans tirage (⚑ J71, Q-M)."""
     model, minds, _ = scripted
     household = model.households[0]
-    standing = household.standing_plans[(household.members[BABY].person_id, DecisionDomain.DEMAND)]
+    standing = household.standing_plans[
+        _own(household.members[BABY].person_id, DecisionDomain.DEMAND)
+    ]
     assert standing.expires_at == standing.adopted_at + 1
     assert [s.percept.step for s in _demands(minds[BABY])] == list(range(STEPS))
 
@@ -224,7 +235,7 @@ def test_the_head_receives_only_the_causes_in_its_view(
     household.consult(head, AllocationAction, tuple(states), situation_of, 1)
     member = household.members[position].person_id
     assert received == [(Trigger(kind=kind, member=member),)]
-    standing = household.standing_plans[(head.person_id, DecisionDomain.ALLOCATION)]
+    standing = household.standing_plans[_own(head.person_id, DecisionDomain.ALLOCATION)]
     assert standing.triggers == (Trigger(kind=TriggerKind.HEALTH, member=member),)
 
 
@@ -280,7 +291,7 @@ def test_the_witness_runs_the_full_horizon_on_trigger(on_trigger: SimulationConf
         for person in household.members:
             mind = person.mind
             assert isinstance(mind, RuleMind)
-            action = household.standing_plans[(person.person_id, DecisionDomain.DEMAND)]
+            action = household.standing_plans[_own(person.person_id, DecisionDomain.DEMAND)]
             assert isinstance(action.plan.action, DemandAction)
             assert mind.status_quo[DecisionDomain.DEMAND] == action.plan.action.food.value
     assert model.step_index == on_trigger.horizon_months

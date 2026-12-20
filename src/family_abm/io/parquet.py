@@ -196,8 +196,9 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
         "mind_traces": _schema(  # ODD v2 SM13, J72 (2) : une ligne par délibération
             ("run_id", STR),
             ("step", I32),
-            ("person_id", STR),
+            ("person_id", STR),  # le délibérant
             ("domain", CAT),
+            ("member", STR),  # membre concerné : le délibérant, ou le mineur soigné (J80)
             ("mind", CAT),
             ("label", STR),
             ("reason", CAT),
@@ -207,8 +208,9 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
             ("run_id", STR),
             ("step", I32),  # pas d'adoption
             ("household_id", STR),
-            ("person_id", STR),
+            ("person_id", STR),  # le décideur
             ("domain", CAT),
+            ("member", STR),  # membre concerné (J80)
             ("expires_at", I32),
             ("plan", JSON),
             ("triggers", JSON),  # motifs de la délibération, tels que détectés

@@ -7,14 +7,15 @@ import pytest
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, PersonId
-from family_abm.minds.mind import TimeUseSituation
+from family_abm.minds.mind import CareSituation, TimeUseSituation
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
-from family_abm.protocol.actions import TimeUseAction
+from family_abm.protocol.actions import CareAction, CareOption, TimeUseAction
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 # foyer stylisé, régime monthly : l'usage du temps du père, de la mère et de l'aîné (21 ans,
-# étudiant), six demandes et l'allocation du chef (J79)
+# étudiant), six demandes et l'allocation du chef (J79) ; s'y ajoute, hors de ce compte, une
+# décision de soins par membre perçu malade (J80, ``without_care``)
 DELIBERATIONS_PER_STEP = 10
 
 
@@ -24,6 +25,18 @@ def keep_time_use(situation: TimeUseSituation) -> TimeUseAction:
     menu = situation.menu
     option = menu.options[0] if menu.current is None else menu.current
     return TimeUseAction(kind="time_use", option=option)
+
+
+def seek_care(situation: CareSituation) -> CareAction:
+    """Soins d'un esprit scripté : se soigner, ce qui laisse la demande du malade telle
+    qu'avant le domaine des soins (J80)."""
+    return CareAction(kind="care", member=situation.member, option=CareOption.SEEK)
+
+
+def without_care(traces: list[MindTrace]) -> list[MindTrace]:
+    """Les délibérations hors du domaine des soins, dont le nombre ne dépend pas des maladies
+    du run (``DELIBERATIONS_PER_STEP`` par pas en régime ``monthly``)."""
+    return [t for t in traces if t.domain is not DecisionDomain.CARE]
 
 
 def observed_model(config: SimulationConfig) -> tuple[FamilyModel, list[MindTrace]]:

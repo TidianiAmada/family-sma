@@ -498,6 +498,7 @@ class HealthParams(ConfigModel):
     recovery_untreated: Share  # p_rec_U
     care_cost: float = Field(gt=0.0)  # c_care, FCFA par unité de gravité
     capacity_by_age: Table  # g(a), interpolée ; 0 avant la première ancre
+    care_decision_age: Age  # un malade décide de ses soins dès cet âge ; avant, le chef (J80)
 
     @model_validator(mode="after")
     def _tables(self) -> Self:

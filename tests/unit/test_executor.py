@@ -193,7 +193,10 @@ REQUIRED = {
 def test_targets_follow_granted_levels_and_keep_the_vital(
     baseline_config: SimulationConfig,
 ) -> None:
-    bases = [DemandBasis(HEAD, 48.0, REQUIRED, False), DemandBasis(CHILD, 8.0, REQUIRED, True)]
+    bases = [
+        DemandBasis(HEAD, 48.0, REQUIRED, False, 1.0),
+        DemandBasis(CHILD, 8.0, REQUIRED, True, 1.0),
+    ]
     granted = _allocate((CHILD, SUB, SUB), (HEAD, NORM, NORM))
     head, child = allocation_targets(granted, bases, baseline_config.needs)  # ordre des bases
     assert head.person_id == HEAD and head.amounts[NeedKind.FOOD] == q(1000)
@@ -218,7 +221,10 @@ def _ledger(*, cash: int, assets: int, debt: int = 0) -> Ledger:
     return ledger
 
 
-BASES = {HEAD: DemandBasis(HEAD, 48.0, SMALL, False), CHILD: DemandBasis(CHILD, 8.0, SMALL, False)}
+BASES = {
+    HEAD: DemandBasis(HEAD, 48.0, SMALL, False, 1.0),
+    CHILD: DemandBasis(CHILD, 8.0, SMALL, False, 1.0),
+}
 
 
 def _requests(needs: Needs, *members: str) -> list[DemandRecord]:

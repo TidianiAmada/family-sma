@@ -34,6 +34,8 @@ from family_abm.core.types import (
 from family_abm.protocol.actions import (
     ACTION_TYPES,
     AllocationAction,
+    CareAction,
+    CareOption,
     DemandAction,
     DemandLevel,
     DomainAction,
@@ -55,6 +57,7 @@ PRIORITIES: tuple[EducationPriority, ...] = get_args(EducationPriority)
 
 DEMAND = {"kind": "demand", "food": "norm", "other": "sub"}
 TIME_USE = {"kind": "time_use", "option": "subsistence"}
+CARE = {"kind": "care", "member": "h0000-p4", "option": "postpone"}
 ALLOCATE = {
     "kind": "allocate",
     "granted": [
@@ -93,6 +96,12 @@ def test_time_use_action_is_read_from_json() -> None:
     action = parse_action(json.dumps(TIME_USE))
     assert action == TimeUseAction(kind="time_use", option=TimeUseOption.SUBSISTENCE)
     assert action.domain is DecisionDomain.TIME_USE
+
+
+def test_care_action_is_read_from_json() -> None:
+    action = parse_action(json.dumps(CARE))
+    assert action == CareAction(kind="care", member="h0000-p4", option=CareOption.POSTPONE)
+    assert action.domain is DecisionDomain.CARE
 
 
 def test_allocation_action_is_read_from_json() -> None:
@@ -150,6 +159,10 @@ INVALID = {
     "option inconnue": _with(TIME_USE, ("option",), "migrate"),
     "heures demandées": _with(TIME_USE, ("hours",), 0.5),
     "option absente": {"kind": "time_use"},
+    "soins sans malade": {"kind": "care", "option": "seek"},
+    "malade mal formé": _with(CARE, ("member",), "père"),
+    "option de soins inconnue": _with(CARE, ("option",), "pray"),
+    "montant des soins": _with(CARE, ("amount",), 40000),
 }
 
 
@@ -317,7 +330,13 @@ def test_each_action_type_belongs_to_one_domain() -> None:
     [
         d
         for d in DecisionDomain
-        if d not in (DecisionDomain.DEMAND, DecisionDomain.ALLOCATION, DecisionDomain.TIME_USE)
+        if d
+        not in (
+            DecisionDomain.DEMAND,
+            DecisionDomain.ALLOCATION,
+            DecisionDomain.TIME_USE,
+            DecisionDomain.CARE,
+        )
     ],
 )
 def test_domains_of_later_phases_have_no_action_yet(domain: DecisionDomain) -> None:
@@ -372,6 +391,9 @@ actions = st.one_of(
     st.builds(DemandAction, kind=st.just("demand"), food=levels, other=levels),
     st.builds(TimeUseAction, kind=st.just("time_use"), option=st.sampled_from(TimeUseOption)),
     st.builds(
+        CareAction, kind=st.just("care"), member=member_ids, option=st.sampled_from(CareOption)
+    ),
+    st.builds(
         AllocationAction,
         kind=st.just("allocate"),
         granted=st.lists(grants, min_size=1, max_size=8, unique_by=lambda g: g.member).map(tuple),
@@ -382,7 +404,7 @@ actions = st.one_of(
 
 @given(actions)
 def test_valid_actions_round_trip_and_conform_to_the_schema(
-    action: DemandAction | AllocationAction | TimeUseAction,
+    action: DemandAction | AllocationAction | TimeUseAction | CareAction,
 ) -> None:
     payload = action.model_dump_json()
     assert parse_action(payload) == action

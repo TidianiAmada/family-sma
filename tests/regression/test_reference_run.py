@@ -8,8 +8,9 @@ constantes dans un commit ``GOLDEN:`` justifié, avec l'entrée du journal des d
 l'explique.
 
 - Ledger : SHA-256 de ``repr(entrée)`` pour chaque écriture, dans l'ordre du Ledger (J66).
-- Décisions : SHA-256, membre par membre, de chaque décision du témoin (pas, domaine, option
-  retenue, raison, candidats évalués avec leurs valeurs et critères passés, K). Le Ledger réagit
+- Décisions : SHA-256, membre par membre, de chaque décision du témoin (pas, domaine, membre
+  concerné, option retenue, raison, candidats évalués avec leurs valeurs et critères passés,
+  K). Le Ledger réagit
   peu aux décisions en fin de run, quand le foyer garde le même gabarit : cette seconde empreinte
   voit un changement de choix que la première laisserait passer. Elle a été fixée après la
   vérification, décision par décision, que les décisions de ce run sont celles du code d'avant
@@ -28,6 +29,17 @@ décisions ``time_use``, d'où 2 400 décisions au lieu de 1 680). Le travail de
 5 249 écritures au lieu de 4 029 (revenu du travail 238 → 509, encaissements 312 → 852,
 consommation privée 324 → 636, allocations 222 → 264, charges de logement 184 → 232 ; ``Cg``
 inchangé, 2 160). Les décisions de demande et d'allocation changent avec les revenus.
+
+T-107 (J80, ``GOLDEN:``) : chaque membre perçu malade fait l'objet d'une décision de soins au
+TEMPS 1.5, après la demande, prise par lui-même à partir de 18 ans, par le chef avant (151
+décisions ``care`` : 146 « se soigner », 5 « reporter », toutes cinq du chef pour le bébé),
+d'où 2 551 décisions. L'empreinte des décisions compte désormais le membre concerné. Les
+délibérations de soins tirent dans le flux ``cognition`` du décideur, ce qui décale ses
+décisions suivantes sans changer le Ledger de ce run ; en régime ``on_trigger``, l'échéance
+d'un plan de soins est aussi tirée dans le flux ``plans`` du décideur (⚑ J80 (e)). Les cinq
+reports changent la demande SANTÉ du bébé : 5 262 écritures au lieu de 5 249 (consommation
+privée 636 → 642, allocations 264 → 270, emprunts 5 → 6). Avec le témoin forcé à « se
+soigner » mais gardant ses tirages, le Ledger est celui de T-106 au bit près (J80 (15)).
 """
 
 import hashlib
@@ -40,10 +52,11 @@ from family_abm.core.types import MindKind
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
 
-REFERENCE_ENTRIES = 5249
-REFERENCE_SHA256 = "85a92a8b694c35bab58bf220f1272e9e1b21190ac19138e079494d48a67893d5"
-REFERENCE_DECISIONS = 2400  # 240 pas × (3 usages du temps + 6 demandes + 1 allocation)
-DECISIONS_SHA256 = "31d64c1d4144f5d631963acbd67f38d5e42d196f676035b47e3524b0ee91c937"
+REFERENCE_ENTRIES = 5262
+REFERENCE_SHA256 = "e64c49a829c0fafd79cf8f57158546cd98866fa48233d035cda7d2bfcaa5a0c7"
+# 240 pas × (3 usages du temps + 6 demandes + 1 allocation), plus 151 décisions de soins
+REFERENCE_DECISIONS = 2551
+DECISIONS_SHA256 = "8f49335878cca03520a953d15f641e80b85421cf568ffe7b4225d7f98c5d6efd"
 
 
 @pytest.fixture(scope="module")
@@ -80,6 +93,7 @@ def test_reference_run_reproduces_the_frozen_decisions(
                     person.person_id,
                     trace.step,
                     trace.domain.value,
+                    trace.member,
                     trace.label,
                     trace.reason,
                     evaluated,

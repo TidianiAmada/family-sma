@@ -81,7 +81,7 @@ class RequestView:
     """Ce que le chef perçoit de la demande d'un membre (SM5, SM10 de la v1.0) : les niveaux
     demandés, leurs montants, la part vitale et l'âge, sans la base qui les a traduits
     (exigences, état de maladie ; J70). ⚑ La part vitale contient la santé quand le membre est
-    malade : la maladie s'en déduit (J75)."""
+    malade et ne reporte pas ses soins : la maladie s'en déduit dans ce cas (J75, J80)."""
 
     action: DemandAction
     demand: MemberDemand  # montants figés (``world.allocation.member_demand``)

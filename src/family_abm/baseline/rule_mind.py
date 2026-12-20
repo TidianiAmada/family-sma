@@ -12,6 +12,9 @@ en vigueur, qui est sa décision précédente dans le domaine (J71).
 - **Demande** (TEMPS 1.5) : le membre choisit un niveau ℓ ∈ {sub, norm, asp} par satisficing
   sur ses critères de besoin et de retenue (``domains.demand_problem``), et l'émet pour ALIM et
   AUTRES (J67 (2)).
+- **Soins** (TEMPS 1.5, après la demande) : le malade majeur, ou le chef pour un mineur malade,
+  choisit de se soigner ou de reporter, par satisficing sur la santé projetée du malade et la
+  retenue (``domains.care_problem`` ; J80).
 - **Allocation** (TEMPS 2, le chef) : le chef choisit un gabarit G1–G6 décliné selon la priorité
   scolaire, en rejouant chaque gabarit sur son horizon avec le calcul même du monde
   (``domains.allocation_problem``, ``templates.project``), puis le compile dans l'action
@@ -21,10 +24,12 @@ en vigueur, qui est sa décision précédente dans le domaine (J71).
 décider : aspirations ``A_k``, fixes en V1 (J41) ; statu quo par domaine, l'option retenue à la
 décision précédente (« norm » pour la première demande, aucun pour la première allocation).
 L'usage du temps n'en a pas : son statu quo est l'option courante de la situation, fait du
-monde, aucun si l'occupation n'en réalise aucune (J79). Ce
-qui explique une décision (SM6, 6. de la v1.0) n'est pas gardé : il part, à chaque délibération,
-dans le collecteur de traces injecté à la construction (``minds.traces``, J72 (2)). Tous les
-tirages viennent du générateur du témoin, le flux ``cognition`` de sa personne (règle dure 8).
+monde, aucun si l'occupation n'en réalise aucune (J79). Les soins en ont un par malade, le chef
+décidant pour plusieurs : l'option retenue à la décision précédente des soins de ce malade,
+épisode précédent compris, aucune avant la première (J80). Ce qui explique une décision (SM6,
+6. de la v1.0) n'est pas gardé : il part, à chaque délibération, dans le collecteur de traces
+injecté à la construction (``minds.traces``, J72 (2)). Tous les tirages viennent du générateur
+du témoin, le flux ``cognition`` de sa personne (règle dure 8).
 """
 
 from collections.abc import Mapping
@@ -42,16 +47,23 @@ from family_abm.baseline.satisficing import (
 )
 from family_abm.baseline.templates import Outlook, catalogue, compile_template
 from family_abm.config.schemas import AllocationSettings, SimulationConfig
-from family_abm.core.types import DecisionDomain, MindKind, NeedKind
+from family_abm.core.types import DecisionDomain, MindKind, NeedKind, PersonId
 from family_abm.minds.mind import (
     AllocationSituation,
+    CareSituation,
     DemandSituation,
     Mind,
     Situation,
     TimeUseSituation,
 )
 from family_abm.minds.traces import JsonValue, MindTrace, TraceSink
-from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel, TimeUseAction
+from family_abm.protocol.actions import (
+    AllocationAction,
+    CareAction,
+    DemandAction,
+    DemandLevel,
+    TimeUseAction,
+)
 from family_abm.protocol.plans import Plan
 
 
@@ -90,11 +102,13 @@ class RuleMind(Mind):
             DecisionDomain.DEMAND: DemandLevel.NORM.value,
             DecisionDomain.ALLOCATION: None,
         }  # usage du temps : sans objet, le statu quo est l'option courante (J79)
+        self.care_status_quo: dict[PersonId, str] = {}  # soins : par malade (J80)
 
     def deliberate(self, situation: Situation) -> Plan:
         """Résout le domaine de la situation par satisficing, en inscrit la trace dans le
-        collecteur, en fait le statu quo du domaine (sauf pour l'usage du temps), et rend un
-        plan dont l'action est ``time_use``, ``demand`` ou ``allocate``.
+        collecteur, en fait le statu quo du domaine (par malade pour les soins, sans objet pour
+        l'usage du temps), et rend un plan dont l'action est ``time_use``, ``demand``, ``care``
+        ou ``allocate``.
 
         Référence : ODD v2 SM21, SM16 ; v1.0 SM6, SM10.
         """
@@ -103,6 +117,8 @@ class RuleMind(Mind):
                 return Plan(action=self._time_use(situation))
             case DemandSituation():
                 return Plan(action=self._demand(situation))
+            case CareSituation():
+                return Plan(action=self._care(situation))
             case AllocationSituation():
                 return Plan(action=self._allocate(situation))
             case unreachable:
@@ -131,6 +147,20 @@ class RuleMind(Mind):
         )
         level = self._decide(problem, situation).choice
         return DemandAction(kind="demand", food=level, other=level)
+
+    def _care(self, situation: CareSituation) -> CareAction:
+        patient = situation.menu.patient
+        problem = domains.care_problem(
+            situation.percept,
+            aspiration=self.aspiration,
+            restraint=situation.scaffold["restraint"],
+            n_members=situation.household_size,
+            menu=situation.menu,
+            status_quo=self.care_status_quo.get(patient),
+        )
+        decision = self._decide(problem, situation)
+        self.care_status_quo[patient] = decision.label
+        return CareAction(kind="care", member=patient, option=decision.choice)
 
     def _allocate(self, situation: AllocationSituation) -> AllocationAction:
         percept, view, settings = situation.percept, situation.view, self._settings
@@ -161,7 +191,8 @@ class RuleMind(Mind):
     def _decide[T](self, problem: DecisionProblem[T], situation: Situation) -> Decision[T]:
         """Satisficing avec le profil d'échafaudage du décideur, dans son générateur ; la trace
         part dans le collecteur, et l'option retenue devient le statu quo du domaine, sauf pour
-        l'usage du temps, dont le statu quo est l'option courante de la situation (J79)."""
+        l'usage du temps, dont le statu quo est l'option courante de la situation (J79), et pour
+        les soins, dont le statu quo est tenu par malade (J80)."""
         profile = EffectiveCognitiveProfile.from_profile(situation.scaffold)
         decision = satisfice(problem, profile, self._rng)
         percept = situation.percept
@@ -170,13 +201,14 @@ class RuleMind(Mind):
                 step=percept.step,
                 person_id=percept.person_id,
                 domain=problem.domain,
+                member=situation.member,
                 mind_kind=MindKind.RULE,
                 label=decision.label,
                 reason=decision.reason,
                 detail=_detail(problem, profile, decision),
             )
         )
-        if problem.domain in self.status_quo:  # pas l'usage du temps (J79)
+        if problem.domain in self.status_quo:  # ni l'usage du temps (J79), ni les soins (J80)
             self.status_quo[problem.domain] = decision.label
         return decision
 

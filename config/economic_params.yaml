@@ -53,6 +53,7 @@ health:
   recovery_untreated: 0.3        # p_rec_U < p_rec_T
   care_cost: 40000               # c_care, FCFA par unité de gravité — DIRECT attendu ; provisoire
   capacity_by_age: [[15, 0.5], [18, 1.0], [55, 1.0], [75, 0.3]]   # g(a) de l'ODD SM3 ; 0 avant 15 ans
+  care_decision_age: 18          # un malade décide de ses soins dès cet âge ; avant, le chef (SM6, J80)
 
 remittances:                     # transferts reçus d'autres ménages, versés au chef — DIRECT attendu
   p_monthly: 0.3
@@ -96,6 +97,9 @@ provenance_by_path:
   health.capacity_by_age:
     provenance: FIX_LIT
     source: "ODD SM3 : g = 0 avant 15 ans, de 0,5 à 1 entre 15 et 18 ans, 1 jusqu'à 55 ans, puis 0,3 à 75 ans"
+  health.care_decision_age:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM6 : recours aux soins décidé par le malade d'au moins 18 ans ; les mineurs sont soignés par décision du chef (v2 SM6.1, J80)"
   finance.income_window:
     provenance: FIX_LIT
     source: "ODD SM12 : Ȳ₁₂, moyenne mensuelle du revenu mis en commun sur 12 mois"

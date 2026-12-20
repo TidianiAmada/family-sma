@@ -10,14 +10,19 @@ nombre constant par pas : ``onset`` et ``severity`` à l'étape 0.2, ``recovery`
 - Malade et non soigné : ``h ← h − κ_U·severity`` ; guérison spontanée avec ``p_rec_U``.
 - Malnutrition : si ``s_ALIM < φ_sub``, ``h ← h − κ_F·(φ_sub − s_ALIM)``.
 - ``h`` borné à [0, 1] ; capacité de travail ``wc = h × g(a)``.
+
+Recours aux soins (TEMPS 1.5, J80) : santé projetée au mois suivant pour chaque option et menu
+chiffré des soins d'un malade (``care_menu``), remis au décideur dans sa situation.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 
-from family_abm.config.schemas import HealthParams
+from family_abm.config.schemas import HealthParams, Needs
 from family_abm.core.curves import piecewise_linear, step_lookup
-from family_abm.core.types import Money, q
+from family_abm.core.types import Money, PersonId, q
+from family_abm.protocol.actions import CareOption
+from family_abm.world.allocation import DemandRecord, MemberDemand, with_care
 
 
 def reference_health(age_years: float, params: HealthParams) -> float:
@@ -67,6 +72,17 @@ class HealthUpdate:
     recovered: bool
 
 
+def _episode_month(
+    health: float, *, severity: float, target: float, treated: bool, params: HealthParams
+) -> float:
+    """Un mois d'épisode (SM3), avant les bornes : ``h + γ_care·(h* − h)`` s'il est soigné,
+    ``h − κ_U·severity`` sinon. Le même calcul sert la mise à jour du TEMPS 1.2 et la santé
+    projetée des soins (J80 (3))."""
+    if treated:
+        return health + params.care_gain * (target - health)
+    return health - params.untreated_loss * severity
+
+
 def update_health(
     health: float,
     *,
@@ -91,12 +107,98 @@ def update_health(
     if not sick:
         health += params.convergence * (target - health)
     elif not new_episode:
-        if treated:
-            health += params.care_gain * (target - health)
-            recovered = recovery < params.recovery_treated
-        else:
-            health -= params.untreated_loss * severity
-            recovered = recovery < params.recovery_untreated
+        health = _episode_month(
+            health, severity=severity, target=target, treated=treated, params=params
+        )
+        recovered = recovery < (params.recovery_treated if treated else params.recovery_untreated)
     if food_satisfaction is not None and food_satisfaction < subsistence_share:
         health -= params.malnutrition_loss * (subsistence_share - food_satisfaction)
     return HealthUpdate(min(1.0, max(0.0, health)), sick and not recovered, recovered)
+
+
+# --- recours aux soins (TEMPS 1.5 ; J80)
+
+
+def projected_health(
+    health: float, *, severity: float, age_years: float, treated: bool, params: HealthParams
+) -> float:
+    """Santé d'un malade au mois suivant, par la formule de SM3, sans guérison aléatoire ni
+    malnutrition : ``h + γ_care·(h* − h)`` s'il est soigné, ``h − κ_U·severity`` sinon, bornée à
+    [0, 1] (J80 (3)). Anticipation naïve du critère C_santé des soins (ODD v2 SM21) : un pas
+    de SM3 depuis la santé passée en argument, la santé perçue au TEMPS 1.1 dans le menu, et non
+    depuis la santé du mois sur lequel la décision agit."""
+    target = reference_health(age_years, params)
+    health = _episode_month(
+        health, severity=severity, target=target, treated=treated, params=params
+    )
+    return min(1.0, max(0.0, health))
+
+
+@dataclass(frozen=True, slots=True)
+class CareEntry:
+    """Ce que vaut une option de soins pour le malade (J80)."""
+
+    option: CareOption
+    demand: MemberDemand  # demande du malade au pas avec l'option : montants, part vitale
+    health: float  # santé projetée au mois suivant (``projected_health``)
+
+
+@dataclass(frozen=True, slots=True)
+class CareMenu:
+    """Menu chiffré des soins d'un malade, remis au décideur dans sa situation (ODD v2 SM13 ;
+    J72 (4), J80) : sa santé et la gravité de son épisode perçues au TEMPS 1.1, sa santé de
+    référence et, pour chaque option, sa demande au pas et sa santé projetée, calculées par le
+    monde comme l'exécuteur traduit la demande. En lecture seule."""
+
+    patient: PersonId
+    health: float  # santé perçue au TEMPS 1.1
+    severity: float  # gravité de l'épisode en cours
+    reference_health: float  # h*(a) à l'âge du malade
+    entries: tuple[CareEntry, ...]  # dans l'ordre de ``CareOption``
+
+    @property
+    def options(self) -> tuple[CareOption, ...]:
+        """Options du menu, dans l'ordre des entrées."""
+        return tuple(entry.option for entry in self.entries)
+
+
+def care_menu(
+    record: DemandRecord, *, health: float, severity: float, params: HealthParams, needs: Needs
+) -> CareMenu:
+    """Menu chiffré des soins d'un malade.
+
+    Parameters
+    ----------
+    record
+        Demande du malade au TEMPS 1.5 (``execute_demand``), avant la décision de soins.
+    health, severity
+        Santé du malade et gravité de son épisode, perçues au TEMPS 1.1 (SM5).
+    params
+        Santé (``economic_params.health``) : η_old, γ_care, κ_U.
+    needs
+        Besoins (``needs.yaml``) : routine de santé, φ_sub, facteurs de niveau.
+
+    Returns
+    -------
+    CareMenu
+        Pour ``seek`` et ``postpone`` : la demande du malade (``allocation.with_care``) et sa
+        santé projetée au mois suivant, soignée pour ``seek``, non soignée pour ``postpone``.
+
+    Référence : ODD v2 SM6.1, SM13 ; v1.0 SM3, SM6 ; J80.
+    """
+    age = record.basis.age_years
+    entries = tuple(
+        CareEntry(
+            option,
+            with_care(record, option, needs).demand,
+            projected_health(
+                health,
+                severity=severity,
+                age_years=age,
+                treated=option is CareOption.SEEK,
+                params=params,
+            ),
+        )
+        for option in CareOption
+    )
+    return CareMenu(record.person_id, health, severity, reference_health(age, params), entries)

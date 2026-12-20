@@ -284,6 +284,7 @@ class FamilyModel(mesa.Model):
             self._log(household, household.update_health(params, config.needs, price))
             household.decide_time_use(params)  # 1.5, avant la demande (J79)
             household.decide_demands(config.needs)  # 1.5
+            household.decide_care(params, config.needs)  # 1.5, après la demande (J80)
         # dépense de référence du pas, aux prix de base : coussin du chef et de la clôture
         reference = {h.household_id: self.reference_spending(h) for h in self.households}
         for household in self.households:

@@ -41,12 +41,14 @@ class TraceCollector:
 
 @dataclass(frozen=True, slots=True)
 class AdoptedPlan:
-    """Plan adopté au pas par un membre dans un domaine, avec les déclencheurs détectés qui
-    l'ont fait délibérer (``StandingPlan``, J71 (5))."""
+    """Plan adopté au pas par un membre dans un domaine, pour un membre concerné (lui-même,
+    sauf pour les soins d'un mineur, J80), avec les déclencheurs détectés qui l'ont fait
+    délibérer (``StandingPlan``, J71 (5))."""
 
     household_id: HouseholdId
-    person_id: PersonId
+    person_id: PersonId  # le décideur
     domain: DecisionDomain
+    member: PersonId  # membre concerné
     adopted_at: Step
     expires_at: Step
     plan: Plan
@@ -69,19 +71,20 @@ type TraceObserver = Callable[[StepTraces], None]
 def adopted_plans(households: Iterable[HouseholdAgent], step: Step) -> tuple[AdoptedPlan, ...]:
     """Plans adoptés au pas ``step``, foyer par foyer, dans l'ordre des plans en vigueur (ordre
     de première adoption, pas forcément celui des délibérations) : une ligne de ``plans`` se
-    joint à sa trace de ``mind_traces`` par ``(step, person_id, domain)``."""
+    joint à sa trace de ``mind_traces`` par ``(step, person_id, domain, member)`` (J80)."""
     return tuple(
         AdoptedPlan(
             household.household_id,
             person_id,
             domain,
+            member,
             standing.adopted_at,
             standing.expires_at,
             standing.plan,
             standing.triggers,
         )
         for household in households
-        for (person_id, domain), standing in household.standing_plans.items()
+        for (person_id, domain, member), standing in household.standing_plans.items()
         if standing.adopted_at == step
     )
 
@@ -94,6 +97,7 @@ def trace_rows(run_id: RunId, collected: StepTraces) -> list[Row]:
             "step": trace.step,
             "person_id": trace.person_id,
             "domain": trace.domain.value,
+            "member": trace.member,
             "mind": trace.mind_kind.value,
             "label": trace.label,
             "reason": trace.reason,
@@ -115,6 +119,7 @@ def plan_rows(run_id: RunId, collected: StepTraces) -> list[Row]:
             "household_id": adopted.household_id,
             "person_id": adopted.person_id,
             "domain": adopted.domain.value,
+            "member": adopted.member,
             "expires_at": adopted.expires_at,
             "plan": adopted.plan.model_dump_json(),
             "triggers": to_json(

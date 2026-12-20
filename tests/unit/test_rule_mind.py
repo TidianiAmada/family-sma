@@ -126,7 +126,7 @@ def _records(levels: dict[str, tuple[DemandLevel, DemandLevel]]) -> tuple[Demand
     return tuple(
         executor.execute_demand(
             DemandAction(kind="demand", food=food, other=other),
-            DemandBasis(pid, ages[pid], REQUIRED, False),
+            DemandBasis(pid, ages[pid], REQUIRED, False, 1.0),
             WORLD.needs,
         )
         for pid, (food, other) in levels.items()
@@ -306,14 +306,16 @@ def test_each_deliberation_leaves_one_trace(
 def test_the_witness_keeps_only_what_serves_to_decide(
     mind_settings: RuleMindSettings, schedule: ProfileSchedule
 ) -> None:
-    """J72 (2) : plus de journal ; le témoin garde ses aspirations et son statu quo, et rien ne
-    s'accumule en lui d'une délibération à l'autre."""
+    """J72 (2) : plus de journal ; le témoin garde ses aspirations et ses statu quo (par domaine,
+    et par malade pour les soins, J80), et rien ne s'accumule en lui d'une délibération à
+    l'autre."""
     mind = _mind(mind_settings)
     before = set(vars(mind))
     for step in range(3):
         mind.deliberate(_demand(schedule, ratio=0.6, step=step))
     assert set(vars(mind)) == before
-    assert {name for name in before if not name.startswith("_")} == {"aspiration", "status_quo"}
+    public = {name for name in before if not name.startswith("_")}
+    assert public == {"aspiration", "status_quo", "care_status_quo"}
 
 
 # --- domaine « demande »

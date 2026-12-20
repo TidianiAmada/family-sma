@@ -21,7 +21,7 @@ dépasse jamais les ressources.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_DOWN, Decimal
 from types import MappingProxyType
 from typing import NamedTuple, assert_never
@@ -29,6 +29,7 @@ from typing import NamedTuple, assert_never
 from family_abm.config.schemas import Finance, Needs
 from family_abm.core.types import MONEY_QUANTUM, Money, NeedKind, PersonId, q
 from family_abm.protocol.actions import (
+    CareOption,
     DemandAction,
     DemandLevel,
     EducationInRemainder,
@@ -63,21 +64,30 @@ class MemberDemand:
 @dataclass(frozen=True, slots=True)
 class DemandBasis:
     """Ce que le monde lit pour traduire des niveaux en montants pour un membre : âge,
-    exigences ``r_k`` du pas et maladie, tels que perçus au TEMPS 1."""
+    exigences ``r_k`` du pas, maladie et indice des prix, tels que perçus au TEMPS 1, et la
+    décision de soins du malade (J80)."""
 
     person_id: PersonId
     age_years: float
     requirements: Mapping[NeedKind, Money]
     sick: bool
+    price_index: float  # indice des prix du pas, celui des exigences (SM4)
+    # soins reportés (option ``postpone``, J80) : SANTÉ à la routine, hors de la part vitale
+    care_postponed: bool = False
 
 
 def member_demand(
     basis: DemandBasis, food: DemandLevel, other: DemandLevel, config: Needs
 ) -> MemberDemand:
     """Montants et part vitale pour des niveaux ALIM et AUTRES (SM6.1) : la demande d'un
-    membre, ou la cible du niveau que le chef lui accorde."""
+    membre, ou la cible du niveau que le chef lui accorde. Si le malade reporte ses soins, la
+    demande SANTÉ est sa routine ``r_routine(a)`` aux prix du pas, celle d'un membre en bonne
+    santé, et la part vitale ne contient pas la santé (J80)."""
     amounts = needs.demand_amounts(food, other, basis.requirements, config)
-    vital = needs.vital_part(amounts, basis.requirements, sick=basis.sick, config=config)
+    if basis.care_postponed:
+        amounts[NeedKind.HEALTH] = needs.routine_health(basis.age_years, config, basis.price_index)
+    care_sought = basis.sick and not basis.care_postponed
+    vital = needs.vital_part(amounts, basis.requirements, sick=care_sought, config=config)
     # figés : la même demande va à l'esprit du chef, puis à l'exécuteur qui l'écrit (J70)
     return MemberDemand(
         basis.person_id, basis.age_years, MappingProxyType(amounts), MappingProxyType(vital)
@@ -96,6 +106,18 @@ class DemandRecord:
     @property
     def person_id(self) -> PersonId:
         return self.basis.person_id
+
+
+def with_care(record: DemandRecord, option: CareOption, config: Needs) -> DemandRecord:
+    """La demande d'un malade selon sa décision de soins (SM6.1, SM6.2 ; J80) : telle quelle
+    s'il se soigne ; s'il reporte, les mêmes niveaux traduits de nouveau sur une base qui note
+    le report. Le même calcul sert l'exécuteur et le menu chiffré des soins (J72 (4))."""
+    postponed = option is CareOption.POSTPONE
+    if postponed == record.basis.care_postponed:
+        return record
+    basis = replace(record.basis, care_postponed=postponed)
+    action = record.action
+    return DemandRecord(action, basis, member_demand(basis, action.food, action.other, config))
 
 
 @dataclass(frozen=True, slots=True)

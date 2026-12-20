@@ -3,13 +3,14 @@
 Il traduit les actions des esprits : l'usage du temps de chaque membre au TEMPS 1.5 en
 occupation, sans écriture (``execute_time_use`` : contrôle et refus motivé, puis issue de
 l'option ; le revenu en est acquis au TEMPS 3) ; la demande de chaque membre au TEMPS 1.5 en
-montants, sans écriture (``execute_demand``) ; l'allocation du chef au TEMPS 2 en écritures
-(``execute_allocate`` : contrôle et refus motivés, cibles, calcul, écritures, dans cet ordre et
-en un seul appel) ; la consommation des demandes au TEMPS 3. Il passe aussi les écritures des
-processus du monde, dont les montants viennent de leurs sous-modèles : stocks initiaux (§5.1),
-revenu du travail acquis puis encaissé (SM2, §3.3), pensions et transferts reçus (SM2), revenu
-des actifs, intérêts et coussin (SM9). Aucun autre module n'écrit au Ledger
-(``tests/architecture/test_single_writer.py``).
+montants, sans écriture (``execute_demand``), puis la décision de soins de chaque malade en sa
+demande, sans écriture (``execute_care`` : contrôle et refus motivés, J80) ; l'allocation du
+chef au TEMPS 2 en écritures (``execute_allocate`` : contrôle et refus motivés, cibles, calcul,
+écritures, dans cet ordre et en un seul appel) ; la consommation des demandes au TEMPS 3. Il
+passe aussi les écritures des processus du monde, dont les montants viennent de leurs
+sous-modèles : stocks initiaux (§5.1), revenu du travail acquis puis encaissé (SM2, §3.3),
+pensions et transferts reçus (SM2), revenu des actifs, intérêts et coussin (SM9). Aucun autre
+module n'écrit au Ledger (``tests/architecture/test_single_writer.py``).
 
 Trésorerie, actifs, dettes et intérêts dus sont relus dans le Ledger ; les arriérés et le
 plafond de crédit sont l'état financier du foyer (SM9), passé par l'appelant. L'exécuteur ne
@@ -25,6 +26,7 @@ from family_abm.core.errors import AllocationError, LedgerError
 from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step, q
 from family_abm.protocol.actions import (
     AllocationAction,
+    CareAction,
     DemandAction,
     DemandLevel,
     Refusal,
@@ -42,6 +44,7 @@ from family_abm.world.allocation import (
     MonthAllocation,
     allocate_month,
     member_demand,
+    with_care,
 )
 from family_abm.world.environment import (
     Occupation,
@@ -386,6 +389,85 @@ def execute_demand(action: DemandAction, basis: DemandBasis, needs: Needs) -> De
     la demande est consommée au TEMPS 3 (``execute_consumption``). Aucun refus n'est défini,
     puisque chaque membre ne demande que pour lui-même (J70)."""
     return DemandRecord(action, basis, member_demand(basis, action.food, action.other, needs))
+
+
+# --- TEMPS 1.5, après la demande : l'action « care » (SM6.1 ; J80)
+
+
+@dataclass(frozen=True, slots=True)
+class CareExecution:
+    """Résultat de l'action ``care`` : ses refus, ou la demande du malade selon la décision."""
+
+    refusals: tuple[Refusal, ...]
+    record: DemandRecord | None  # None si l'action est refusée
+
+
+def care_decider(
+    patient: PersonId, age_years: float, *, head_id: PersonId, decision_age: float
+) -> PersonId:
+    """Qui décide des soins d'un malade (SM6.1 ; J80 (2)) : lui-même s'il a au moins
+    ``decision_age`` ans (``health.care_decision_age``), le chef sinon. L'orchestrateur consulte
+    ce décideur, et ``execute_care`` contrôle l'émetteur par la même règle. ⚑ J80 (h) : en phase 4,
+    la règle relèvera des institutions du foyer (``world/institutions.py``)."""
+    return patient if age_years >= decision_age else head_id
+
+
+def execute_care(
+    action: CareAction,
+    *,
+    emitter: PersonId,
+    head_id: PersonId,
+    records: Sequence[DemandRecord],
+    decision_age: float,
+    needs: Needs,
+) -> CareExecution:
+    """Contrôle la décision de soins d'un malade et rend sa demande, sans écriture : la
+    demande est consommée au TEMPS 3, et les cibles de l'allocation sont calculées sur la même
+    base au TEMPS 2.
+
+    Parameters
+    ----------
+    action
+        Décision de soins (``seek`` ou ``postpone``) pour le membre ``action.member``.
+    emitter
+        Le décideur.
+    head_id
+        Chef de ménage, qui décide des soins d'un malade de moins de ``decision_age`` ans.
+    records
+        Demandes du pas (TEMPS 1.5), une par membre du foyer.
+    decision_age
+        ``health.care_decision_age`` : âge à partir duquel un malade décide de ses soins.
+    needs
+        Besoins (``needs.yaml``) : routine de santé et facteurs de niveau.
+
+    Returns
+    -------
+    CareExecution
+        Refus, dans cet ordre et au premier qui s'applique, nommant le malade :
+        ``member_unknown`` (membre absent des demandes), ``not_sick`` (membre non perçu malade
+        au TEMPS 1.1), ``not_authorized`` (émetteur autre que ``care_decider``). Sinon la
+        demande du malade : telle quelle pour ``seek`` ; pour ``postpone``, ses niveaux
+        traduits de nouveau, SANTÉ à la routine et part vitale sans la santé
+        (``allocation.with_care``).
+
+    Référence : ODD v2 SM6.1, SM6.2 ; J80.
+    """
+    patient = action.member
+
+    def refused(code: RefusalCode) -> CareExecution:
+        return CareExecution((Refusal(domain=action.domain, code=code, members=(patient,)),), None)
+
+    record = next((r for r in records if r.person_id == patient), None)
+    if record is None:
+        return refused(RefusalCode.MEMBER_UNKNOWN)
+    if not record.basis.sick:
+        return refused(RefusalCode.NOT_SICK)
+    decider = care_decider(
+        patient, record.basis.age_years, head_id=head_id, decision_age=decision_age
+    )
+    if emitter != decider:
+        return refused(RefusalCode.NOT_AUTHORIZED)
+    return CareExecution((), with_care(record, action.option, needs))
 
 
 # --- refus motivés (SM6.2)

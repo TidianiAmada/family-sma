@@ -6,7 +6,9 @@ Critères d'acceptation :
 - les tables écrites redonnent les traces rendues en mémoire ;
 - en régime ``on_trigger``, une ligne de ``plans`` par délibération, et seulement alors ;
 - un pas qui échoue rend quand même ses traces, sans les reporter au pas suivant ;
-- un run qui ne tient qu'une des deux tables n'écrit que celle-là.
+- un run qui ne tient qu'une des deux tables n'écrit que celle-là ;
+- une ligne se joint à sa trace par le pas, la personne, le domaine et le membre concerné
+  (J80).
 """
 
 import json
@@ -14,7 +16,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
-from tests.conftest import DELIBERATIONS_PER_STEP
+from tests.conftest import DELIBERATIONS_PER_STEP, without_care
 
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import DecisionError
@@ -61,15 +63,17 @@ def monthly(
 def test_every_step_hands_over_its_traces_and_adopted_plans(
     monthly: tuple[FamilyModel, list[StepTraces], Path],
 ) -> None:
-    """Régime ``monthly`` : à chaque pas, six demandes et une allocation, autant de plans."""
+    """Régime ``monthly`` : à chaque pas, trois usages du temps, six demandes, une allocation
+    et une décision de soins par malade, autant de plans."""
     _, seen, _ = monthly
     assert [s.step for s in seen] == list(range(STEPS))
     for collected in seen:
-        assert len(collected.traces) == len(collected.plans) == DELIBERATIONS_PER_STEP
+        assert len(collected.traces) == len(collected.plans)
+        assert len(without_care(list(collected.traces))) == DELIBERATIONS_PER_STEP
         assert {t.step for t in collected.traces} == {collected.step}
         assert {p.adopted_at for p in collected.plans} == {collected.step}
-        assert {(t.person_id, t.domain) for t in collected.traces} == {
-            (p.person_id, p.domain) for p in collected.plans
+        assert {(t.person_id, t.domain, t.member) for t in collected.traces} == {
+            (p.person_id, p.domain, p.member) for p in collected.plans
         }
 
 
@@ -79,13 +83,15 @@ def test_the_tables_hold_what_the_model_handed_over(
     model, seen, out = monthly
     traces = [t for s in seen for t in s.traces]
     table = pq.read_table(out / "mind_traces.parquet").to_pylist()
-    assert len(table) == len(traces) == STEPS * DELIBERATIONS_PER_STEP
+    assert len(table) == len(traces)
+    assert len(without_care(traces)) == STEPS * DELIBERATIONS_PER_STEP
     for row, trace in zip(table, traces, strict=True):
         assert row["run_id"] == model.run_id
-        assert (row["step"], row["person_id"], row["domain"], row["mind"]) == (
+        assert (row["step"], row["person_id"], row["domain"], row["member"], row["mind"]) == (
             trace.step,
             trace.person_id,
             trace.domain.value,
+            trace.member,
             trace.mind_kind.value,
         )
         assert (row["label"], row["reason"]) == (trace.label, trace.reason)
@@ -94,9 +100,10 @@ def test_the_tables_hold_what_the_model_handed_over(
     rows = pq.read_table(out / "plans.parquet").to_pylist()
     assert len(rows) == len(plans)
     for row, adopted in zip(rows, plans, strict=True):
-        assert (row["step"], row["person_id"], row["expires_at"]) == (
+        assert (row["step"], row["person_id"], row["member"], row["expires_at"]) == (
             adopted.adopted_at,
             adopted.person_id,
+            adopted.member,
             adopted.expires_at,
         )
         assert json.loads(row["triggers"]) == [t.model_dump(mode="json") for t in adopted.triggers]
@@ -112,10 +119,10 @@ def test_on_trigger_a_plan_row_per_deliberation(
     config = SimulationConfig.model_validate(data)
     _, seen = _run(config, tmp_path / "run")
     for collected in seen:
-        assert sorted((t.person_id, t.domain) for t in collected.traces) == sorted(
-            (p.person_id, p.domain) for p in collected.plans
+        assert sorted((t.person_id, t.domain, t.member) for t in collected.traces) == sorted(
+            (p.person_id, p.domain, p.member) for p in collected.plans
         )
-    total = sum(len(s.traces) for s in seen)
+    total = sum(len(without_care(list(s.traces))) for s in seen)
     assert 0 < total < STEPS * DELIBERATIONS_PER_STEP  # des plans restent en vigueur
 
 

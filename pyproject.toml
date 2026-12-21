@@ -225,6 +225,14 @@ forbidden_modules = ["family_abm.minds.traces", "family_abm.model.traces"]
 # J72 (2) : seuls model/ et io/ lisent le collecteur ; les esprits n'y font qu'inscrire.
 
 [[tool.importlinter.contracts]]
+id = "C18"
+name = "C18: Les agents ne dépendent ni du modèle ni des sorties"
+type = "forbidden"
+source_modules = ["family_abm.agents"]
+forbidden_modules = ["family_abm.model", "family_abm.io"]
+# J84 : le foyer prépare ses points de décision ; le cycle de model/ les détecte et les résout.
+
+[[tool.importlinter.contracts]]
 id = "C14"
 name = "C14: Les sorties ne dépendent que du noyau : le modèle écrit par io, io ne lit pas le modèle"
 type = "forbidden"

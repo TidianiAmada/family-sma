@@ -11,7 +11,13 @@ consommation émis par l'esprit de chaque membre, T-106, J79) ;
 TEMPS 2 (action ``allocate`` émise par l'esprit du chef, contrôle et exécution par l'exécuteur
 du monde, T-112) ; TEMPS 3 (travail, consommation, consommation publique en nature ``Cg``,
 bourse, finance du foyer) ; invariants I1, I2, I6, I7 à la clôture ; mesure NTA (SM14, SM15)
-et identités I3–I5 (T-105, J78). Les soins et l'inscription viennent au lot L4b.
+et identités I3–I5 (T-105, J78). Les soins (T-107, J80) sont décidés après la demande ;
+l'inscription vient au lot L4b.
+
+Chaque sous-phase de décision (usage du temps, demande, soins, allocation) passe, tous foyers
+confondus, par le cycle de délibération (``model/deliberation.py`` : détection, résolution,
+adoption après acceptation ; T-128, J84) ; le résolveur se change à la construction
+(``resolver``), et le cycle note chaque consultation pour la collecte (J83).
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
 (``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne. Il
@@ -23,7 +29,7 @@ La mesure NTA du pas va de même à l'observateur ``on_measure`` (``model/nta_ta
 """
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Literal
@@ -31,7 +37,7 @@ from typing import Any, Literal
 import mesa
 
 from family_abm.agents import budget
-from family_abm.agents.household import HouseholdAgent, MemberEvent
+from family_abm.agents.household import DecisionPoint, HouseholdAgent, MemberEvent
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, PhysicalState
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
@@ -53,6 +59,7 @@ from family_abm.core.types import (
     q,
 )
 from family_abm.model import scheduler
+from family_abm.model.deliberation import Resolver, resolve_inline, run_subphase
 from family_abm.model.events import ModelEvent
 from family_abm.model.nta_tables import MeasureObserver
 from family_abm.model.scheduler import Phase
@@ -60,9 +67,10 @@ from family_abm.model.traces import StepTraces, TraceCollector, TraceObserver, a
 from family_abm.nta.accounts import HouseholdFacts
 from family_abm.nta.invariants import InvariantChecker, check_nta
 from family_abm.nta.measure import HouseholdMeasure, StepMeasure, measure_household
+from family_abm.protocol.actions import DomainAction
 from family_abm.world import environment, executor, health, needs
 from family_abm.world.ledger import Ledger, LedgerEntry
-from family_abm.world.triggers import TriggerSettings
+from family_abm.world.triggers import Consultation, TriggerSettings
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, étape, foyer ou None pour une étape globale)."""
@@ -97,6 +105,7 @@ class FamilyModel(mesa.Model):
         on_phase: PhaseObserver | None = None,
         on_traces: TraceObserver | None = None,
         on_measure: MeasureObserver | None = None,
+        resolver: Resolver = resolve_inline,
     ) -> None:
         super().__init__(rng=config.seed)
         self.config = config
@@ -114,6 +123,8 @@ class FamilyModel(mesa.Model):
         self._on_traces = on_traces
         self._on_measure = on_measure
         self._measured: StepMeasure | None = None  # mesure du pas en cours, remise à la collecte
+        self._resolver = resolver  # résolution des délibérations de chaque sous-phase (J84)
+        self._consultations: list[Consultation] = []  # consultations du pas en cours (J83)
         self._trace_collector = TraceCollector()  # injecté dans chaque esprit (J72 (2))
         self.households: list[HouseholdAgent] = [self._build_household(0)]
         checks = config.checks
@@ -287,21 +298,13 @@ class FamilyModel(mesa.Model):
             )
             # 1.2 : dépenses du pas précédent, à ses prix ; constants jusqu'aux scénarios (L6)
             self._log(household, household.update_health(params, config.needs, price))
-            household.decide_time_use(params)  # 1.5, avant la demande (J79)
-            household.decide_demands(config.needs)  # 1.5
-            household.decide_care(params, config.needs)  # 1.5, après la demande (J80)
+        # 1.5 : usage du temps, demande, puis soins, chaque sous-phase tous foyers confondus
+        self._run_subphase(lambda h: h.time_use_points(params))  # avant la demande (J79)
+        self._run_subphase(lambda h: h.demand_points(config.needs))
+        self._run_subphase(lambda h: h.care_points(params, config.needs))  # après (J80)
         # dépense de référence du pas, aux prix de base : coussin du chef et de la clôture
         reference = {h.household_id: self.reference_spending(h) for h in self.households}
-        for household in self.households:
-            self._phase(Phase.TIME2, household.household_id)
-            budget.arbitrate(
-                household,
-                step,
-                params,
-                config.needs,
-                price_index=price,
-                reference_spending=reference[household.household_id],
-            )
+        self._allocate(step, price, reference)
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
             household.work(step, params)  # 3.1–3.2
@@ -314,6 +317,30 @@ class FamilyModel(mesa.Model):
         self._phase(Phase.MEASURE)  # 3.7 : couche NTA (SM14, SM15), I3–I5
         self._measure(step)
         self._phase(Phase.COLLECT)  # observation : traces et mesure remises par step()
+
+    def _allocate(self, step: Step, price: float, reference: Mapping[HouseholdId, Money]) -> None:
+        """TEMPS 2 : allocation du chef, tous foyers confondus."""
+        for household in self.households:
+            self._phase(Phase.TIME2, household.household_id)
+        self._run_subphase(
+            lambda h: (
+                budget.allocation_point(
+                    h,
+                    step,
+                    self.config.economic_params,
+                    self.config.needs,
+                    price_index=price,
+                    reference_spending=reference[h.household_id],
+                ),
+            )
+        )
+
+    def _run_subphase[A: DomainAction](
+        self, points_of: Callable[[HouseholdAgent], Sequence[DecisionPoint[A]]]
+    ) -> None:
+        """Une sous-phase de décision par le cycle de délibération, tous foyers confondus ; ses
+        consultations sont gardées pour la collecte du pas (SM6.3 ; J83, J84)."""
+        run_subphase(self.households, points_of, self._resolver, self._consultations.append)
 
     def _measure(self, step: Step) -> None:
         """Mesure NTA du pas, foyer par foyer, à partir des écritures du pas, puis I3–I5 aux
@@ -341,11 +368,11 @@ class FamilyModel(mesa.Model):
                 check_nta(step, measure, own)
 
     def _collect(self, step: Step) -> None:
-        """Collecte du pas : vide le collecteur de traces et les consultations des foyers, et y
-        joint les plans adoptés au pas ; l'observateur les reçoit s'il existe, sinon rien n'est
-        gardé (J72 (2), J83)."""
+        """Collecte du pas : vide le collecteur de traces et les consultations notées par le
+        cycle de délibération, et y joint les plans adoptés au pas ; l'observateur les reçoit
+        s'il existe, sinon rien n'est gardé (J72 (2), J83, J84)."""
         traces = self._trace_collector.drain()
-        consultations = tuple(c for h in self.households for c in h.drain_consultations())
+        consultations, self._consultations = tuple(self._consultations), []
         if self._on_traces is not None:
             plans = adopted_plans(self.households, step)
             self._on_traces(StepTraces(step, traces, plans, consultations))

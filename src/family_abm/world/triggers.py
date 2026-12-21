@@ -15,8 +15,8 @@ fonctions pures, sans tirage ni écriture :
 - ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3 ;
 - ``delivered`` : ceux que le délibérant reçoit dans sa situation, selon sa vue (J72 (3) ;
   pour les soins d'un mineur, J80) ;
-- ``Consultation`` : une consultation d'un décideur et les déclencheurs détectés, que
-  l'orchestrateur du foyer note pour le compte des délibérations du run (T-118, J83).
+- ``Consultation`` : une consultation d'un décideur et les déclencheurs détectés, notée par
+  le cycle de délibération pour le compte des délibérations du run (T-118, T-128 ; J83, J84).
 
 La même règle vaut pour les deux esprits (règle dure 2). L'échéance d'un plan est fixée à son
 adoption par l'orchestrateur du foyer (``HouseholdAgent``), qui tire la période de
@@ -114,9 +114,9 @@ class StandingPlan:
 class Consultation:
     """Une consultation d'un décideur dans un domaine, pour un membre concerné (SM6.3) : une
     délibération si des déclencheurs sont détectés, sinon l'application du plan en vigueur, sans
-    appel à l'esprit. Compte de l'orchestration, noté par l'orchestrateur du foyer
-    (``HouseholdAgent``) à partir de ``detect``, et non un état de l'esprit ; il alimente le
-    compte des délibérations du run (``run.json``, T-118, J83)."""
+    appel à l'esprit. Compte de l'orchestration, noté à la détection par le cycle de
+    délibération (``model/deliberation.py``, T-128), et non un état de l'esprit ; il alimente
+    le compte des délibérations du run (``run.json``, T-118, J83)."""
 
     decider: PersonId
     domain: DecisionDomain

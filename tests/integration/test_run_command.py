@@ -207,14 +207,15 @@ def test_a_seed_range_gives_one_run_per_seed(
 
 
 def _fail_at(step: int, error: BaseException, monkeypatch: pytest.MonkeyPatch) -> None:
-    decide_care = HouseholdAgent.decide_care
+    """Lève ``error`` en préparant les décisions de soins du pas ``step``."""
+    care_points = HouseholdAgent.care_points
 
-    def failing(self: HouseholdAgent, *args: Any) -> None:
+    def failing(self: HouseholdAgent, *args: Any) -> Any:
         if self.model.step_index == step:
             raise error
-        decide_care(self, *args)
+        return care_points(self, *args)
 
-    monkeypatch.setattr(HouseholdAgent, "decide_care", failing)
+    monkeypatch.setattr(HouseholdAgent, "care_points", failing)
 
 
 def test_an_invariant_violation_is_reported_failed_and_the_series_goes_on(

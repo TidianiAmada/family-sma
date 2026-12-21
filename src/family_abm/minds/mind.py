@@ -1,9 +1,9 @@
 """Interface des esprits : le seul point polymorphe du modèle, ``Mind.deliberate()`` (règle
 dure 2 ; ODD v2 SM13, SM21 ; J70).
 
-Un esprit est rattaché à une personne. Quand le monde repère un déclencheur (SM6.3),
-l'orchestrateur du foyer remet à l'esprit une **situation** construite par le monde, et
-l'esprit rend un **plan compilé** (``protocol.plans``, SM16) : une action typée
+Un esprit est rattaché à une personne. Quand le monde repère un déclencheur (SM6.3), le cycle
+de délibération (``model/deliberation.py``, T-128) remet à l'esprit une **situation** construite
+par le monde, et l'esprit rend un **plan compilé** (``protocol.plans``, SM16) : une action typée
 (``protocol.actions``), jamais un montant (règle dure 4), que le monde applique chaque mois
 jusqu'au déclencheur suivant ; l'exécuteur la contrôle et la traduit à chaque application
 (SM6.2). Ce que l'esprit retient (aspirations, statu quo, puis mémoire) reste dans l'esprit :

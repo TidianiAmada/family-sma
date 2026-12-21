@@ -9,7 +9,11 @@ Analyse statique du paquet :
 - hors des esprits (``minds``, ``baseline``, puis ``inference``), un esprit n'est atteint que
   par ``deliberate`` : toute lecture de ``x.mind`` doit être suivie de ``.deliberate`` (ce qui
   écarte les alias, ``getattr`` et ``vars``), et aucun ``getattr(…, "mind")`` (règle 7). Les
-  contrats d'import (C6, C10) interdisent en plus au monde et aux agents d'importer le témoin.
+  contrats d'import (C6, C10) interdisent en plus au monde et aux agents d'importer le témoin ;
+- hors des esprits, seul le cycle de délibération (``model/deliberation.py``) fait délibérer un
+  esprit : ni le foyer, ni le reste du modèle (T-128, J84) ;
+- nulle part, ``__self__`` n'est lu : la méthode ``deliberate`` que porte une requête ne sert
+  pas à remonter à l'esprit, y compris dans ``inference``, où sera un résolveur par lots.
 """
 
 import ast
@@ -18,6 +22,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "family_abm"
 INTERFACE = ("minds/mind.py", "Mind")
+DELIBERATION_CYCLE = "model/deliberation.py"
 ABSTRACT_BASES = frozenset({"ABC", "ABCMeta", "Protocol"})
 MIND_OWNERS = frozenset({"minds", "baseline", "inference"})  # paquets des esprits
 REFLECTION = frozenset({"getattr", "setattr", "delattr", "hasattr"})
@@ -123,6 +128,58 @@ def test_outside_the_minds_a_mind_is_only_asked_to_deliberate() -> None:
         for line, code in _mind_reads(tree)
     ]
     assert offenders == []
+
+
+def _deliberate_reads(tree: ast.Module) -> Iterator[int]:
+    """Lignes où l'attribut ``deliberate`` est lu, par un appel, un alias ou ``getattr``."""
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "deliberate"
+            and isinstance(node.ctx, ast.Load)
+        ) or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in REFLECTION
+            and any(isinstance(a, ast.Constant) and a.value == "deliberate" for a in node.args)
+        ):
+            yield node.lineno
+
+
+def test_only_the_deliberation_cycle_makes_a_mind_deliberate() -> None:
+    callers = {
+        module
+        for module, tree in _modules()
+        if module.split("/")[0] not in MIND_OWNERS and any(True for _ in _deliberate_reads(tree))
+    }
+    assert callers == {DELIBERATION_CYCLE}
+
+
+def _self_reads(tree: ast.Module) -> Iterator[int]:
+    """Lignes qui remontent d'une méthode liée à son objet (``__self__``)."""
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and node.attr == "__self__") or (
+            isinstance(node, ast.Constant) and node.value == "__self__"
+        ):
+            yield node.lineno
+
+
+def test_no_code_climbs_from_deliberate_back_to_its_mind() -> None:
+    offenders = [(module, line) for module, tree in _modules() for line in _self_reads(tree)]
+    assert offenders == []
+    source = "request.deliberate.__self__\ngetattr(ask, '__self__')\nself.mind\n"
+    assert sorted(_self_reads(ast.parse(source))) == [1, 2]
+
+
+def test_the_deliberate_detector_sees_calls_aliases_and_reflection() -> None:
+    source = (
+        "person.mind.deliberate(situation)\n"
+        "ask = person.mind.deliberate\n"
+        "getattr(mind, 'deliberate')\n"
+        "'deliberate'\n"
+        "deliberate(situation)\n"
+    )
+    assert sorted(_deliberate_reads(ast.parse(source))) == [1, 2, 3]
 
 
 def test_the_detector_sees_aliases_and_reflection() -> None:

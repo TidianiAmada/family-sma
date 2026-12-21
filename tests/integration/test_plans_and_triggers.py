@@ -21,7 +21,7 @@ from itertools import cycle, pairwise
 import pytest
 from tests.conftest import keep_time_use, observed_model, seek_care, traces_of
 
-from family_abm.agents.household import PlanKey
+from family_abm.agents.household import DecisionPoint, PlanKey
 from family_abm.baseline.rule_mind import RuleMind
 from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
@@ -34,6 +34,7 @@ from family_abm.minds.mind import (
     Situation,
     TimeUseSituation,
 )
+from family_abm.model.deliberation import resolve_inline, run_subphase
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     AllocationAction,
@@ -232,7 +233,10 @@ def test_the_head_receives_only_the_causes_in_its_view(
         return replace(last, triggers=triggers, plan=plan)
 
     head = household.head
-    household.consult(head, AllocationAction, tuple(states), situation_of, 1)
+    point = DecisionPoint(
+        head, AllocationAction, tuple(states), situation_of, 1, head.person_id, lambda _: None
+    )
+    run_subphase([household], lambda _: (point,), resolve_inline, lambda _: None)
     member = household.members[position].person_id
     assert received == [(Trigger(kind=kind, member=member),)]
     standing = household.standing_plans[_own(head.person_id, DecisionDomain.ALLOCATION)]

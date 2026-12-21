@@ -182,14 +182,14 @@ SM10). Partagé par la configuration du témoin et le langage d'actions (ODD v2 
 
 class DecisionDomain(StrEnum):
     """Domaines de décision d'un esprit (ODD v2 SM6, J67). Ils bornent aussi la portée des
-    hypothèses comportementales (J65 (4)). En phase 1, seuls ``DEMAND`` et ``ALLOCATION`` ont
-    une action ; les autres sont déclarés pour figer les schémas, comme les énumérations des
-    couches suivantes de ce module."""
+    hypothèses comportementales (J65 (4)). En phase 1, ``TIME_USE``, ``DEMAND``, ``CARE`` et
+    ``ALLOCATION`` ont une action ; les autres sont déclarés pour figer les schémas, comme les
+    énumérations des couches suivantes de ce module."""
 
     DEMAND = "demand"  # demande de consommation (phase 1)
     ALLOCATION = "allocation"  # allocation du foyer (phase 1)
-    TIME_USE = "time_use"  # usage du temps (ODD v1.0 SM6 ; lot L4b, J64 (2))
-    CARE = "care"  # recours aux soins (ODD v1.0 SM6 ; lot L4b, J64 (2))
+    TIME_USE = "time_use"  # usage du temps (ODD v1.0 SM6 ; phase 1, J79)
+    CARE = "care"  # recours aux soins (ODD v1.0 SM6 ; phase 1, J80)
     NEGOTIATION = "negotiation"  # négociation du foyer (SM17, phase 4)
     KINSHIP = "kinship"  # demandes d'aide et tontines entre foyers (SM8, phase 7)
 

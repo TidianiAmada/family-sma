@@ -11,11 +11,11 @@ ménage (SM6.1). Le foyer dispose de ses propres flux aléatoires, dérivés de 
 produit la même trajectoire seul ou en population.
 
 Le foyer n'écrit pas au Ledger : chaque écriture passe par l'exécuteur du monde
-(``world.executor``, T-112). Les esprits des membres rendent des plans compilés
-(``protocol.plans``) par ``Mind.deliberate()``, seul point polymorphe (règle dure 2 ; J70). Le
-foyer tient le plan en vigueur de chaque membre dans chaque domaine, et pour les soins, de
-chaque décideur pour chaque malade (J80) : il en reprend l'action sans appeler l'esprit tant
-qu'aucun déclencheur n'est présent (``world.triggers``, ODD v2 SM6.3 ; J71).
+(``world.executor``, T-112). Il tient le plan en vigueur de chaque membre dans chaque domaine,
+et pour les soins, de chaque décideur pour chaque malade (J80). Il n'appelle pas les esprits :
+pour chaque sous-phase de décision, il prépare ses points de décision (``DecisionPoint`` :
+décideur, contexte, situation, exécution de l'action), que le cycle de délibération du modèle
+(``model/deliberation.py``) détecte, résout et adopte (ODD v2 SM6.3 ; J71, T-128, J84).
 """
 
 from collections.abc import Callable, Mapping
@@ -44,9 +44,9 @@ from family_abm.core.types import (
 )
 from family_abm.minds.mind import CareSituation, DemandSituation, Situation, TimeUseSituation
 from family_abm.protocol.actions import (
-    AllocationAction,
     CareAction,
     DemandAction,
+    DomainAction,
     TimeUseAction,
     TimeUseOption,
 )
@@ -57,15 +57,7 @@ from family_abm.world.allocation import AllocationPlan, DemandBasis, DemandRecor
 from family_abm.world.environment import Occupation, TimeUseOutcome
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.perception import HouseholdView, Percept
-from family_abm.world.triggers import (
-    Consultation,
-    MemberState,
-    PlanContext,
-    StandingPlan,
-    TriggerSettings,
-    delivered,
-    detect,
-)
+from family_abm.world.triggers import MemberState, PlanContext, StandingPlan, TriggerSettings
 
 ZERO = Decimal(0)
 RECONSIDERATION = "reconsideration_period"  # R du profil d'échafaudage (ODD v2 §2.4, SM6.3)
@@ -84,6 +76,50 @@ class PlanKey(NamedTuple):
     decider: PersonId
     domain: DecisionDomain
     member: PersonId
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionPoint[A: DomainAction]:
+    """Une consultation à faire dans une sous-phase de décision (ODD v2 SM6.3 ; T-128, J84).
+
+    Le foyer la prépare ; le cycle de délibération (``model/deliberation.py``) détecte ses
+    déclencheurs, fait délibérer le décideur s'il le faut, puis remet l'action à ``execute``.
+
+    Attributes
+    ----------
+    decider
+        Le membre pour son usage du temps et sa demande, le malade majeur ou le chef pour les
+        soins, le chef pour l'allocation.
+    expected
+        Type d'action du domaine.
+    context
+        États des membres concernés au pas, retenus à l'adoption (``world.triggers``).
+    situation_of
+        Construit la situation à partir des déclencheurs remis au décideur
+        (``world.triggers.delivered``) et du plan en vigueur, dans cet ordre ; appelé
+        seulement si le décideur délibère (J72 (4)).
+    step
+        Pas courant.
+    member
+        Membre concerné : le décideur lui-même, ou le malade dont il décide les soins (J80).
+    execute
+        Remet l'action à l'exécuteur et applique l'issue à l'état du foyer ; lève
+        ``DecisionError`` (ou ``AllocationError``) si l'action est refusée, ce qui arrête le
+        run en phase 1 (SM6.2).
+    """
+
+    decider: PersonAgent
+    expected: type[A]
+    context: PlanContext
+    situation_of: SituationOf
+    step: Step
+    member: PersonId
+    execute: Callable[[A], None]
+
+    @property
+    def key(self) -> PlanKey:
+        """Clé du plan en vigueur que la consultation reprend ou remplace."""
+        return PlanKey(self.decider.person_id, self.expected.domain, self.member)
 
 
 def _demand_situation(
@@ -219,8 +255,6 @@ class HouseholdAgent(mesa.Agent):
         self.allocation: AllocationPlan | None = None  # allocation calculée au TEMPS 2
         # plans compilés en vigueur, par décideur, domaine et membre concerné (§2.5, SM6.3)
         self.standing_plans: dict[PlanKey, StandingPlan] = {}
-        # consultations depuis la dernière collecte : délibérations et plans appliqués (J83)
-        self.consultations: list[Consultation] = []
         ledger.subscribe(household_id, self._sync_caches)
 
     @property
@@ -473,95 +507,17 @@ class HouseholdAgent(mesa.Agent):
 
     # --- plans compilés et déclencheurs (ODD v2 SM6.3, SM13 ; J71)
 
-    def consult[A: (TimeUseAction, DemandAction, CareAction, AllocationAction)](
-        self,
-        person: PersonAgent,
-        expected: type[A],
-        context: PlanContext,
-        situation_of: SituationOf,
-        step: Step,
-        *,
-        member: PersonId | None = None,
-    ) -> A:
-        """Action à exécuter au pas dans le domaine de ``expected``.
+    def adopt(
+        self, key: PlanKey, plan: Plan, step: Step, context: PlanContext, found: tuple[Trigger, ...]
+    ) -> None:
+        """Adopte le plan délibéré au pas ``step``, après l'acceptation de son action : il
+        devient le plan en vigueur de ``key``, avec son échéance, le contexte de la consultation
+        et les déclencheurs détectés (SM6.3 ; T-128, J84).
 
-        Sans déclencheur, c'est l'action du plan en vigueur, et l'esprit n'est pas appelé.
-        Sinon, l'esprit délibère sur la situation (déclencheurs et plan en vigueur compris) et
-        rend un plan, que le foyer adopte avec son contexte et son échéance.
-
-        Parameters
-        ----------
-        person
-            Le décideur : le membre pour son usage du temps et sa demande, le malade majeur ou
-            le chef pour les soins, le chef pour l'allocation.
-        expected
-            Type d'action du domaine (``TimeUseAction``, ``DemandAction``, ``CareAction`` ou
-            ``AllocationAction``).
-        context
-            États des membres concernés au pas (``time_use_context``, ``demand_context``,
-            ``care_context``, ``allocation_context``).
-        situation_of
-            Construit la situation à partir des déclencheurs remis au décideur
-            (``world.triggers.delivered``) et du plan en vigueur, dans cet ordre, par exemple
-            ``partial(DemandSituation, percept, profil, taille, menu)``. Le plan adopté garde
-            les déclencheurs détectés.
-        step
-            Pas courant.
-        member
-            Membre concerné : le malade dont le décideur décide les soins (J80) ; par défaut, le
-            décideur lui-même. Il complète la clé du plan en vigueur, et ses déclencheurs
-            parviennent au décideur tels quels (``world.triggers.delivered``).
-
-        Returns
-        -------
-        A
-            L'action, que l'appelant remet à l'exécuteur (SM6.2).
-
-        Raises
-        ------
-        DecisionError
-            Plan d'un autre domaine que celui attendu (SM13), ou membres du contexte changés
-            depuis l'adoption (D-24, ``world.triggers.detect``).
-
-        Référence : ODD v2 SM6.3, SM13.
+        Référence : ODD v2 SM6.3.
         """
-        concerned = person.person_id if member is None else member
-        key = PlanKey(person.person_id, expected.domain, concerned)
-        standing = self.standing_plans.get(key)
-        found = detect(standing, context, step)
-        self.consultations.append(
-            Consultation(
-                decider=key.decider,
-                domain=key.domain,
-                member=key.member,
-                triggers=tuple(trigger.kind for trigger in found),
-            )
-        )
-        if standing is not None and not found:
-            return self._action_of(standing.plan, expected, person, step)
-        current = None if standing is None else standing.plan
-        plan = person.mind.deliberate(situation_of(delivered(found, concerned), current))
-        action = self._action_of(plan, expected, person, step)
-        expires_at = self._expires_at(person, step)
+        expires_at = self._expires_at(self.member(key.decider), step)
         self.standing_plans[key] = StandingPlan(plan, step, expires_at, context, found)
-        return action
-
-    def drain_consultations(self) -> tuple[Consultation, ...]:
-        """Consultations depuis la dernière collecte, dans l'ordre ; la liste est vidée (J83)."""
-        drained, self.consultations = tuple(self.consultations), []
-        return drained
-
-    def _action_of[A: (TimeUseAction, DemandAction, CareAction, AllocationAction)](
-        self, plan: Plan, expected: type[A], person: PersonAgent, step: Step
-    ) -> A:
-        """L'action du plan, si le plan est du domaine attendu ; sinon ``DecisionError``."""
-        action = plan.action
-        if not isinstance(action, expected):
-            raise DecisionError(
-                f"{self.household_id} au pas {step} : {person.person_id} rend un plan du domaine"
-                f" {plan.domain.value} au lieu du domaine {expected.domain.value}"
-            )
-        return action
 
     def _expires_at(self, person: PersonAgent, step: Step) -> Step:
         """Échéance d'un plan adopté au pas ``step`` : premier pas où il ne vaut plus.
@@ -615,14 +571,13 @@ class HouseholdAgent(mesa.Agent):
 
     # --- TEMPS 1.5 : usage du temps (SM6 ; J79), puis demande de consommation
 
-    def decide_time_use(self, params: EconomicParams) -> None:
-        """Chaque membre à qui son statut, son âge et sa capacité de travail ouvrent au moins
-        une option émet l'action ``time_use`` de son plan en vigueur, ou délibère sur sa
-        perception, son profil d'échafaudage et le menu chiffré de ses options
-        (``TimeUseSituation``) si un déclencheur est présent (SM6.3). L'exécuteur contrôle
-        l'option (refus : erreur dure en phase 1) et rend son issue, appliquée à l'état du
-        membre : statut, secteur, heures, travail de subsistance et, pour un abandon, fin de
-        l'inscription (SM6.1, SM6.2).
+    def time_use_points(self, params: EconomicParams) -> list[DecisionPoint[TimeUseAction]]:
+        """Points de décision de l'usage du temps : un par membre à qui son statut, son âge et
+        sa capacité de travail ouvrent au moins une option. S'il délibère, le membre le fait sur
+        sa perception, son profil d'échafaudage et le menu chiffré de ses options
+        (``TimeUseSituation``). L'exécuteur contrôle l'option (refus : erreur dure en phase 1)
+        et rend son issue, appliquée à l'état du membre : statut, secteur, heures, travail de
+        subsistance et, pour un abandon, fin de l'inscription (SM6.1, SM6.2).
 
         Les options et le menu sont calculés sur la capacité de travail du pas, après la mise
         à jour de la santé (1.2), celle qui produit le revenu du TEMPS 3.1.
@@ -630,12 +585,13 @@ class HouseholdAgent(mesa.Agent):
         Raises
         ------
         DecisionError
-            Membre sans perception, ou action refusée par l'exécuteur.
+            Membre sans perception ; à l'exécution, action refusée par l'exécuteur.
 
-        Référence : ODD v2 SM6.1, SM6.2, SM13, SM21 ; v1.0 SM6.
+        Référence : ODD v2 SM6.1, SM6.2, SM6.3, SM13, SM21 ; v1.0 SM6.
         """
         percepts = [self._perceived(person) for person in self.members]
         household_requirements = _household_requirements(percepts)
+        points: list[DecisionPoint[TimeUseAction]] = []
         for person, percept in zip(self.members, percepts, strict=True):
             occupation, capacity = occupation_of(person), person.phys.work_capacity
             options = environment.time_use_options(
@@ -651,29 +607,48 @@ class HouseholdAgent(mesa.Agent):
                 pooling=self.state.pooling[person.person_id],
                 household_requirements=household_requirements,
             )
-            action = self.consult(
-                person,
-                TimeUseAction,
-                self.time_use_context(percept, options),
-                situation_of,
-                percept.step,
+            execute = partial(
+                self._execute_time_use, person, percept.step, occupation, options, params
             )
-            execution = executor.execute_time_use(
-                action,
-                emitter=person.person_id,
-                occupation=occupation,
-                age_years=person.age_years,
-                work_capacity=capacity,
-                params=params,
-            )
-            if execution.outcome is None:
-                codes = ", ".join(refusal.code.value for refusal in execution.refusals)
-                raise DecisionError(
-                    f"{self.household_id} au pas {percept.step} : option"
-                    f" {action.option.value} de {person.person_id} refusée ({codes}) ;"
-                    f" options ouvertes : {', '.join(options)}"
+            points.append(
+                DecisionPoint(
+                    person,
+                    TimeUseAction,
+                    self.time_use_context(percept, options),
+                    situation_of,
+                    percept.step,
+                    person.person_id,
+                    execute,
                 )
-            _occupy(person, execution.outcome)
+            )
+        return points
+
+    def _execute_time_use(
+        self,
+        person: PersonAgent,
+        step: Step,
+        occupation: Occupation,
+        options: tuple[TimeUseOption, ...],
+        params: EconomicParams,
+        action: TimeUseAction,
+    ) -> None:
+        """Option contrôlée par l'exécuteur et appliquée à l'état du membre (SM6.2)."""
+        execution = executor.execute_time_use(
+            action,
+            emitter=person.person_id,
+            occupation=occupation,
+            age_years=person.age_years,
+            work_capacity=person.phys.work_capacity,
+            params=params,
+        )
+        if execution.outcome is None:
+            codes = ", ".join(refusal.code.value for refusal in execution.refusals)
+            raise DecisionError(
+                f"{self.household_id} au pas {step} : option"
+                f" {action.option.value} de {person.person_id} refusée ({codes}) ;"
+                f" options ouvertes : {', '.join(options)}"
+            )
+        _occupy(person, execution.outcome)
 
     def _perceived(self, person: PersonAgent) -> Percept:
         """Perception du TEMPS 1.1 d'un membre qui décide ; ``DecisionError`` s'il n'en a pas."""
@@ -681,64 +656,88 @@ class HouseholdAgent(mesa.Agent):
             raise DecisionError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
         return person.percept
 
-    def decide_demands(self, needs_config: Needs) -> None:
-        """Chaque membre émet l'action ``demand`` de son plan en vigueur, ou délibère sur sa
-        perception du TEMPS 1.1, son profil d'échafaudage et le menu chiffré des niveaux
-        (``DemandSituation`` ; menu calculé seulement s'il délibère, J72 (4)) si un déclencheur
-        est présent (SM6.3) ; l'exécuteur traduit l'action en montants (SM6.1,
-        ``execute_demand``)."""
-        self.requests = []
-        self.allocation = None  # l'allocation du pas précédent ne vaut plus
-        size = len(self.members)
-        for person in self.members:
-            percept = person.percept
-            if percept is None:
-                raise AllocationError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
-            action = self.consult(
-                person,
-                DemandAction,
-                self.demand_context(percept),
-                partial(_demand_situation, person, percept, size, needs_config),
-                percept.step,
-            )
-            basis = DemandBasis(
-                person.person_id,
-                person.age_years,
-                percept.requirements,
-                percept.sick,
-                percept.price_index,
-            )
-            self.requests.append(executor.execute_demand(action, basis, needs_config))
+    def demand_points(self, needs_config: Needs) -> list[DecisionPoint[DemandAction]]:
+        """Points de décision de la demande : un par membre. S'il délibère, le membre le fait
+        sur sa perception du TEMPS 1.1, son profil d'échafaudage et le menu chiffré des niveaux
+        (``DemandSituation`` ; menu calculé seulement s'il délibère, J72 (4)) ; l'exécuteur
+        traduit l'action en montants (SM6.1, ``execute_demand``), et les demandes du pas sont
+        rangées dans l'ordre des membres.
 
-    # --- TEMPS 1.5, après la demande : recours aux soins (SM6 ; J80)
-
-    def decide_care(self, params: EconomicParams, needs_config: Needs) -> None:
-        """Pour chaque membre perçu malade au TEMPS 1.1, dans l'ordre du foyer, le décideur (le
-        malade s'il a au moins ``health.care_decision_age`` ans, le chef sinon) émet l'action
-        ``care`` de son plan de soins en vigueur pour ce malade, ou délibère sur sa perception,
-        son profil d'échafaudage et le menu chiffré des soins du malade (``CareSituation``) si un
-        déclencheur est présent (SM6.3). L'exécuteur contrôle l'action et rend la demande du
-        malade selon la décision (refus : erreur dure en phase 1), qui remplace sa demande du
-        pas (SM6.1, SM6.2). Les plans de soins d'un membre qui n'est plus perçu malade sont
-        retirés : un plan de soins vaut pour l'épisode perçu, suite de pas où le membre est perçu
-        malade. Un malade a au plus un plan de soins, celui
-        de son décideur du pas : le plan du chef pour un mineur qui atteint
-        ``care_decision_age`` en cours d'épisode est retiré.
-
-        Le décideur est ``executor.care_decider``, et l'exécuteur lit les demandes du pas telles
-        qu'avant toute décision de soins : chaque demande n'est remplacée qu'une fois, après la
-        décision qui la concerne.
+        Préparer ces points modifie l'état du foyer : les demandes et l'allocation du pas
+        précédent sont effacées. À appeler une seule fois par pas.
 
         Raises
         ------
         DecisionError
-            Membre sans perception ou sans demande au même rang, plan de soins pour un autre
-            malade que celui pour qui le décideur est consulté, ou action refusée.
+            Membre sans perception.
+
+        Référence : ODD v2 SM6.1, SM6.3 ; v1.0 SM6.
+        """
+        self.requests = []
+        self.allocation = None  # l'allocation du pas précédent ne vaut plus
+        size = len(self.members)
+        points: list[DecisionPoint[DemandAction]] = []
+        for person in self.members:
+            percept = self._perceived(person)
+            points.append(
+                DecisionPoint(
+                    person,
+                    DemandAction,
+                    self.demand_context(percept),
+                    partial(_demand_situation, person, percept, size, needs_config),
+                    percept.step,
+                    person.person_id,
+                    partial(self._execute_demand, person, percept, needs_config),
+                )
+            )
+        return points
+
+    def _execute_demand(
+        self, person: PersonAgent, percept: Percept, needs_config: Needs, action: DemandAction
+    ) -> None:
+        """Montants de la demande du membre, rangée parmi les demandes du pas (SM6.1)."""
+        basis = DemandBasis(
+            person.person_id,
+            person.age_years,
+            percept.requirements,
+            percept.sick,
+            percept.price_index,
+        )
+        self.requests.append(executor.execute_demand(action, basis, needs_config))
+
+    # --- TEMPS 1.5, après la demande : recours aux soins (SM6 ; J80)
+
+    def care_points(
+        self, params: EconomicParams, needs_config: Needs
+    ) -> list[DecisionPoint[CareAction]]:
+        """Points de décision des soins : un par membre perçu malade au TEMPS 1.1, dans l'ordre
+        du foyer, pour son décideur (le malade s'il a au moins ``health.care_decision_age`` ans,
+        le chef sinon, ``executor.care_decider``). S'il délibère, le décideur le fait sur sa
+        perception, son profil d'échafaudage et le menu chiffré des soins du malade
+        (``CareSituation``). L'exécuteur contrôle l'action et rend la demande du malade selon
+        la décision (refus : erreur dure en phase 1), qui remplace sa demande du pas (SM6.1,
+        SM6.2). Les plans de soins d'un membre qui n'est plus perçu malade sont retirés : un
+        plan de soins vaut pour l'épisode perçu, suite de pas où le membre est perçu malade. Un
+        malade a au plus un plan de soins, celui de son décideur du pas : le plan du chef pour
+        un mineur qui atteint ``care_decision_age`` en cours d'épisode est retiré.
+
+        L'exécuteur lit les demandes du pas telles qu'avant toute décision de soins : chaque
+        demande n'est remplacée qu'une fois, après la décision qui la concerne.
+
+        Préparer ces points modifie l'état du foyer (plans de soins retirés) et fige les
+        demandes du pas. À appeler une seule fois par pas, après l'exécution des demandes.
+
+        Raises
+        ------
+        DecisionError
+            Membre sans perception ou sans demande au même rang ; à l'exécution, plan de soins
+            pour un autre malade que celui pour qui le décideur est consulté, ou action refusée.
 
         Référence : ODD v2 SM6.1, SM6.2, SM6.3, SM13, SM21 ; v1.0 SM6 ; J80.
         """
         decision_age = params.health.care_decision_age
         records = tuple(self.requests)  # demandes du pas avant les soins, lues par l'exécuteur
+        points: list[DecisionPoint[CareAction]] = []
         for index, person in enumerate(self.members):
             patient = self._perceived(person)
             if not patient.sick:
@@ -754,10 +753,31 @@ class HouseholdAgent(mesa.Agent):
                 )
             )
             self._end_care_plans(person.person_id, keep=decider.person_id)
-            action = self._care_action(decider, patient, record, params, needs_config)
-            self.requests[index] = self._apply_care(
-                action, decider, patient.step, records, decision_age, needs_config
+            situation_of = partial(
+                _care_situation,
+                decider=decider,
+                percept=self._perceived(decider),
+                patient=patient,
+                record=record,
+                params=params,
+                needs_config=needs_config,
+                size=len(self.members),
             )
+            execute = partial(
+                self._execute_care, index, decider, patient, records, decision_age, needs_config
+            )
+            points.append(
+                DecisionPoint(
+                    decider,
+                    CareAction,
+                    self.care_context(patient, record),
+                    situation_of,
+                    patient.step,
+                    patient.person_id,
+                    execute,
+                )
+            )
+        return points
 
     def _care_request(
         self, records: tuple[DemandRecord, ...], index: int, person: PersonAgent, step: Step
@@ -773,53 +793,24 @@ class HouseholdAgent(mesa.Agent):
             )
         return record
 
-    def _care_action(
+    def _execute_care(
         self,
+        index: int,
         decider: PersonAgent,
         patient: Percept,
-        record: DemandRecord,
-        params: EconomicParams,
+        records: tuple[DemandRecord, ...],
+        decision_age: float,
         needs_config: Needs,
-    ) -> CareAction:
-        """Action ``care`` du décideur pour le malade : celle de son plan de soins en vigueur,
-        ou celle de sa délibération sur ``CareSituation`` (SM6.3) ; ``DecisionError`` si le plan
-        porte sur un autre malade."""
-        situation_of = partial(
-            _care_situation,
-            decider=decider,
-            percept=self._perceived(decider),
-            patient=patient,
-            record=record,
-            params=params,
-            needs_config=needs_config,
-            size=len(self.members),
-        )
-        action = self.consult(
-            decider,
-            CareAction,
-            self.care_context(patient, record),
-            situation_of,
-            patient.step,
-            member=patient.person_id,
-        )
+        action: CareAction,
+    ) -> None:
+        """Demande du malade de rang ``index`` selon la décision de soins, contrôlée par
+        l'exécuteur (SM6.2) ; ``DecisionError`` si l'action porte sur un autre malade ou si
+        elle est refusée (erreur dure en phase 1)."""
         if action.member != patient.person_id:
             raise DecisionError(
                 f"{self.household_id} au pas {patient.step} : {decider.person_id} rend un"
                 f" plan de soins pour {action.member} au lieu de {patient.person_id}"
             )
-        return action
-
-    def _apply_care(
-        self,
-        action: CareAction,
-        decider: PersonAgent,
-        step: Step,
-        records: tuple[DemandRecord, ...],
-        decision_age: float,
-        needs_config: Needs,
-    ) -> DemandRecord:
-        """Demande du malade selon la décision de soins, contrôlée par l'exécuteur (SM6.2) ; un
-        refus est une erreur dure en phase 1."""
         execution = executor.execute_care(
             action,
             emitter=decider.person_id,
@@ -831,10 +822,10 @@ class HouseholdAgent(mesa.Agent):
         if execution.record is None:
             codes = ", ".join(refusal.code.value for refusal in execution.refusals)
             raise DecisionError(
-                f"{self.household_id} au pas {step} : soins {action.option.value} de"
+                f"{self.household_id} au pas {patient.step} : soins {action.option.value} de"
                 f" {action.member} par {decider.person_id} refusés ({codes})"
             )
-        return execution.record
+        self.requests[index] = execution.record
 
     def _end_care_plans(self, patient: PersonId, *, keep: PersonId | None = None) -> None:
         """Retire les plans de soins pour ``patient``, sauf celui du décideur ``keep`` (J80)."""

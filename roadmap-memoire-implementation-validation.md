@@ -86,6 +86,7 @@ src/family_abm/
 ├── nta/             # lecture seule ; measure.py réunit accounts et imputation (C3, J78)
 ├── population/      # SM19 population EHCVM ; SM20 ajustement fin (hors moteur)
 ├── model/           # boucle mensuelle, ordonnancement par lots
+│   ├── deliberation.py  # cycle d'une sous-phase : détection, résolution, adoption (J84)
 │   ├── traces.py        # collecteur de traces et de plans, vidé à chaque pas (J72)
 │   ├── nta_tables.py    # observateur de la mesure NTA, tables nta_* (J78)
 │   └── runner.py        # pilote d'un run : tables, run.json, compte des délibérations (J83)
@@ -307,7 +308,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-125 | 1 | *J81, décision D1 adoptée (J82)* — Projections des critères remises aux deux esprits ; options de référence en configuration ; bras A, B, C de M2 ; empreintes inchangées |
 | T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie de tous les membres ; retrait du motif `member` ; empreintes inchangées |
 | T-127 | 1 | *Proposé (J81)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces` ; empreintes inchangées |
-| T-128 | 1 | *Proposé (J81)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) |
+| T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |
 | T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit ; avant T-120 |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; avant : classement de θ_ret, β, δ, ς (échafaudage ou préférence) et critère de la catégorie « échafaudage » (J74 (3), J75) ; test : une trace par `deliberate`, pour les deux esprits (J76) |

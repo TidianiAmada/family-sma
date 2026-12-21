@@ -256,10 +256,10 @@ def test_a_missing_demand_at_the_patient_s_rank_is_a_hard_error(
     params, needs_config = baseline_config.economic_params, baseline_config.needs
     household.requests.reverse()
     with pytest.raises(DecisionError, match="demande de h0000-p1 au rang de h0000-p4"):
-        household.decide_care(params, needs_config)
+        household.care_points(params, needs_config)
     household.requests.clear()
     with pytest.raises(DecisionError, match="aucune demande au rang de h0000-p4"):
-        household.decide_care(params, needs_config)
+        household.care_points(params, needs_config)
 
 
 def test_a_refused_care_is_a_hard_error(
@@ -292,7 +292,7 @@ def test_seeking_care_everywhere_changes_nothing_in_the_world(
     minds = [_caring(p, _option(CareOption.SEEK)) for p in seeking.households[0].members]
     assert seeking.run().status == "completed"
     assert any(mind.cares for mind in minds)
-    monkeypatch.setattr(HouseholdAgent, "decide_care", lambda *_: None)
+    monkeypatch.setattr(HouseholdAgent, "care_points", lambda *_: [])
     without, traces_without = observed_model(config)
     assert without.run().status == "completed"
     assert seeking.ledger.all_entries() == without.ledger.all_entries()

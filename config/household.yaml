@@ -1,7 +1,7 @@
 # Foyer stylisé, stylisé et non modal (ODD §5.1) — remplace household_rules.yaml.
-# Les gabarits d'allocation G1–G6 sont des règles du témoin (code) ; ses critères (SM10) sont
-# ci-dessous. ρ_x et s_res, lus par l'exécuteur du monde, sont dans economic_params.yaml
-# (finance, J69).
+# Les options de référence de l'allocation (gabarits G1–G6 de la v1.0) et les critères du témoin
+# (SM10) sont ci-dessous. ρ_x et s_res, lus par l'exécuteur du monde, sont dans
+# economic_params.yaml (finance, J69).
 # Valeurs ⚑ : valeurs proposées par l'ODD, provisoires (Annexe D, J37). Valeurs EHCVM non
 # disponibles : provisoires et marquées PLACEHOLDER par chemin (J36).
 provenance: FIX_LIT
@@ -21,11 +21,41 @@ stylized:
     assets: 150000               # médiane EHCVM des ménages comparables (non disponible : J36)
     debt: 0                      # idem
 
-allocation:                      # SM10 — décision du chef par le témoin RuleMind
+allocation:                      # SM10 — allocation du foyer par le chef
+  # Remis aux deux esprits (ODD v2 SM13, J85) : le monde projette chaque option de référence sur
+  # l'horizon du chef. Identifiants stables, repris dans les traces ; l'ordre compte (mélange du
+  # témoin). La priorité scolaire est sans objet pour G2 et G3 : trois identifiants, une structure
+  # (⚑ J85 (6)).
+  reference_options:
+    # G1 : paliers
+    - { id: G1/younger_first, structure: { tiering: tiers, education: { placement: own_tier, priority: younger_first, borrow: false }, extra_repayment: false, savings_reserve: false } }
+    - { id: G1/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: false }, extra_repayment: false, savings_reserve: false } }
+    - { id: G1/proportional, structure: { tiering: tiers, education: { placement: own_tier, priority: proportional, borrow: false }, extra_repayment: false, savings_reserve: false } }
+    # G2 : vital puis prorata : l'éducation passe dans le reste
+    - { id: G2/younger_first, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
+    - { id: G2/eldest_first, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
+    - { id: G2/proportional, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
+    # G3 : prorata
+    - { id: G3/younger_first, structure: { tiering: prorata } }
+    - { id: G3/eldest_first, structure: { tiering: prorata } }
+    - { id: G3/proportional, structure: { tiering: prorata } }
+    # G4 : désendettement : remboursement supplémentaire ρ_x
+    - { id: G4/younger_first, structure: { tiering: tiers, education: { placement: own_tier, priority: younger_first, borrow: false }, extra_repayment: true, savings_reserve: false } }
+    - { id: G4/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: false }, extra_repayment: true, savings_reserve: false } }
+    - { id: G4/proportional, structure: { tiering: tiers, education: { placement: own_tier, priority: proportional, borrow: false }, extra_repayment: true, savings_reserve: false } }
+    # G5 : emprunt : l'éducation couverte au besoin par les actifs puis l'emprunt
+    - { id: G5/younger_first, structure: { tiering: tiers, education: { placement: own_tier, priority: younger_first, borrow: true }, extra_repayment: false, savings_reserve: false } }
+    - { id: G5/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: true }, extra_repayment: false, savings_reserve: false } }
+    - { id: G5/proportional, structure: { tiering: tiers, education: { placement: own_tier, priority: proportional, borrow: true }, extra_repayment: false, savings_reserve: false } }
+    # G6 : épargne : réserve s_res avant le reste
+    - { id: G6/younger_first, structure: { tiering: tiers, education: { placement: own_tier, priority: younger_first, borrow: false }, extra_repayment: false, savings_reserve: true } }
+    - { id: G6/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: false }, extra_repayment: false, savings_reserve: true } }
+    - { id: G6/proportional, structure: { tiering: tiers, education: { placement: own_tier, priority: proportional, borrow: false }, extra_repayment: false, savings_reserve: true } }
+  debt_income_months: 12         # dette projetée / (12 × revenu mis en commun du pas) (ODD SM10, C3)
+  choice_set: free               # options ouvertes à LLMMind : reference | free (bras de M2, ODD v2 §1.4)
+  # Préférences du témoin RuleMind (SM21)
   criteria_order: [vital, schooling, debt, own_needs, buffer]   # Q-E : ordre proposé par l'ODD
-  education_priorities: [younger_first, eldest_first, proportional]
   debt_tolerance: 1.0            # D_tol (CALIBRÉ) — ⚑ provisoire : dette ≤ 12 mois de revenu mis en commun
-  debt_income_months: 12         # C3 = dette / (12 × revenu mensuel moyen mis en commun) (ODD SM10)
   buffer_months: 0.5             # b_buf — ⚑ provisoire
 
 provenance_by_path:              # J36 : valeurs EHCVM ou ⚑ non encore sourcées
@@ -37,5 +67,6 @@ provenance_by_path:              # J36 : valeurs EHCVM ou ⚑ non encore sourcé
   stylized.initial_stocks.assets:    { provenance: PLACEHOLDER, source: "médiane EHCVM (ODD §5.1) ; ancienne valeur 150 000" }
   stylized.initial_stocks.debt:      { provenance: PLACEHOLDER, source: "médiane EHCVM (ODD §5.1) ; valeur provisoire" }
   allocation.debt_income_months:     { provenance: FIX_LIT, source: "ODD SM10, critère C3" }
+  allocation.choice_set:             { provenance: EXPLORED, source: "bras de M2 : J82 (D1), ODD v2 §1.4" }
   allocation.debt_tolerance:         { provenance: PLACEHOLDER, source: "D_tol, CALIBRÉ (ODD SM10) ; valeur provisoire" }
   allocation.buffer_months:          { provenance: PLACEHOLDER, source: "b_buf (ODD SM10) ; valeur provisoire" }

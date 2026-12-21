@@ -9,7 +9,8 @@ Critères d'acceptation :
   naturel (règle dure 3) ; il accepte toute action valide et refuse chaque cas invalide testé,
   sauf un membre accordé deux fois (contrainte entre éléments, vue par la seule validation) ;
 - le fichier exporté ``docs/schemas/actions.schema.json`` suit le code ;
-- les gabarits G1–G6 du témoin s'expriment tous dans l'action ``allocate`` (J67).
+- les options de référence, gabarits G1–G6 de la v1.0, s'expriment toutes dans l'action
+  ``allocate`` et suivent le tableau de l'ODD v2 SM6.1 (J67, J85).
 """
 
 import json
@@ -21,8 +22,8 @@ import pydantic
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from tests.conftest import REFERENCE_STRUCTURES
 
-from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.core.errors import ProtocolError
 from family_abm.core.types import (
     PERSON_ID_PATTERN,
@@ -411,17 +412,17 @@ def test_valid_actions_round_trip_and_conform_to_the_schema(
     assert _conforms(json.loads(payload), action_json_schema())
 
 
-# --- gabarits du témoin compilés dans l'action allocate (ODD v2 SM6, tableau de compilation)
+# --- options de référence de la configuration (ODD v2 SM6.1, tableau des options)
 
 COMPILED = {
     # gabarit : (palier, éducation dans le reste, emprunt pour l'éducation, remboursement
     # supplémentaire, réserve d'épargne) ; None : sans objet pour la structure « prorata »
-    TemplateKind.TIERS: ("tiers", False, False, False, False),
-    TemplateKind.VITAL_PRORATA: ("tiers", True, None, False, False),
-    TemplateKind.PRORATA: ("prorata", None, None, None, None),
-    TemplateKind.DELEVERAGE: ("tiers", False, False, True, False),
-    TemplateKind.BORROW: ("tiers", False, True, False, False),
-    TemplateKind.SAVE: ("tiers", False, False, False, True),
+    "G1": ("tiers", False, False, False, False),
+    "G2": ("tiers", True, None, False, False),
+    "G3": ("prorata", None, None, None, None),
+    "G4": ("tiers", False, False, True, False),
+    "G5": ("tiers", False, True, False, False),
+    "G6": ("tiers", False, False, False, True),
 }
 
 
@@ -436,12 +437,17 @@ def _summary(
     return ("tiers", in_remainder, borrow, structure.extra_repayment, structure.savings_reserve)
 
 
-@pytest.mark.parametrize("kind", list(TemplateKind))
+def test_reference_options_are_the_eighteen_templates_in_order() -> None:
+    """L'ordre compte : le témoin mélange le catalogue, et les empreintes en dépendent (J85)."""
+    assert list(REFERENCE_STRUCTURES) == [f"{k}/{p}" for k in COMPILED for p in PRIORITIES]
+
+
+@pytest.mark.parametrize("kind", list(COMPILED))
 @pytest.mark.parametrize("priority", PRIORITIES)
-def test_templates_compile_into_the_allocation_structure(
-    kind: TemplateKind, priority: EducationPriority
+def test_reference_options_follow_the_table_of_the_odd(
+    kind: str, priority: EducationPriority
 ) -> None:
-    structure = Template(kind, priority).structure()
+    structure = REFERENCE_STRUCTURES[f"{kind}/{priority}"]
     assert _summary(structure) == COMPILED[kind]
     if isinstance(structure, TieredStructure) and isinstance(structure.education, EducationOwnTier):
         assert structure.education.priority == priority

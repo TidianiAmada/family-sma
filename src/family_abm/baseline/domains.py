@@ -41,36 +41,39 @@ dans le menu chiffré de sa situation (``world.health.CareMenu``). Critères, da
 Statu quo : l'option retenue à la décision précédente des soins de ce malade (donné par
 l'esprit). Option la plus gratifiante : ``seek``, la plus forte consommation au pas.
 
-**Allocation (chef).** Options : gabarits G1–G6 × ``education_priority``. Le chef rejoue le
-gabarit compilé sur son horizon (``baseline.templates.project``) et lit, chaque mois projeté :
+**Allocation (chef).** Options : les options de référence de la situation (gabarits G1–G6 ×
+``education_priority``), que le monde a projetées sur l'horizon du chef
+(``world.perception.OptionOutlook`` ; J85). Le témoin y lit, chaque mois projeté :
 C1 couverture vitale ``min_i``, C2 part des coûts EDUC couverte, C3 dette /
 (12 × revenu mis en commun anticipé) ≤ ``D_tol``, C4 ``min_k (s_k − A_k)`` du chef ≥ 0,
 C5 coussin (trésorerie résiduelle + actifs, J54) en mois de dépenses ≥ ``b_buf`` ; ordre de
-priorité configuré (Q-E).
+priorité configuré (Q-E). Seuls les seuils et l'ordre sont les siens (``HeadPreferences``) :
+il ne rejoue aucun calcul du monde (contrat C19). Statu quo : l'option retenue à la décision
+précédente. Option la plus gratifiante : celle qui emprunte pour l'éducation (G5, J55).
 """
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 
 from family_abm.baseline.satisficing import Criterion, DecisionProblem
-from family_abm.baseline.templates import (
-    MonthOutcome,
-    Outlook,
-    Template,
-    TemplateKind,
-    project,
-)
 from family_abm.config.schemas import AllocationSettings, HeadCriterion
 from family_abm.core.errors import DecisionError
-from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, Status, q
-from family_abm.protocol.actions import CareOption, DemandLevel, TimeUseOption
+from family_abm.core.types import DecisionDomain, Money, NeedKind, Status, q
+from family_abm.protocol.actions import (
+    CareOption,
+    DemandLevel,
+    EducationOwnTier,
+    ProrataStructure,
+    TieredStructure,
+    TimeUseOption,
+)
 from family_abm.world import needs as needs_model
-from family_abm.world.allocation import AllocationParams, MemberDemand, Tiers, tiers
 from family_abm.world.environment import TimeUseMenu
 from family_abm.world.health import CareMenu
 from family_abm.world.needs import LevelMenu
-from family_abm.world.perception import Percept
+from family_abm.world.perception import MonthOutlook, OptionOutlook, Percept
 
 ZERO = Decimal(0)
 LEAST_EFFORT = (TimeUseOption.REST, TimeUseOption.INACTIVE, TimeUseOption.STUDY)
@@ -281,93 +284,90 @@ def _ratio(total: Money, cap: Money | None) -> float:
 # --- allocation du foyer (chef)
 
 
+@dataclass(frozen=True, slots=True)
+class HeadPreferences:
+    """Préférences du témoin pour l'allocation (SM21) : l'ordre des critères C1 à C5 et les deux
+    seuils qui ne viennent pas de ses aspirations."""
+
+    criteria_order: tuple[HeadCriterion, ...]
+    debt_tolerance: float  # D_tol, C3
+    buffer_months: float  # b_buf, C5
+
+    @classmethod
+    def from_settings(cls, settings: AllocationSettings) -> "HeadPreferences":
+        return cls(settings.criteria_order, settings.debt_tolerance, settings.buffer_months)
+
+
 def _criterion(
-    name: HeadCriterion, aspiration: Mapping[NeedKind, float], settings: AllocationSettings
+    name: HeadCriterion, aspiration: Mapping[NeedKind, float], preferences: HeadPreferences
 ) -> Criterion:
     if name == "vital":
         return Criterion("vital", aspiration[NeedKind.FOOD])
     if name == "schooling":
         return Criterion("schooling", aspiration[NeedKind.EDUCATION])
     if name == "debt":
-        return Criterion("debt", settings.debt_tolerance, at_most=True)
+        return Criterion("debt", preferences.debt_tolerance, at_most=True)
     if name == "own_needs":
         return Criterion("own_needs", 0.0)
-    return Criterion("buffer", settings.buffer_months)
+    return Criterion("buffer", preferences.buffer_months)
 
 
-def _vital_coverage(prepared: Tiers, outcome: MonthOutcome) -> float:
-    """C1 : ``min_i`` (vital accordé / vital demandé), 1 si aucun vital n'est demandé."""
-    shares = []
-    for pid, vital in prepared.vital.parts.items():
-        required = sum(vital.values(), ZERO)
-        if required <= 0:
-            continue
-        granted = outcome.plan.grants.get(pid, {})
-        covered = sum((min(granted.get(k, ZERO), v) for k, v in vital.items()), ZERO)
-        shares.append(float(covered / required))
-    return min(shares, default=1.0)
-
-
-def _schooling(prepared: Tiers, outcome: MonthOutcome) -> float:
-    """C2 : part des coûts EDUC demandés couverte, 1 si aucun n'est demandé."""
-    required = prepared.education.total
-    if required <= 0:
-        return 1.0
-    grants = outcome.plan.grants
-    granted = sum(
-        (grants.get(pid, {}).get(NeedKind.EDUCATION, ZERO) for pid in prepared.education.parts),
-        ZERO,
+def _borrows_for_education(structure: TieredStructure | ProrataStructure) -> bool:
+    """Toute structure qui emprunte pour l'éducation, tenue pour la plus gratifiante
+    immédiatement (J55) ; dans la configuration de référence, celles de G5."""
+    return (
+        isinstance(structure, TieredStructure)
+        and isinstance(structure.education, EducationOwnTier)
+        and structure.education.borrow
     )
-    return float(granted / required)
 
 
 def allocation_problem(
-    templates: Sequence[Template],
-    demands: Sequence[MemberDemand],
+    outlooks: Sequence[OptionOutlook],
     *,
-    outlook: Outlook,
-    params: AllocationParams,
-    head_id: PersonId,
-    head_requirements: Mapping[NeedKind, Money],
+    where: str,
     head_aspiration: Mapping[NeedKind, float],
-    settings: AllocationSettings,
+    preferences: HeadPreferences,
     status_quo: str | None,
-) -> DecisionProblem[Template]:
-    """Domaine « allocation » du chef au TEMPS 2 (SM10)."""
-    names = settings.criteria_order
-    criteria = tuple(_criterion(n, head_aspiration, settings) for n in names)
-    prepared = tiers(demands)
-    denominator = outlook.income * settings.debt_income_months
+) -> DecisionProblem[OptionOutlook]:
+    """Domaine « allocation » du chef au TEMPS 2 (SM10), sur les projections que le monde a
+    mises dans sa situation (J85). ``where`` nomme le chef et le pas dans les erreurs.
 
-    def month_values(outcome: MonthOutcome) -> list[float]:
-        granted = outcome.plan.grants.get(head_id, {})
-        own = min(
-            (
-                min(1.0, float(granted.get(k, ZERO) / r)) - head_aspiration[k]
-                for k, r in head_requirements.items()
-                if r > 0
-            ),
-            default=0.0,
-        )
+    Raises
+    ------
+    DecisionError
+        À l'évaluation, si une option n'est pas projetée sur l'horizon du chef.
+
+    Référence : ODD v2 SM21, SM13 ; v1.0 SM10.
+    """
+    names = preferences.criteria_order
+
+    def month_values(month: MonthOutlook) -> list[float]:
+        margins = (share - head_aspiration[k] for k, share in month.head_needs.items())
         values: dict[HeadCriterion, float] = {
-            "vital": _vital_coverage(prepared, outcome),
-            "schooling": _schooling(prepared, outcome),
-            "debt": _ratio(outcome.debt, denominator),
-            "own_needs": own,
-            "buffer": _ratio(outcome.reserves, outlook.reference_spending),
+            "vital": min(month.vital.values(), default=1.0),
+            "schooling": month.schooling,
+            "debt": month.debt_to_income,
+            "own_needs": min(margins, default=0.0),
+            "buffer": month.reserve_months,
         }
         return [values[n] for n in names]
 
-    def evaluate(template: Template, months: int) -> list[Sequence[float]]:
-        return [month_values(o) for o in project(template, prepared, outlook, params, months)]
+    def evaluate(option: OptionOutlook, months: int) -> list[Sequence[float]]:
+        if len(option.months) != months:
+            raise DecisionError(
+                f"{where} : option {option.option_id} projetée sur {len(option.months)} mois,"
+                f" horizon du chef : {months}"
+            )
+        return [month_values(month) for month in option.months]
 
-    gratifying = tuple(t.label for t in templates if t.kind is TemplateKind.BORROW)
     return DecisionProblem(
         domain=DecisionDomain.ALLOCATION,
-        options=tuple(templates),
-        label=lambda template: template.label,
-        criteria=criteria,
+        options=tuple(outlooks),
+        label=lambda option: option.option_id,
+        criteria=tuple(_criterion(n, head_aspiration, preferences) for n in names),
         evaluate=evaluate,
-        most_gratifying=gratifying,  # toutes les déclinaisons de G5 (J55)
+        # toutes les déclinaisons de G5 (J55), par leur structure et non par leur nom
+        most_gratifying=tuple(o.option_id for o in outlooks if _borrows_for_education(o.structure)),
         status_quo=status_quo,
     )

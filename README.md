@@ -105,7 +105,7 @@ le monde en ODD, les esprits en ODD+D et l'inférence en ODD+LLM.
 
 | Chemin | Contenu |
 |---|---|
-| `src/family_abm/` | moteur : `core`, `config`, `world` (monde déterministe ; l'exécuteur, seul écrivain du Ledger ; les déclencheurs de délibération), `protocol` (langage d'actions, plans compilés), `agents`, `minds` (interface `Mind`), `baseline` (témoin `RuleMind` : satisficing, gabarits du chef), `cognition` (maturation, futur profil d'échafaudage), `model`, `nta`, `io` ; à venir : `inference` |
+| `src/family_abm/` | moteur : `core`, `config`, `world` (monde déterministe ; l'exécuteur, seul écrivain du Ledger ; les déclencheurs de délibération), `protocol` (langage d'actions, plans compilés), `agents`, `minds` (interface `Mind`), `baseline` (témoin `RuleMind` : satisficing, domaines de décision), `cognition` (maturation, futur profil d'échafaudage), `model`, `nta`, `io` ; à venir : `inference` |
 | `config/` | paramètres YAML (calendrier de maturation, foyer, environnement économique, besoins), registre des hypothèses comportementales (`hypotheses.yaml`) ; à venir : `inference.yaml`, `prompts/` |
 | `tests/` | `unit`, `integration`, `invariants` (propriétés), puis `architecture`, `regression`, `performance` |
 | `odd/` | ODD consolidé, seule référence du modèle ; `odd/archive/` : les quatre ODD par version |

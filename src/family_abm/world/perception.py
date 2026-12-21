@@ -8,8 +8,10 @@ Seuils d'âge et de couverture lus dans ``profile_schedule.perception`` :
   exact à partir de ``budget_exact_age`` ;
 - dette du foyer : à partir de ``debt_age`` ;
 - chef de ménage : budget et dette exacts quel que soit son âge ; il voit aussi toutes les
-  demandes du pas au TEMPS 2, en niveaux et en montants (SM10, lot L4), et l'état financier du
-  foyer relu par l'exécuteur (``AllocationView``, SM6.2 ; J70).
+  demandes du pas au TEMPS 2, en niveaux et en montants (SM10, lot L4), l'état financier du
+  foyer relu par l'exécuteur (``AllocationView``, SM6.2 ; J70), et la projection de chaque
+  option de référence sur son horizon (``OptionOutlook``, calculée par ``world.projection`` ;
+  J85).
 
 Aucune distorsion par l'affect (SM5) ; aucun bruit de perception. La perception (1.1) précède
 la mise à jour de la santé (1.2) : le ``Percept`` porte l'état de santé d'avant celle-ci.
@@ -20,7 +22,7 @@ from dataclasses import dataclass
 
 from family_abm.config.schemas import PerceptionAges
 from family_abm.core.types import Money, NeedKind, PersonId, Sector, Status, Step
-from family_abm.protocol.actions import DemandAction
+from family_abm.protocol.actions import DemandAction, ProrataStructure, TieredStructure
 from family_abm.world.allocation import DemandRecord, HouseholdFinances, MemberDemand
 
 
@@ -108,3 +110,28 @@ class AllocationView:
     housing: Money  # F_house aux prix du pas
     reference_spending: Money  # dépense mensuelle de référence (coussin c_buf, SM9)
     requests: tuple[RequestView, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MonthOutlook:
+    """Un mois projeté d'une option de référence : les grandeurs que lisent les critères C1 à C5
+    du chef (v1.0 SM10), sans leurs seuils, qui sont des préférences de l'esprit (J72 (4), J85)."""
+
+    vital: Mapping[PersonId, float]  # C1 : part de sa demande vitale accordée à chaque membre
+    schooling: float  # C2 : part des coûts ÉDUC demandés couverte (1 si aucun)
+    # C3 : dette en fin de mois / (``debt_income_months`` × revenu mis en commun du pas) ;
+    # l'infini pour une dette sans revenu
+    debt_to_income: float
+    head_needs: Mapping[NeedKind, float]  # C4 : part couverte de chaque exigence du chef, ≤ 1
+    # C5 : trésorerie restante et actifs, en mois de dépense de référence (J54)
+    reserve_months: float
+
+
+@dataclass(frozen=True, slots=True)
+class OptionOutlook:
+    """Projection d'une option de référence sur l'horizon du chef (``world.projection``), chaque
+    membre recevant les niveaux qu'il a demandés (ODD v2 SM13 ; J85)."""
+
+    option_id: str  # identifiant de la configuration (``household.allocation``)
+    structure: TieredStructure | ProrataStructure
+    months: tuple[MonthOutlook, ...]  # mois 0 (le pas) et suivants

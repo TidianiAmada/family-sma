@@ -38,7 +38,7 @@ class MindTrace:
     domain: DecisionDomain
     member: PersonId  # membre concerné : le délibérant, sauf pour les soins d'un mineur (J80)
     mind_kind: MindKind  # colonne ``mind`` de la table
-    label: str  # option retenue : niveau de demande, gabarit, ou résumé du plan
+    label: str  # option retenue : niveau, option de référence, ou résumé du plan
     reason: str  # pourquoi cette option : pour le témoin, « threshold » ou « fallback »
     detail: Mapping[str, JsonValue]
 

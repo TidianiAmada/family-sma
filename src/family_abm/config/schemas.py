@@ -8,6 +8,8 @@ dans ``config/*.yaml``. Chaque bloc peut porter ``provenance`` et ``source``.
 ``SimulationConfig`` est l'arbre résolu unique : les clés de ``simulation.yaml`` à la racine,
 puis un espace de noms par fichier (``profile_schedule``, ``household`` ; les fichiers des
 lots suivants s'ajoutent de même). Un chemin pointé de surcharge s'y applique donc tel quel.
+Les briques communes sont dans ``config.base``, les conventions de la mesure NTA dans
+``config.nta``.
 """
 
 from datetime import date
@@ -17,26 +19,26 @@ from typing import Annotated, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from family_abm.config.base import (
+    Amount,
+    ConfigModel,
+    Share,
+    Table,
+    ValueProvenance,
+    checked_table,
+)
+from family_abm.config.nta import NTAConventions
 from family_abm.core.types import (
     DecisionDomain,
     DeliberationRegime,
-    EducationPriority,
-    NeedKind,
     RoleLabel,
     Sector,
     Sex,
     Status,
 )
+from family_abm.protocol.actions import AllocationStructure
 
 # --- types de base
-
-
-class Provenance(StrEnum):
-    PLACEHOLDER = "PLACEHOLDER"
-    DIRECT = "DIRECT"
-    CALIBRATED = "CALIBRATED"
-    FIX_LIT = "FIX_LIT"
-    EXPLORED = "EXPLORED"
 
 
 class Treatment(StrEnum):
@@ -53,8 +55,6 @@ ModelVersion = Literal["v1", "v2", "v3"]
 MODEL_VERSIONS: tuple[str, ...] = get_args(ModelVersion)
 """Versions (couches) du modèle, dans l'ordre (S8, ODD §0)."""
 
-Share = Annotated[float, Field(ge=0.0, le=1.0)]
-Amount = Annotated[float, Field(ge=0.0)]
 Age = Annotated[float, Field(ge=0.0)]
 MAX_EDUC_YEARS = 20.0  # années d'études accomplies, bornées à [0, 20] (ODD §2.2)
 
@@ -63,17 +63,6 @@ def _unique[T](items: tuple[T, ...]) -> tuple[T, ...]:
     if len(set(items)) != len(items):
         raise ValueError(f"doublons : {list(items)}")
     return items
-
-
-class ConfigModel(BaseModel):
-    """Base : immuable, clés inconnues refusées, provenance optionnelle."""
-
-    model_config = ConfigDict(
-        frozen=True, extra="forbid", populate_by_name=True, allow_inf_nan=False
-    )
-
-    provenance: Provenance | None = None
-    source: str | None = None
 
 
 class Toggle(ConfigModel):
@@ -113,6 +102,14 @@ class DeliberationSettings(ConfigModel):
     regime: DeliberationRegime
 
 
+class SituationSettings(ConfigModel):
+    """Contenu des situations rendu par ``LLMMind`` (ODD v2 §1.4 ; J82 (D1), J85)."""
+
+    # projections des options de référence dans le prompt d'allocation (bras A et B de M2 ;
+    # faux : bras C) ; lu par LLMMind (phase 2), sans effet sur le témoin
+    outlooks: bool
+
+
 class ChecksSettings(ConfigModel):
     invariants: bool
     invariant_run_sample_rate: float = Field(gt=0.0, le=1.0)
@@ -141,13 +138,6 @@ class CollectSettings(ConfigModel):
 class OutputSettings(ConfigModel):
     dir: str
     collect: CollectSettings
-
-
-class ValueProvenance(ConfigModel):
-    """Provenance d'une valeur isolée d'un bloc (J3) : traitement et source citée."""
-
-    provenance: Provenance
-    source: str
 
 
 # --- profile_schedule.yaml (ODD §2.3, SM1)
@@ -349,21 +339,39 @@ class StylizedHousehold(ConfigModel):
 HeadCriterion = Literal["vital", "schooling", "debt", "own_needs", "buffer"]
 
 
-class AllocationSettings(ConfigModel):
-    """Décision d'allocation du chef par le témoin (SM10) : critères C1–C5 et priorités
-    scolaires des gabarits. ρ_x et s_res, lus par le monde, sont dans ``Finance`` (J69)."""
+class ReferenceOption(ConfigModel):
+    """Option de référence de l'allocation : une structure de l'action ``allocate`` (ODD v2
+    SM6.1) et son identifiant stable, repris dans les traces. Le monde la projette sans
+    connaître les gabarits de la v1.0, dont les identifiants gardent les noms (J85)."""
 
-    criteria_order: tuple[HeadCriterion, ...]  # priorité des critères (Annexe D, Q-E)
-    education_priorities: tuple[EducationPriority, ...] = Field(min_length=1)
-    debt_tolerance: float = Field(ge=0.0)  # D_tol : dette / (12 × revenu mis en commun), C3
+    id: str = Field(min_length=1)
+    structure: AllocationStructure
+
+
+class AllocationSettings(ConfigModel):
+    """Allocation du foyer par le chef (ODD v2 SM6.1, SM13, SM21 ; v1.0 SM10).
+
+    - ``reference_options`` et ``debt_income_months`` : ce que le monde projette et remet aux deux
+      esprits (J85) ;
+    - ``choice_set`` : options ouvertes à ``LLMMind`` (bras de M2, §1.4) ; lu par ``LLMMind``
+      (phase 2), sans effet sur le témoin, qui choisit toujours parmi les options de référence ;
+    - ``criteria_order``, ``debt_tolerance`` et ``buffer_months`` : préférences du témoin.
+
+    ρ_x et s_res, lus à l'exécution d'une structure, sont dans ``Finance`` (J69).
+    """
+
+    reference_options: tuple[ReferenceOption, ...] = Field(min_length=1)
     debt_income_months: int = Field(ge=1)  # 12 : dénominateur de C3, en mois de revenu (SM10)
+    choice_set: Literal["reference", "free"]
+    criteria_order: tuple[HeadCriterion, ...]  # priorité des critères (Annexe D, Q-E)
+    debt_tolerance: float = Field(ge=0.0)  # D_tol : dette / (12 × revenu mis en commun), C3
     buffer_months: float = Field(ge=0.0)  # b_buf : trésorerie résiduelle en mois de dépenses, C5
 
     @model_validator(mode="after")
     def _criteria(self) -> Self:
         if sorted(self.criteria_order) != sorted(get_args(HeadCriterion)):
             raise ValueError(f"criteria_order : C1 à C5, une fois chacun ({self.criteria_order})")
-        _unique(self.education_priorities)
+        _unique(tuple(option.id for option in self.reference_options))
         return self
 
 
@@ -371,26 +379,6 @@ class HouseholdSettings(ConfigModel):
     stylized: StylizedHousehold
     allocation: AllocationSettings
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
-
-
-# --- tables par âge (courbes partagées, core/curves.py)
-
-Table = tuple[tuple[float, float], ...]
-"""``[[abscisse, valeur], …]`` à abscisses strictement croissantes."""
-
-
-def _checked_table(
-    table: Table, name: str, *, low: float = 0.0, high: float | None = None
-) -> Table:
-    if not table:
-        raise ValueError(f"{name} : table vide")
-    xs = [x for x, _ in table]
-    if any(later <= earlier for earlier, later in pairwise(xs)):
-        raise ValueError(f"{name} : abscisses non strictement croissantes {xs}")
-    values = [y for _, y in table]
-    if any(y < low or (high is not None and y > high) for y in values):
-        raise ValueError(f"{name} : valeurs {values} hors de [{low}, {high}]")
-    return table
 
 
 # --- economic_params.yaml (ODD SM2, SM3, SM4 : F_house)
@@ -502,8 +490,8 @@ class HealthParams(ConfigModel):
 
     @model_validator(mode="after")
     def _tables(self) -> Self:
-        _checked_table(self.p_sick_by_age, "p_sick_by_age", high=1.0)
-        _checked_table(self.capacity_by_age, "capacity_by_age", high=1.0)
+        checked_table(self.p_sick_by_age, "p_sick_by_age", high=1.0)
+        checked_table(self.capacity_by_age, "capacity_by_age", high=1.0)
         if self.recovery_untreated > self.recovery_treated:
             raise ValueError("p_rec_U doit être < p_rec_T (SM3)")
         return self
@@ -517,7 +505,7 @@ class Remittances(ConfigModel):
 
     @model_validator(mode="after")
     def _weights(self) -> Self:
-        _checked_table(self.amounts, "remittances.amounts")
+        checked_table(self.amounts, "remittances.amounts")
         if sum(w for _, w in self.amounts) <= 0:
             raise ValueError("remittances.amounts : poids tous nuls")
         if any(amount <= 0 for amount, _ in self.amounts):
@@ -553,7 +541,7 @@ class PublicInKind(ConfigModel):
 
     @model_validator(mode="after")
     def _table(self) -> Self:
-        _checked_table(self.education_by_age, "public_inkind.education_by_age")
+        checked_table(self.education_by_age, "public_inkind.education_by_age")
         return self
 
 
@@ -643,33 +631,10 @@ class Needs(ConfigModel):
 
     @model_validator(mode="after")
     def _tables(self) -> Self:
-        _checked_table(self.health_routine_by_age, "health_routine_by_age")
-        _checked_table(self.education_cost_by_years, "education_cost_by_years")
+        checked_table(self.health_routine_by_age, "health_routine_by_age")
+        checked_table(self.education_cost_by_years, "education_cost_by_years")
         if self.old_age < self.adult_age:
             raise ValueError("needs : old_age < adult_age (échelle d'équivalence discontinue)")
-        return self
-
-
-# --- nta.yaml (ODD v1.0 SM14, SM15 ; J49, J78)
-
-
-class NTAConventions(ConfigModel):
-    """Conventions de la mesure NTA, lues par ``nta/`` seulement : elles ne changent aucune
-    trajectoire (ODD v1.0 SM14 ; J49, J78)."""
-
-    vat_by_need: dict[NeedKind, Share]  # tva_k : taux de TVA contenu dans le prix payé, par besoin
-    housing_vat: Share  # taux de TVA contenu dans F_house
-    housing_scale: Table  # e(a) : poids de la part de F_house, interpolé linéairement par âge
-    provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def _complete(self) -> Self:
-        missing = set(NeedKind) - self.vat_by_need.keys()
-        if missing:
-            raise ValueError(f"nta.vat_by_need : besoins sans taux {sorted(missing)}")
-        _checked_table(self.housing_scale, "nta.housing_scale")
-        if self.housing_scale[0][0] != 0.0 or any(w <= 0.0 for _, w in self.housing_scale):
-            raise ValueError("nta.housing_scale : poids > 0 exigés dès l'âge 0")
         return self
 
 
@@ -687,6 +652,7 @@ class SimulationConfig(ConfigModel):
     loops: LoopsSettings
     cognition: CognitionSettings
     deliberation: DeliberationSettings
+    situation: SituationSettings
     checks: ChecksSettings
     output: OutputSettings
     profile_schedule: ProfileScheduleSettings
@@ -706,6 +672,17 @@ class SimulationConfig(ConfigModel):
             raise ValueError(
                 f"régime on_trigger : reconsideration_period actif depuis {active_since},"
                 f" inactif en {self.model.version}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _arm_of_m2(self) -> Self:
+        """Choisir parmi les options de référence sans leurs projections n'est pas un bras de M2
+        (ODD v2 §1.4, J85)."""
+        if self.household.allocation.choice_set == "reference" and not self.situation.outlooks:
+            raise ValueError(
+                "household.allocation.choice_set reference exige situation.outlooks true"
+                " (bras de M2, ODD v2 §1.4)"
             )
         return self
 

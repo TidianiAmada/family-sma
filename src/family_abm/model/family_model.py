@@ -322,6 +322,7 @@ class FamilyModel(mesa.Model):
         """TEMPS 2 : allocation du chef, tous foyers confondus."""
         for household in self.households:
             self._phase(Phase.TIME2, household.household_id)
+        allocation = self.config.household.allocation
         self._run_subphase(
             lambda h: (
                 budget.allocation_point(
@@ -329,6 +330,8 @@ class FamilyModel(mesa.Model):
                     step,
                     self.config.economic_params,
                     self.config.needs,
+                    reference_options=allocation.reference_options,
+                    debt_income_months=allocation.debt_income_months,
                     price_index=price,
                     reference_spending=reference[h.household_id],
                 ),

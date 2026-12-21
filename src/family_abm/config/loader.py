@@ -19,12 +19,8 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from family_abm.config.schemas import (
-    HypothesisRegistry,
-    ParametersRegistry,
-    Provenance,
-    SimulationConfig,
-)
+from family_abm.config.base import Provenance
+from family_abm.config.schemas import HypothesisRegistry, ParametersRegistry, SimulationConfig
 from family_abm.core.errors import ConfigError
 from family_abm.core.types import ConfigHash
 

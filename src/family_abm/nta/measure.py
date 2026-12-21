@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 
-from family_abm.config.schemas import NTAConventions
+from family_abm.config.nta import NTAConventions
 from family_abm.core.types import NTA_CONTEXT, HouseholdId, PersonId, Step
 from family_abm.nta.accounts import (
     HouseholdAccounts,

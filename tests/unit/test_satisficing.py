@@ -16,6 +16,7 @@ from family_abm.baseline.satisficing import (
     month_weights,
     satisfice,
 )
+from family_abm.cognition.maturation import ProfileValues
 from family_abm.core.types import DecisionDomain
 
 OPTIONS = ("a", "b", "c", "d")
@@ -172,3 +173,16 @@ def test_profile_comes_from_the_maturation_schedule(baseline_config: object) -> 
     schedule = ProfileSchedule(baseline_config.profile_schedule, "v1")
     baby = EffectiveCognitiveProfile.from_profile(schedule.at(0.0))
     assert (baby.max_alternatives, baby.planning_horizon, baby.impulsivity) == (1.0, 0.0, 1.0)
+
+
+@given(st.floats(0.0, 24.0))
+def test_the_world_projects_the_months_the_witness_weighs(horizon: float) -> None:
+    """J85 : le monde projette autant de mois que le témoin en pondère (J40)."""
+    profile = ProfileValues(30.0, {"planning_horizon": horizon}, frozenset(), frozenset())
+    assert profile.projected_months == len(month_weights(_profile(h=horizon)))
+
+
+def test_an_undefined_horizon_projects_nothing() -> None:
+    profile = ProfileValues(1.0, {"planning_horizon": None}, frozenset(), frozenset())
+    with pytest.raises(ValueError, match="planning_horizon"):
+        _ = profile.projected_months

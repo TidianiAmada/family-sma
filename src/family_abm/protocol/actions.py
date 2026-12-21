@@ -9,8 +9,8 @@ du foyer.
 
 - ``demand`` (domaine « demande ») : un niveau pour ALIM et un pour AUTRES ;
 - ``allocate`` (domaine « allocation », le chef) : niveau accordé à chaque membre pour ALIM et
-  AUTRES, et structure d'allocation. Le témoin y compile ses gabarits G1–G6 (J64 (1) tranché
-  par J67, option (b)) ;
+  AUTRES, et structure d'allocation. Le témoin y met la structure de l'option de référence
+  qu'il retient (J67, option (b) ; J85) ;
 - ``time_use`` (domaine « usage du temps ») : une option parmi celles que le statut du membre
   lui ouvre (ODD v1.0 SM6 ; J79). Les heures et le salaire de l'option sont lus par le monde ;
 - ``care`` (domaine « recours aux soins ») : se soigner ou reporter, pour un membre malade, par

@@ -6,9 +6,8 @@ et sa situation porte les déclencheurs et le plan en vigueur (SM6.3 ; J71)."""
 from collections.abc import Callable
 
 import pytest
-from tests.conftest import keep_time_use, seek_care
+from tests.conftest import REFERENCE_STRUCTURES, keep_time_use, seek_care
 
-from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import SCAFFOLD_PARAMETERS, SimulationConfig
 from family_abm.core.errors import AllocationError, DecisionError
 from family_abm.minds.mind import (
@@ -33,7 +32,7 @@ from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.accounts import FlowCategory
 from family_abm.world.allocation import FinancialConditions
 
-G1 = Template(TemplateKind.TIERS, "younger_first").structure()
+G1 = REFERENCE_STRUCTURES["G1/younger_first"]
 SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
 
 

@@ -10,9 +10,20 @@ from family_abm.core.types import DecisionDomain, PersonId
 from family_abm.minds.mind import CareSituation, TimeUseSituation
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
-from family_abm.protocol.actions import CareAction, CareOption, TimeUseAction
+from family_abm.protocol.actions import (
+    CareAction,
+    CareOption,
+    ProrataStructure,
+    TieredStructure,
+    TimeUseAction,
+)
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
+REFERENCE_STRUCTURES: dict[str, TieredStructure | ProrataStructure] = {
+    option.id: option.structure
+    for option in load_config(CONFIG_DIR).household.allocation.reference_options
+}
+"""Options de référence de l'allocation par identifiant (``G1/younger_first``, …)."""
 # foyer stylisé, régime monthly : l'usage du temps du père, de la mère et de l'aîné (21 ans,
 # étudiant), six demandes et l'allocation du chef (J79) ; s'y ajoute, hors de ce compte, une
 # décision de soins par membre perçu malade (J80, ``without_care``)

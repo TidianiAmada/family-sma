@@ -2,8 +2,9 @@
 SM10, SM12 ; J53, J54, J55, J67).
 
 Fonctions pures, en montants décimaux au centime, sans tirage aléatoire et sans écriture :
-l'exécuteur (``world.executor``) écrit au Ledger le plan calculé ici, et la projection du
-témoin rejoue le même calcul sur son horizon (J53).
+l'exécuteur (``world.executor``) écrit au Ledger le plan calculé ici, et la projection des
+options de référence (``world.projection``) rejoue le même calcul sur l'horizon du chef (J53,
+J85).
 
 Ordre : ``F_house`` → vital (``φ_sub·r_ALIM`` et soins si malade, financé au besoin par les
 actifs puis l'emprunt dans la limite du crédit, puis réduit au prorata) → service de la dette

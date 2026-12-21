@@ -16,12 +16,11 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from tests.conftest import CONFIG_DIR
+from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
 from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
-from family_abm.baseline.templates import catalogue
 from family_abm.cognition.maturation import ProfileSchedule
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
@@ -30,7 +29,7 @@ from family_abm.minds.mind import AllocationSituation, DemandSituation, Mind
 from family_abm.minds.traces import MindTrace
 from family_abm.protocol.actions import AllocationAction, DemandAction, DemandLevel
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
-from family_abm.world import executor
+from family_abm.world import executor, projection
 from family_abm.world.allocation import (
     DemandBasis,
     DemandRecord,
@@ -148,6 +147,7 @@ def _allocation(
     records: tuple[DemandRecord, ...],
     *,
     finances: HouseholdFinances | None = None,
+    conditions: FinancialConditions = CONDITIONS,
     step: int = 0,
 ) -> AllocationSituation:
     view = AllocationView(
@@ -157,11 +157,21 @@ def _allocation(
         reference_spending=q(70000),
         requests=tuple(RequestView.of(record) for record in records),
     )
+    percept, scaffold = _percept(step=step), schedule.at(48.0)
+    settings = WORLD.household.allocation
     return AllocationSituation(
-        percept=_percept(step=step),
-        scaffold=schedule.at(48.0),
+        percept=percept,
+        scaffold=scaffold,
         view=view,
-        conditions=CONDITIONS,
+        conditions=conditions,
+        outlooks=projection.option_outlooks(
+            settings.reference_options,
+            percept,
+            view,
+            conditions,
+            months=scaffold.projected_months,
+            debt_income_months=settings.debt_income_months,
+        ),
         triggers=FIRST,
         plan=None,
     )
@@ -202,10 +212,16 @@ def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
 # --- faits du monde et préférences (J72 (4))
 
 
-def test_the_witness_settings_hold_only_its_preferences(baseline_config: SimulationConfig) -> None:
-    """Les faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res, coussin) ne sont pas lus à la
-    construction du témoin : changés dans la configuration, ils laissent ses réglages
-    identiques. Restent ses préférences (critères du chef, tolérances, priorités scolaires).
+@pytest.mark.parametrize(
+    "arm", [{"household.allocation.choice_set": "reference"}, {"situation.outlooks": False}]
+)
+def test_the_witness_settings_hold_only_its_preferences(
+    baseline_config: SimulationConfig, arm: dict[str, object]
+) -> None:
+    """Les faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res, coussin, options de référence et
+    dénominateur de C3) et les bras de M2 ne sont pas lus à la construction du témoin : changés
+    dans la configuration, ils laissent ses réglages identiques. Restent ses préférences (ordre
+    des critères du chef, tolérance de dette, seuil du coussin).
     La liste des champs changera si J74 (3) classe θ_ret, β, δ ou ς parmi les préférences."""
     world_changed = load_config(
         CONFIG_DIR,
@@ -218,7 +234,12 @@ def test_the_witness_settings_hold_only_its_preferences(baseline_config: Simulat
             "economic_params.finance.cash_buffer_months": 2.0,
             "economic_params.finance.extra_repayment_share": 0.3,
             "economic_params.finance.savings_reserve_share": 0.3,
-        },
+            "household.allocation.reference_options": [
+                {"id": "prorata", "structure": {"tiering": "prorata"}}
+            ],
+            "household.allocation.debt_income_months": 6,
+        }
+        | arm,
     )
     assert RuleMindSettings.from_config(world_changed) == RuleMindSettings.from_config(
         baseline_config
@@ -248,12 +269,13 @@ def test_the_demand_reads_the_level_menu_of_its_situation(
     assert seen[1] == pytest.approx(1.0)  # min(1, 0,7 × 1,5)
 
 
-def test_the_allocation_reads_the_financial_conditions_of_its_situation(
+def test_the_allocation_reads_the_projections_of_its_situation(
     mind_settings: RuleMindSettings, schedule: ProfileSchedule
 ) -> None:
-    """La projection du chef rejoue la mécanique du monde avec les conditions de sa situation :
-    d'autres taux et un autre remboursement minimal, à graine égale, donnent au même premier
-    gabarit examiné d'autres valeurs de critères."""
+    """Le monde projette sous ses conditions financières : d'autres taux et un autre
+    remboursement minimal, à graine égale, donnent à la même première option examinée d'autres
+    valeurs de critères. Le témoin ne rejoue rien : les conditions seules, sans nouvelles
+    projections, ne changent pas sa décision (J85)."""
     records = _records({pid: (DemandLevel.NORM, DemandLevel.NORM) for pid in MEMBERS})
     indebted = HouseholdFinances(
         cash=CASH,
@@ -263,21 +285,26 @@ def test_the_allocation_reads_the_financial_conditions_of_its_situation(
         interest_due=q(0),
         credit_limit=q(100000),
     )
-    situation = _allocation(schedule, records, finances=indebted)
     harsher = replace(
         CONDITIONS,
         debt_rate=0.2,
         params=replace(CONDITIONS.params, min_repayment=0.5),
     )
-    first = []
-    for conditions in (CONDITIONS, harsher):
-        traces: list[MindTrace] = []
-        _mind(mind_settings, seed=4, traces=traces).deliberate(
-            replace(situation, conditions=conditions)
-        )
-        first.append(_evaluated(traces[-1])[0])
-    assert first[0][0] == first[1][0]
-    assert first[0][1] != first[1][1]
+    base = _allocation(schedule, records, finances=indebted)
+    situations = (
+        base,
+        replace(base, conditions=harsher),
+        _allocation(schedule, records, finances=indebted, conditions=harsher),
+    )
+    decided: list[MindTrace] = []
+    for situation in situations:
+        _mind(mind_settings, seed=4, traces=decided).deliberate(situation)
+    reference, same_projections, projected = decided
+    assert same_projections == reference
+    (label, values, _), (other_label, other_values, _) = (
+        _evaluated(trace)[0] for trace in (reference, projected)
+    )
+    assert label == other_label and values != other_values
 
 
 # --- traces (J72 (2), T-115)
@@ -462,8 +489,7 @@ def test_allocation_grants_each_member_the_level_it_demanded(
     ]
     decision = traces[-1]
     assert decision.domain is DecisionDomain.ALLOCATION
-    templates = {t.label: t for t in catalogue(mind_settings.allocation.education_priorities)}
-    assert action.structure == templates[decision.label].structure()
+    assert action.structure == REFERENCE_STRUCTURES[decision.label]
     assert mind.status_quo[DecisionDomain.ALLOCATION] == decision.label
 
 

@@ -233,6 +233,38 @@ forbidden_modules = ["family_abm.model", "family_abm.io"]
 # J84 : le foyer prépare ses points de décision ; le cycle de model/ les détecte et les résout.
 
 [[tool.importlinter.contracts]]
+id = "C19"
+name = "C19: Le témoin ne rejoue pas l'allocation : ni le calcul du monde, ni sa projection"
+type = "forbidden"
+source_modules = ["family_abm.baseline"]
+forbidden_modules = ["family_abm.world.allocation", "family_abm.world.projection"]
+ignore_imports = [
+    "family_abm.minds.mind -> family_abm.world.allocation",
+    "family_abm.world.perception -> family_abm.world.allocation",
+    "family_abm.world.health -> family_abm.world.allocation",
+]
+# J85 : il lit les projections de sa situation (world.perception.OptionOutlook), les mêmes que
+# LLMMind. Seuls les modules qui portent les types de ses situations peuvent le relier à
+# l'allocation : tout autre relais rompt le contrat.
+
+[[tool.importlinter.contracts]]
+id = "C20"
+name = "C20: La configuration ne dépend que du noyau et du langage d'actions"
+type = "forbidden"
+source_modules = ["family_abm.config"]
+forbidden_modules = [
+    "family_abm.world",
+    "family_abm.agents",
+    "family_abm.minds",
+    "family_abm.baseline",
+    "family_abm.cognition",
+    "family_abm.model",
+    "family_abm.nta",
+    "family_abm.io",
+]
+# J85 : config.schemas valide les options de référence avec protocol.actions.AllocationStructure.
+
+[[tool.importlinter.contracts]]
 id = "C14"
 name = "C14: Les sorties ne dépendent que du noyau : le modèle écrit par io, io ne lit pas le modèle"
 type = "forbidden"

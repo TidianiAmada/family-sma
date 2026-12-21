@@ -739,7 +739,7 @@ def close_finance(
 ) -> None:
     """Revenu des actifs, intérêts dus au pas suivant, intérêts des dettes d'études, puis
     trésorerie au-delà du coussin ``c_buf`` versée aux actifs (même ordre que la projection
-    du témoin)."""
+    des options de référence, ``world.projection``)."""
     assets = ledger.balance(AccountId(AccountKind.ASSETS, household_id))
     household_move(
         ledger,

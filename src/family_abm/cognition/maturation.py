@@ -70,6 +70,15 @@ class ProfileValues:
     def __getitem__(self, name: str) -> float | None:
         return self.values[name]
 
+    @property
+    def projected_months(self) -> int:
+        """Nombre de mois projetés par un décideur de cet âge : les mois 0 … ⌊H⌋, et le mois
+        suivant si H n'est pas entier (J40)."""
+        horizon = self.values["planning_horizon"]
+        if horizon is None:
+            raise ValueError(f"planning_horizon n'est pas défini à {self.age_years:.2f} ans")
+        return 1 + math.ceil(horizon)
+
     def draw(self, name: str, rng: np.random.Generator) -> int:
         """Paramètre entier tiré pour un usage (D-03) ; erreur s'il n'est pas utilisable."""
         if name in self.inactive:

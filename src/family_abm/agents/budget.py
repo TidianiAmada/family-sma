@@ -1,10 +1,11 @@
 """Budget du foyer : TEMPS 2 et TEMPS 3 (ODD v1.0 SM10, SM11, SM12 ; v2 SM6).
 
-- 2.2–2.3 le monde remet au chef ce qu'il perçoit pour allouer (``AllocationView`` :
-  finances relues dans le Ledger, revenu mis en commun, logement, dépense de référence,
-  demandes du pas) ; l'action ``allocate`` (ODD v2 SM6.1, J67) est celle de son plan en
-  vigueur, ou, si un déclencheur est présent, celle du plan que son esprit rend en délibérant
-  (SM6.3, J71), par le cycle de délibération du modèle (``allocation_point``, T-128, J84) ;
+- 2.2–2.3 l'action ``allocate`` (ODD v2 SM6.1, J67) est celle du plan en vigueur du chef, ou,
+  si un déclencheur est présent, celle du plan que son esprit rend en délibérant (SM6.3, J71),
+  par le cycle de délibération du modèle (``allocation_point``, T-128, J84). Le monde lui remet
+  alors ce qu'il perçoit pour allouer (``AllocationView`` : finances relues dans le Ledger,
+  revenu mis en commun, logement, dépense de référence, demandes du pas) et la projection de
+  chaque option de référence sur son horizon (``world.projection``, J85) ;
 - puis, en un seul appel, l'exécuteur contrôle l'action (2.4, refus motivés ; un refus est une
   erreur tant que le cycle de nouvel essai n'existe pas, phase 2), calcule
   (``world.allocation``) et écrit ``F_house`` (2.1) puis le plan de la structure (2.5) ;
@@ -13,24 +14,27 @@
   réalisée.
 
 Le revenu mis en commun est relu dans le Ledger à chaque pas. Toute écriture passe par
-``world.executor``. Le choix de la structure appartient à l'esprit du chef ; chez le témoin
-``RuleMind``, c'est un gabarit G1–G6 (``baseline``, J70).
+``world.executor``. Le choix de la structure appartient à l'esprit du chef ; le témoin
+``RuleMind`` choisit parmi les options de référence (``baseline``, J70, J85).
 """
 
+from collections.abc import Sequence
 from decimal import Decimal
 from functools import partial
 
 from family_abm.agents.household import DecisionPoint, HouseholdAgent
 from family_abm.agents.person import PersonAgent
-from family_abm.config.schemas import EconomicParams, Needs
+from family_abm.cognition.maturation import ProfileValues
+from family_abm.config.schemas import EconomicParams, Needs, ReferenceOption
 from family_abm.core.errors import AllocationError
 from family_abm.core.types import Money, Step, q
 from family_abm.minds.mind import AllocationSituation
 from family_abm.protocol.actions import AllocationAction
-from family_abm.world import executor, finance, needs
+from family_abm.protocol.plans import Plan, Trigger
+from family_abm.world import executor, finance, needs, projection
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.allocation import FinancialConditions, HouseholdFinances
-from family_abm.world.perception import AllocationView, RequestView
+from family_abm.world.perception import AllocationView, Percept, RequestView
 
 ZERO = Decimal(0)
 POOLED_INCOME = frozenset(
@@ -68,12 +72,15 @@ def allocation_point(
     params: EconomicParams,
     needs_config: Needs,
     *,
+    reference_options: Sequence[ReferenceOption],
+    debt_income_months: int,
     price_index: float,
     reference_spending: Money,
 ) -> DecisionPoint[AllocationAction]:
     """Point de décision de l'allocation du chef (2.2–2.3) : plafond de crédit du pas, finances
     relues dans le Ledger, vue de l'allocation et conditions financières du monde (J72 (4)),
-    sur lesquelles le chef délibère si un déclencheur est présent (SM6.3). À l'exécution,
+    sur lesquelles le chef délibère si un déclencheur est présent (SM6.3). Les options de
+    référence ne sont projetées que s'il délibère (J85). À l'exécution,
     l'exécuteur contrôle l'action avec les paramètres mêmes remis au chef, puis écrit
     ``F_house`` et le plan de la structure (2.4–2.5, SM6.2).
 
@@ -102,7 +109,8 @@ def allocation_point(
     )
     housing = q(Decimal(repr(params.housing_cost)) * Decimal(repr(price_index)))
     head = household.head
-    if head.percept is None:
+    percept = head.percept
+    if percept is None:
         raise AllocationError(f"{household.household_id} au pas {step} : chef sans perception")
     view = AllocationView(
         finances=finances,
@@ -112,16 +120,50 @@ def allocation_point(
         requests=tuple(RequestView.of(request) for request in household.requests),
     )
     conditions = FinancialConditions.from_finance(fin)  # faits du monde (J72 (4))
+
     return DecisionPoint(
         head,
         AllocationAction,
         household.allocation_context(),
-        partial(AllocationSituation, head.percept, head.profile, view, conditions),
+        partial(
+            _allocation_situation,
+            percept,
+            head.profile,
+            view,
+            conditions,
+            reference_options,
+            debt_income_months,
+        ),
         step,
         head.person_id,
         partial(
             _execute_allocation, household, head, step, finances, housing, needs_config, conditions
         ),
+    )
+
+
+def _allocation_situation(
+    percept: Percept,
+    scaffold: ProfileValues,
+    view: AllocationView,
+    conditions: FinancialConditions,
+    reference_options: Sequence[ReferenceOption],
+    debt_income_months: int,
+    triggers: tuple[Trigger, ...],
+    plan: Plan | None,
+) -> AllocationSituation:
+    """Situation d'allocation du chef qui délibère : les options de référence ne sont projetées
+    que dans ce cas, jamais quand le plan en vigueur s'applique (J85)."""
+    outlooks = projection.option_outlooks(
+        reference_options,
+        percept,
+        view,
+        conditions,
+        months=scaffold.projected_months,
+        debt_income_months=debt_income_months,
+    )
+    return AllocationSituation(
+        percept, scaffold, view, conditions, outlooks, triggers=triggers, plan=plan
     )
 
 

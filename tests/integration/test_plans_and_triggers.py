@@ -19,11 +19,16 @@ from dataclasses import replace
 from itertools import cycle, pairwise
 
 import pytest
-from tests.conftest import keep_time_use, observed_model, seek_care, traces_of
+from tests.conftest import (
+    REFERENCE_STRUCTURES,
+    keep_time_use,
+    observed_model,
+    seek_care,
+    traces_of,
+)
 
 from family_abm.agents.household import DecisionPoint, PlanKey
 from family_abm.baseline.rule_mind import RuleMind
-from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.types import DecisionDomain, DeliberationRegime, PersonId
 from family_abm.minds.mind import (
@@ -45,7 +50,7 @@ from family_abm.protocol.actions import (
 )
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 
-G1 = Template(TemplateKind.TIERS, "younger_first").structure()
+G1 = REFERENCE_STRUCTURES["G1/younger_first"]
 SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
 EXPIRED = Trigger(kind=TriggerKind.EXPIRED)
 FATHER, MOTHER, CHILD, BABY = 0, 1, 4, 5  # positions dans le foyer stylisé (§5.1)

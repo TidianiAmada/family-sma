@@ -23,7 +23,8 @@ from tests.nta_step import (
     step_entries,
 )
 
-from family_abm.config.schemas import NTAConventions, SimulationConfig
+from family_abm.config.nta import NTAConventions
+from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import InvariantViolation, NTAError
 from family_abm.core.types import NeedKind, q
 from family_abm.nta.accounts import (

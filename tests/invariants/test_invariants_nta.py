@@ -8,7 +8,8 @@ from decimal import Decimal
 import pytest
 from tests.nta_step import FACTS, HEAD, step_entries
 
-from family_abm.config.schemas import NTAConventions, SimulationConfig
+from family_abm.config.nta import NTAConventions
+from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import InvariantViolation
 from family_abm.core.types import PersonId, q
 from family_abm.nta import accounts

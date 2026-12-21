@@ -47,7 +47,7 @@ from enum import Enum, auto
 from types import MappingProxyType
 from typing import assert_never
 
-from family_abm.config.schemas import NTAConventions
+from family_abm.config.nta import NTAConventions
 from family_abm.core.curves import piecewise_linear
 from family_abm.core.errors import InvariantViolation, NTAError
 from family_abm.core.types import HouseholdId, NeedKind, PersonId, Step

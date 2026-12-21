@@ -1,21 +1,35 @@
 """Lot L4a dans le modèle : demandes, décision du chef, consommation, finance (SM6, SM10–SM12)."""
 
+from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 import pytest
-from tests.conftest import DELIBERATIONS_PER_STEP, observed_model, traces_of, without_care
+from tests.conftest import (
+    CONFIG_DIR,
+    DELIBERATIONS_PER_STEP,
+    observed_model,
+    traces_of,
+    without_care,
+)
 
 from family_abm.agents import budget
 from family_abm.agents.person import PersonAgent
 from family_abm.baseline.rule_mind import RuleMind
-from family_abm.config.schemas import SimulationConfig
-from family_abm.core.types import DecisionDomain, NeedKind, q
+from family_abm.config.loader import load_config
+from family_abm.config.schemas import DeliberationSettings, SimulationConfig
+from family_abm.core.types import DecisionDomain, DeliberationRegime, NeedKind, q
+from family_abm.minds.mind import AllocationSituation
 from family_abm.minds.traces import MindTrace
+from family_abm.model.deliberation import DeliberationRequest, resolve_inline
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
-from family_abm.world import executor, finance
+from family_abm.protocol.actions import AllocationAction
+from family_abm.protocol.plans import Plan
+from family_abm.world import executor, finance, projection
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.executor import accrue_labor_income
+from family_abm.world.perception import OptionOutlook
 
 LEVELS = {"sub", "norm", "asp"}
 
@@ -208,3 +222,110 @@ def test_purse_tops_up_other_and_repays_study_debt(baseline_config: SimulationCo
         if e.dst == study_debt and e.category is FlowCategory.DEBT_REPAYMENT
     ]
     assert repaid == [q(debt_before * rate)]
+
+
+# --- projections des options de référence (T-125, J85)
+
+
+def test_the_projection_of_the_chosen_option_is_what_the_month_executes(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Le mois 0 projeté de l'option retenue donne la part servie au chef et la dette de fin de
+    mois que l'exécution du pas produit."""
+    decided: list[tuple[AllocationSituation, Plan]] = []
+
+    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        plans = resolve_inline(requests)
+        for request, plan in zip(requests, plans, strict=True):
+            if isinstance(request.situation, AllocationSituation):
+                decided.append((request.situation, plan))
+        return plans
+
+    model = FamilyModel(baseline_config, resolver=resolver)
+    household = model.households[0]
+    options = [o.id for o in baseline_config.household.allocation.reference_options]
+    indebted = 0
+    for _ in range(36):
+        model.step()
+        situation, plan = decided.pop()
+        assert [o.option_id for o in situation.outlooks] == options
+        assert isinstance(plan.action, AllocationAction) and household.allocation is not None
+        chosen = next(o for o in situation.outlooks if o.structure == plan.action.structure)
+        assert len(chosen.months) == situation.scaffold.projected_months
+        head, view = situation.percept, situation.view
+        granted = household.allocation.grants.get(head.person_id, {})
+        assert dict(chosen.months[0].head_needs) == {
+            need: min(1.0, float(granted.get(need, q(0)) / required))
+            for need, required in head.requirements.items()
+            if required > 0
+        }
+        if view.income > 0:
+            debt = household.state.debt_cached
+            assert chosen.months[0].debt_to_income == float(debt / (12 * view.income))
+            indebted += debt > 0
+    assert indebted  # le cas d'une dette s'est présenté
+
+
+def test_the_head_sees_housing_and_income_at_the_prices_of_the_step() -> None:
+    """La vue du chef, dont partent les projections, porte le logement aux prix du pas, celui que
+    l'exécuteur facture, et le revenu mis en commun relu dans le Ledger."""
+    index = 1.5
+    config = load_config(CONFIG_DIR, {"economic_params.prices.base_index": index})
+    seen: list[AllocationSituation] = []
+
+    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        seen.extend(r.situation for r in requests if isinstance(r.situation, AllocationSituation))
+        return resolve_inline(requests)
+
+    model = FamilyModel(config, resolver=resolver)
+    household = model.households[0]
+    for step in range(3):
+        model.step()
+        view = seen[step].view
+        assert view.housing == q(config.economic_params.housing_cost * index)
+        assert view.income == budget.pooled_income(household, step)
+
+
+def test_options_are_projected_only_when_the_head_deliberates(
+    baseline_config: SimulationConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+    option_outlooks = projection.option_outlooks
+
+    def counting(*args: Any, **options: Any) -> tuple[OptionOutlook, ...]:
+        nonlocal calls
+        calls += 1
+        return option_outlooks(*args, **options)
+
+    monkeypatch.setattr(projection, "option_outlooks", counting)
+    config = baseline_config.model_copy(
+        update={"deliberation": DeliberationSettings(regime=DeliberationRegime.ON_TRIGGER)}
+    )
+    model, traces = observed_model(config)
+    for _ in range(24):
+        model.step()
+    head = model.households[0].state.head_id
+    assert calls == len(traces_of(traces, head, DecisionDomain.ALLOCATION)) < 24
+
+
+def test_the_arms_of_m2_leave_the_witness_unchanged() -> None:
+    """``choice_set`` et ``situation.outlooks`` règlent ce que ``LLMMind`` reçoit (ODD v2 §1.4) :
+    le témoin décide de même dans les trois bras."""
+    runs = []
+    for choice_set, outlooks in (("reference", True), ("free", True), ("free", False)):
+        config = load_config(
+            CONFIG_DIR,
+            {
+                "household.allocation.choice_set": choice_set,
+                "situation.outlooks": outlooks,
+                "horizon_months": 12,
+            },
+        )
+        model, traces = observed_model(config)
+        model.run()
+        entries = [
+            (e.step, e.src, e.dst, e.amount, e.category, e.need, e.beneficiary)
+            for e in model.ledger.all_entries()
+        ]
+        runs.append((entries, traces))
+    assert runs[0][0] and runs[0] == runs[1] == runs[2]

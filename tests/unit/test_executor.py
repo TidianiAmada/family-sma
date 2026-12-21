@@ -7,8 +7,8 @@ from decimal import Decimal
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from tests.conftest import REFERENCE_STRUCTURES
 
-from family_abm.baseline.templates import Template, TemplateKind
 from family_abm.config.schemas import Finance, Needs, SimulationConfig
 from family_abm.core.errors import AllocationError, LedgerError
 from family_abm.core.types import DecisionDomain, NeedKind, q
@@ -123,7 +123,7 @@ DEMANDED = {
     HEAD: DemandAction(kind="demand", food=DemandLevel.NORM, other=DemandLevel.NORM),
     CHILD: DemandAction(kind="demand", food=DemandLevel.ASP, other=DemandLevel.SUB),
 }
-TIERS = Template(TemplateKind.TIERS, "younger_first").structure()
+TIERS = REFERENCE_STRUCTURES["G1/younger_first"]
 SUB, NORM, ASP = DemandLevel.SUB, DemandLevel.NORM, DemandLevel.ASP
 
 

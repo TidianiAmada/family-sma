@@ -1,19 +1,19 @@
 """Domaines de décision du témoin : demande de consommation et allocation du chef (ODD v1.0
 SM6, SM10 ; v2 SM21 ; J53)."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 import numpy as np
 import pytest
+from tests.conftest import REFERENCE_STRUCTURES
 
-from family_abm.baseline import domains, templates
+from family_abm.baseline import domains
 from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
-from family_abm.baseline.templates import Outlook
-from family_abm.config.schemas import Needs, SimulationConfig
+from family_abm.config.schemas import HeadCriterion, Needs, SimulationConfig
 from family_abm.core.types import NeedKind, Sector, Status, q
-from family_abm.world.allocation import AllocationParams, HouseholdFinances, MemberDemand
 from family_abm.world.needs import level_menu
-from family_abm.world.perception import Percept
+from family_abm.world.perception import MonthOutlook, OptionOutlook, Percept
 
 F, OTHER, HEALTH = NeedKind.FOOD, NeedKind.OTHER, NeedKind.HEALTH
 REQUIRED = {F: q(1000), OTHER: q(500), HEALTH: q(100)}
@@ -108,62 +108,66 @@ def test_fallback_favours_needs_over_restraint(needs: Needs) -> None:
     assert _decide(needs, rationed, 1.0, k=3.0) == "asp"
 
 
-def _outlook() -> Outlook:
-    return Outlook(
-        finances=HouseholdFinances(
-            cash=q(5000),
-            assets=q(0),
-            debt=q(0),
-            arrears=q(0),
-            interest_due=q(0),
-            credit_limit=q(10000),
-        ),
-        income=q(4000),
-        housing=q(0),
-        reference_spending=q(3000),
-        debt_rate=0.01,
-        asset_rate=0.0,
-        cash_buffer_months=1.0,
-    )
+def _option(option_id: str, *months: MonthOutlook) -> OptionOutlook:
+    return OptionOutlook(option_id, REFERENCE_STRUCTURES[option_id], months)
+
+
+MONTH = MonthOutlook(
+    vital={"head": 1.0, "child": 0.9},
+    schooling=0.5,
+    debt_to_income=0.25,
+    head_needs={F: 0.6, OTHER: 1.0},
+    reserve_months=1.5,
+)
+
+
+def _preferences(config: SimulationConfig, *order: HeadCriterion) -> domains.HeadPreferences:
+    preferences = domains.HeadPreferences.from_settings(config.household.allocation)
+    return replace(preferences, criteria_order=order) if order else preferences
 
 
 def test_allocation_criteria_follow_the_configured_order(
     baseline_config: SimulationConfig,
 ) -> None:
-    settings = baseline_config.household.allocation
-    demands = [MemberDemand("head", 40, REQUIRED, {F: q(600)})]
+    """Le témoin lit les projections de la situation : C1 est le membre le moins couvert, C4 la
+    plus faible marge du chef sur ses aspirations (J85)."""
+    preferences = _preferences(baseline_config)
+    options = [_option(option_id, MONTH) for option_id in REFERENCE_STRUCTURES]
     problem = domains.allocation_problem(
-        templates.catalogue(settings.education_priorities),
-        demands,
-        outlook=_outlook(),
-        params=AllocationParams(0.05, 0.1, 0.05),
-        head_id="head",
-        head_requirements=REQUIRED,
+        options,
+        where="h0000-p0 au pas 0",
         head_aspiration=ASPIRATION,
-        settings=settings,
+        preferences=preferences,
         status_quo=None,
     )
-    assert [c.name for c in problem.criteria] == list(settings.criteria_order)
-    assert problem.most_gratifying == (
-        "G5/younger_first",
-        "G5/eldest_first",
-        "G5/proportional",
-    )
-    vital, schooling, debt, own, buffer = problem.evaluate(problem.options[0], 1)[0]
-    assert (vital, schooling, debt, own) == (1.0, 1.0, 0.0, pytest.approx(0.2))
-    assert buffer == pytest.approx((5000 - 1600) / 3000)
-    reordered = settings.model_copy(
-        update={"criteria_order": ("debt", "vital", "schooling", "own_needs", "buffer")}
-    )
+    assert [c.name for c in problem.criteria] == list(preferences.criteria_order)
+    assert [problem.label(o) for o in problem.options] == list(REFERENCE_STRUCTURES)
+    assert problem.most_gratifying == ("G5/younger_first", "G5/eldest_first", "G5/proportional")
+    values = problem.evaluate(problem.options[0], 1)[0]
+    assert values == [0.9, 0.5, 0.25, pytest.approx(0.6 - 0.8), 1.5]
+    order: tuple[HeadCriterion, ...] = ("debt", "vital", "schooling", "own_needs", "buffer")
     problem = domains.allocation_problem(
-        templates.catalogue(settings.education_priorities),
-        demands,
-        outlook=_outlook(),
-        params=AllocationParams(0.05, 0.1, 0.05),
-        head_id="head",
-        head_requirements=REQUIRED,
+        options,
+        where="h0000-p0 au pas 0",
         head_aspiration=ASPIRATION,
-        settings=reordered,
+        preferences=_preferences(baseline_config, *order),
         status_quo=None,
     )
-    assert [c.name for c in problem.criteria][:2] == ["debt", "vital"]
+    assert [c.name for c in problem.criteria] == list(order)
+    assert problem.evaluate(problem.options[0], 1)[0][:2] == [0.25, 0.9]
+
+
+def test_criteria_without_object_are_satisfied(baseline_config: SimulationConfig) -> None:
+    """Aucune demande vitale, aucune exigence du chef : C1 et C4 passent d'office."""
+    month = replace(MONTH, vital={}, head_needs={})
+    problem = domains.allocation_problem(
+        [_option("G1/younger_first", month)],
+        where="h0000-p0 au pas 0",
+        head_aspiration=ASPIRATION,
+        preferences=_preferences(
+            baseline_config, "vital", "own_needs", "schooling", "debt", "buffer"
+        ),
+        status_quo=None,
+    )
+    vital, own, *_ = zip(problem.criteria, problem.evaluate(problem.options[0], 1)[0], strict=True)
+    assert vital[0].passes(vital[1]) and own[0].passes(own[1])

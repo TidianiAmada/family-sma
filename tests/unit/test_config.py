@@ -14,7 +14,8 @@ from family_abm.config.loader import (
     load_registry,
     read_raw_config,
 )
-from family_abm.config.schemas import NTAConventions, SimulationConfig
+from family_abm.config.nta import NTAConventions
+from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import ConfigError
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -143,6 +144,48 @@ def test_time_use_hours_keep_the_options_distinguishable(
 def test_duplicate_member_keys_are_refused() -> None:
     with pytest.raises(ConfigError, match="doublons"):
         load_config(CONFIG_DIR, {"household.stylized.members.1.key": "father"})
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "fragment"),
+    [
+        ("household.allocation.reference_options", [], "reference_options"),
+        ("household.allocation.reference_options.1.id", "G1/younger_first", "doublons"),
+        ("household.allocation.reference_options.0.structure", {"tiering": "prorata", "x": 1}, "x"),
+        ("household.allocation.choice_set", "libre", "choice_set"),
+        ("situation.outlooks", "peut-être", "outlooks"),
+    ],
+)
+def test_allocation_options_and_arms_are_checked_at_load(
+    path: str, value: object, fragment: str
+) -> None:
+    """Options de référence et bras de M2 (J85) ; un champ inconnu d'une structure est refusé,
+    comme dans l'action ``allocate``."""
+    with pytest.raises(ConfigError, match=fragment):
+        load_config(CONFIG_DIR, {path: value})
+
+
+@pytest.mark.parametrize(
+    ("choice_set", "outlooks"), [("reference", True), ("free", True), ("free", False)]
+)
+def test_the_three_arms_of_m2_load(choice_set: str, outlooks: bool) -> None:
+    config = load_config(
+        CONFIG_DIR,
+        {"household.allocation.choice_set": choice_set, "situation.outlooks": outlooks},
+    )
+    assert (config.household.allocation.choice_set, config.situation.outlooks) == (
+        choice_set,
+        outlooks,
+    )
+
+
+def test_reference_options_without_their_outlooks_are_refused() -> None:
+    """La quatrième combinaison n'est pas un bras de M2 (ODD v2 §1.4, J85)."""
+    with pytest.raises(ConfigError, match="bras de M2"):
+        load_config(
+            CONFIG_DIR,
+            {"household.allocation.choice_set": "reference", "situation.outlooks": False},
+        )
 
 
 def test_unknown_key_is_refused() -> None:

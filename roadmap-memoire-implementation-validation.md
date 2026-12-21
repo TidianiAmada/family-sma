@@ -48,7 +48,7 @@ Restent ouvertes (rapport n° 2) : objet du mémoire (Q2), périmètre (Q3), rè
 ```
 src/family_abm/
 ├── core/            # types, erreurs, RngStreams (inchangé)
-├── config/          # chargeur et schémas Pydantic
+├── config/          # chargeur et schémas Pydantic ; nta.py et base.py à part (C15, J85)
 ├── world/           # monde déterministe
 │   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2), Cg (SM14, J78) ; usage du temps : options, issues, w_sub, menu chiffré (SM6.1, J79)
 │   ├── health.py        # SM3 ; recours aux soins : santé projetée, menu chiffré (SM6.1, J80)
@@ -59,6 +59,7 @@ src/family_abm/
 │   ├── kinship.py       # parenté, demandes d'aide, tontines (SM8)
 │   ├── finance.py       # épargne, actifs, dette (SM9)
 │   ├── allocation.py    # calcul de l'allocation, fonctions pures (SM6.2, J69)
+│   ├── projection.py    # options de référence projetées sur l'horizon du chef (SM13, J85)
 │   ├── accounts.py      # plan de comptes du Ledger (J66)
 │   ├── ledger.py        # partie double (SM10)
 │   └── triggers.py      # détection et remise des déclencheurs de délibération
@@ -305,7 +306,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; tables NTA par l'observateur `NTATables` et appel de son `finish()` en fin de run (J78) ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) ; compte des délibérations par domaine et par régime, temps par run (revue du 2026-12-20, J81) (J83) — **fait** |
 | T-119 | 1 | Tests d'architecture des règles dures 1 et 3 (J72 (6c)) : aucune sous-classe de `PersonAgent`, aucune comparaison sur le rôle dans `src/` ; aucun nombre littéral hors d'une liste blanche documentée, aucune longue chaîne de caractères dans `minds/` et `inference/` (texte de prompt écrit en dur) — **fait** |
 | T-124 | 1 | *J81, décision D2 adoptée (J82)* — Présentation des options par le monde : K, ι, H, flux `attention` ; θ_ret, β, δ, ς préférences du témoin ; `GOLDEN:` (`docs/REVUE_2026-12-20.md`) |
-| T-125 | 1 | *J81, décision D1 adoptée (J82)* — Projections des critères remises aux deux esprits ; options de référence en configuration ; bras A, B, C de M2 ; empreintes inchangées |
+| T-125 | 1 | *J81, décision D1 adoptée (J82)* — Projections des critères remises aux deux esprits ; options de référence en configuration ; bras A, B, C de M2 ; empreintes inchangées (J85) — **fait** |
 | T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie de tous les membres ; retrait du motif `member` ; empreintes inchangées |
 | T-127 | 1 | *Proposé (J81)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces` ; empreintes inchangées |
 | T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |

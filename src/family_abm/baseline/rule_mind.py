@@ -15,10 +15,10 @@ en vigueur, qui est sa décision précédente dans le domaine (J71).
 - **Soins** (TEMPS 1.5, après la demande) : le malade majeur, ou le chef pour un mineur malade,
   choisit de se soigner ou de reporter, par satisficing sur la santé projetée du malade et la
   retenue (``domains.care_problem`` ; J80).
-- **Allocation** (TEMPS 2, le chef) : le chef choisit un gabarit G1–G6 décliné selon la priorité
-  scolaire, en rejouant chaque gabarit sur son horizon avec le calcul même du monde
-  (``domains.allocation_problem``, ``templates.project``), puis le compile dans l'action
-  ``allocate`` en accordant à chaque membre le niveau qu'il a demandé (``compile_template``).
+- **Allocation** (TEMPS 2, le chef) : le chef choisit une des options de référence (gabarits
+  G1–G6 déclinés selon la priorité scolaire), sur les projections que le monde a mises dans sa
+  situation (``domains.allocation_problem`` ; J85), et émet sa structure en accordant à chaque
+  membre le niveau qu'il a demandé : son action est toujours recevable (J69 (3)).
 
 État propre au témoin, que le monde ne lit pas (règle dure 7), réduit à ce qui lui sert à
 décider : aspirations ``A_k``, fixes en V1 (J41) ; statu quo par domaine, l'option retenue à la
@@ -45,8 +45,7 @@ from family_abm.baseline.satisficing import (
     EffectiveCognitiveProfile,
     satisfice,
 )
-from family_abm.baseline.templates import Outlook, catalogue, compile_template
-from family_abm.config.schemas import AllocationSettings, SimulationConfig
+from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, MindKind, NeedKind, PersonId
 from family_abm.minds.mind import (
     AllocationSituation,
@@ -62,6 +61,7 @@ from family_abm.protocol.actions import (
     CareAction,
     DemandAction,
     DemandLevel,
+    MemberGrant,
     TimeUseAction,
 )
 from family_abm.protocol.plans import Plan
@@ -69,17 +69,17 @@ from family_abm.protocol.plans import Plan
 
 @dataclass(frozen=True, slots=True)
 class RuleMindSettings:
-    """Préférences du témoin, seules lues dans la configuration (J72 (4)) : réglages du chef
-    (``household.allocation`` : ordre des critères, tolérance de dette, seuil du coussin,
-    priorités scolaires examinées). Les faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res,
-    coussin de trésorerie) lui parviennent par la situation, comme à ``LLMMind`` ; ses
+    """Préférences du témoin, seules lues dans la configuration (J72 (4)) : celles du chef
+    (``household.allocation`` : ordre des critères, tolérance de dette, seuil du coussin). Les
+    faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res, coussin de trésorerie, options de
+    référence et leurs projections) lui parviennent par la situation, comme à ``LLMMind`` ; ses
     aspirations A_k, par son constructeur."""
 
-    allocation: AllocationSettings
+    allocation: domains.HeadPreferences
 
     @classmethod
     def from_config(cls, config: SimulationConfig) -> "RuleMindSettings":
-        return cls(config.household.allocation)
+        return cls(domains.HeadPreferences.from_settings(config.household.allocation))
 
 
 @final
@@ -163,30 +163,19 @@ class RuleMind(Mind):
         return CareAction(kind="care", member=patient, option=decision.choice)
 
     def _allocate(self, situation: AllocationSituation) -> AllocationAction:
-        percept, view, settings = situation.percept, situation.view, self._settings
-        conditions = situation.conditions  # faits du monde (J72 (4))
-        outlook = Outlook(
-            finances=view.finances,
-            income=view.income,
-            housing=view.housing,
-            reference_spending=view.reference_spending,
-            debt_rate=conditions.debt_rate,
-            asset_rate=conditions.asset_rate,
-            cash_buffer_months=conditions.cash_buffer_months,
-        )
         problem = domains.allocation_problem(
-            catalogue(settings.allocation.education_priorities),
-            [request.demand for request in view.requests],
-            outlook=outlook,
-            params=conditions.params,
-            head_id=percept.person_id,
-            head_requirements=percept.requirements,
+            situation.outlooks,
+            where=f"{situation.percept.person_id} au pas {situation.percept.step}",
             head_aspiration=self.aspiration,
-            settings=settings.allocation,
+            preferences=self._settings.allocation,
             status_quo=self.status_quo[DecisionDomain.ALLOCATION],
         )
-        template = self._decide(problem, situation).choice
-        return compile_template(template, view.requests)
+        structure = self._decide(problem, situation).choice.structure
+        granted = tuple(
+            MemberGrant(member=r.person_id, food=r.action.food, other=r.action.other)
+            for r in situation.view.requests
+        )
+        return AllocationAction(kind="allocate", granted=granted, structure=structure)
 
     def _decide[T](self, problem: DecisionProblem[T], situation: Situation) -> Decision[T]:
         """Satisficing avec le profil d'échafaudage du décideur, dans son générateur ; la trace

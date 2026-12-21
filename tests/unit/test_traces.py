@@ -65,7 +65,7 @@ def test_the_collector_returns_the_traces_in_order_and_empties() -> None:
 
 
 def test_a_trace_becomes_a_row_of_mind_traces() -> None:
-    rows = trace_rows(RUN, StepTraces(step=0, traces=(_trace(),), plans=()))
+    rows = trace_rows(RUN, StepTraces(step=0, traces=(_trace(),), plans=(), consultations=()))
     assert [set(row) for row in rows] == [set(SCHEMAS["mind_traces"].names)]
     (row,) = rows
     assert (row["run_id"], row["step"], row["person_id"]) == (RUN, 0, P0)
@@ -86,7 +86,7 @@ def test_a_care_trace_names_the_minor_the_head_decides_for() -> None:
     """J80 : le chef décide des soins d'un mineur ; la ligne nomme le délibérant et le membre
     concerné, par lesquels elle se joint à la ligne de ``plans``."""
     trace = replace(_trace(P0, label="seek"), domain=DecisionDomain.CARE, member=P1)
-    (row,) = trace_rows(RUN, StepTraces(step=0, traces=(trace,), plans=()))
+    (row,) = trace_rows(RUN, StepTraces(step=0, traces=(trace,), plans=(), consultations=()))
     assert (row["person_id"], row["domain"], row["member"], row["label"]) == (
         P0,
         "care",
@@ -107,7 +107,7 @@ def test_a_plan_adopted_at_the_step_becomes_a_row_of_plans() -> None:
         plan=plan,
         triggers=(Trigger(kind=TriggerKind.EXPIRED), Trigger(kind=TriggerKind.HEALTH, member=P1)),
     )
-    rows = plan_rows(RUN, StepTraces(step=5, traces=(), plans=(adopted,)))
+    rows = plan_rows(RUN, StepTraces(step=5, traces=(), plans=(adopted,), consultations=()))
     assert [set(row) for row in rows] == [set(SCHEMAS["plans"].names)]
     (row,) = rows
     assert (row["step"], row["household_id"], row["person_id"], row["domain"]) == (

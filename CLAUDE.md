@@ -57,13 +57,15 @@ uv run pytest -q                          # tous les tests
 uv run pytest tests/invariants -q         # invariants
 uv run lint-imports                       # contrats de couches
 uv run mypy src/
-# À venir — le point d'entrée python -m family_abm n'existe pas encore (T-118, J72) :
-# uv run python -m family_abm run --scenario baseline --seed 42
+uv run python -m family_abm run --scenario baseline --seed 42 --mind rule   # un run (T-118, J83)
+uv run python -m family_abm run --seeds 1000-1099 --regime on_trigger      # un run par graine
+# À venir : figures (phase 6) ; esprit LLM et journal (phase 2) :
 # uv run python -m family_abm figures --all
-# uv run python -m family_abm run --scenario baseline --seed 42 --mind rule
 # uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal record
 # uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal replay
 ```
+
+Sorties d'un run : `<output.dir>/runs/run_id=<ULID>/` avec `run.json` (métadonnées, compte des délibérations par domaine), `config.resolved.yaml` et les tables Parquet (`ledger`, `events`, `mind_traces`, `plans`, `nta_*`).
 
 ## Personas (`.claude/agents/`) — quand les appeler
 

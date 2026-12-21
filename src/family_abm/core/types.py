@@ -7,6 +7,7 @@ n'est jamais testée dans la logique du modèle (D-01).
 
 import math
 import os
+import re
 import time
 from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation
 from enum import StrEnum
@@ -104,6 +105,14 @@ PERSON_ID_PATTERN = r"^h[0-9]{4,}-p[0-9]+$"
 membres par leur identifiant, ODD v2 SM6). ``[0-9]`` plutôt que la classe abrégée des chiffres,
 que Pydantic lit en Unicode et JSON Schema en ASCII : la classe explicite a le même sens pour
 les deux."""
+
+
+def household_of(person_id: PersonId) -> HouseholdId:
+    """Foyer d'une personne, d'après son identifiant ``"{household_id}-p{index}"`` (02 §3).
+    Lève ``ValueError`` si l'identifiant n'a pas la forme de ``PERSON_ID_PATTERN``."""
+    if re.fullmatch(PERSON_ID_PATTERN, person_id) is None:
+        raise ValueError(f"identifiant de personne invalide : {person_id!r}")
+    return person_id.rpartition("-p")[0]
 
 
 # --------------------------------------------------------------------------- énumérations

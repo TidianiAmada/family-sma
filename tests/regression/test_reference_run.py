@@ -40,23 +40,63 @@ d'un plan de soins est aussi tirée dans le flux ``plans`` du décideur (⚑ J80
 reports changent la demande SANTÉ du bébé : 5 262 écritures au lieu de 5 249 (consommation
 privée 636 → 642, allocations 264 → 270, emprunts 5 → 6). Avec le témoin forcé à « se
 soigner » mais gardant ses tirages, le Ledger est celui de T-106 au bit près (J80 (15)).
+
+T-118 (J83) : la commande ``run`` lance le même run ; ses tables ``ledger`` et ``mind_traces``
+redonnent, ligne à ligne, les écritures et les décisions du modèle lancé directement. Les
+empreintes ci-dessus sont toutes en régime ``monthly``, où aucun plan ne s'applique sans
+délibération : le même run en régime ``on_trigger`` a ses propres empreintes (Ledger, décisions,
+compte des consultations par domaine et par déclencheur), figées avant T-128, qui réorganise le
+cycle de délibération et l'application des plans.
 """
 
 import hashlib
+import json
+from collections.abc import Sequence
+from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
-from tests.conftest import observed_model, traces_of
+from tests.conftest import CONFIG_DIR, observed_model, traces_of
 
+from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
-from family_abm.core.types import MindKind
+from family_abm.core.types import DeliberationRegime, MindKind
+from family_abm.io.parquet import RUN_JSON
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
+from family_abm.model.runner import DeliberationCounter, run_one
+from family_abm.model.traces import StepTraces
+from family_abm.world.ledger import LedgerEntry
 
 REFERENCE_ENTRIES = 5262
 REFERENCE_SHA256 = "e64c49a829c0fafd79cf8f57158546cd98866fa48233d035cda7d2bfcaa5a0c7"
 # 240 pas × (3 usages du temps + 6 demandes + 1 allocation), plus 151 décisions de soins
 REFERENCE_DECISIONS = 2551
 DECISIONS_SHA256 = "8f49335878cca03520a953d15f641e80b85421cf568ffe7b4225d7f98c5d6efd"
+
+# même run en régime on_trigger (T-118, J83)
+ON_TRIGGER_ENTRIES = 5263
+ON_TRIGGER_SHA256 = "48b1043e64fab15ca9b4d51e689bf0ac68bc758df08f98710d661c5733c8b216"
+ON_TRIGGER_DECISIONS = 1190
+ON_TRIGGER_DECISIONS_SHA256 = "338e5fb9295812337d88aa2e87a1249a1e677dec31a604f69ef5302aa0ec2a4b"
+ON_TRIGGER_COUNTS = {  # domaine : consultations, délibérations, déclencheurs détectés
+    "demand": (
+        1440,
+        730,
+        {"coverage": 6, "expired": 679, "health": 77, "no_plan": 6, "status": 16},
+    ),
+    "allocation": (
+        240,
+        123,
+        {"coverage": 6, "demand": 50, "expired": 44, "health": 77, "no_plan": 1, "status": 16},
+    ),
+    "time_use": (
+        720,
+        268,
+        {"coverage": 3, "expired": 220, "health": 35, "no_plan": 3, "options": 16, "status": 16},
+    ),
+    "care": (151, 69, {"demand": 3, "expired": 26, "health": 3, "no_plan": 37, "status": 4}),
+}
 
 
 @pytest.fixture(scope="module")
@@ -67,20 +107,14 @@ def observed(baseline_config: SimulationConfig) -> tuple[FamilyModel, list[MindT
     return model, traces
 
 
-def test_reference_run_reproduces_the_frozen_ledger(
-    observed: tuple[FamilyModel, list[MindTrace]],
-) -> None:
-    entries = observed[0].ledger.all_entries()
+def _ledger_fingerprint(entries: Sequence[LedgerEntry]) -> tuple[int, str]:
     digest = hashlib.sha256()
     for entry in entries:
         digest.update(repr(entry).encode("utf-8"))
-    assert (len(entries), digest.hexdigest()) == (REFERENCE_ENTRIES, REFERENCE_SHA256)
+    return len(entries), digest.hexdigest()
 
 
-def test_reference_run_reproduces_the_frozen_decisions(
-    observed: tuple[FamilyModel, list[MindTrace]],
-) -> None:
-    model, traces = observed
+def _decisions_fingerprint(model: FamilyModel, traces: list[MindTrace]) -> tuple[int, str]:
     digest = hashlib.sha256()
     count = 0
     for household in model.households:
@@ -101,4 +135,75 @@ def test_reference_run_reproduces_the_frozen_decisions(
                 )
                 digest.update(repr(record).encode("utf-8"))
                 count += 1
-    assert (count, digest.hexdigest()) == (REFERENCE_DECISIONS, DECISIONS_SHA256)
+    return count, digest.hexdigest()
+
+
+def test_reference_run_reproduces_the_frozen_ledger(
+    observed: tuple[FamilyModel, list[MindTrace]],
+) -> None:
+    fingerprint = _ledger_fingerprint(observed[0].ledger.all_entries())
+    assert fingerprint == (REFERENCE_ENTRIES, REFERENCE_SHA256)
+
+
+def test_reference_run_reproduces_the_frozen_decisions(
+    observed: tuple[FamilyModel, list[MindTrace]],
+) -> None:
+    assert _decisions_fingerprint(*observed) == (REFERENCE_DECISIONS, DECISIONS_SHA256)
+
+
+def test_the_on_trigger_reference_run_reproduces_its_frozen_fingerprints() -> None:
+    config = load_config(CONFIG_DIR, {"deliberation.regime": DeliberationRegime.ON_TRIGGER.value})
+    traces: list[MindTrace] = []
+    counter = DeliberationCounter()
+
+    def observe(collected: StepTraces) -> None:
+        traces.extend(collected.traces)
+        counter.add(collected.consultations)
+
+    model = FamilyModel(config, on_traces=observe)
+    assert model.run().status == "completed"
+    assert _ledger_fingerprint(model.ledger.all_entries()) == (
+        ON_TRIGGER_ENTRIES,
+        ON_TRIGGER_SHA256,
+    )
+    assert _decisions_fingerprint(model, traces) == (
+        ON_TRIGGER_DECISIONS,
+        ON_TRIGGER_DECISIONS_SHA256,
+    )
+    counts = {
+        domain: (count["consultations"], count["deliberations"], count["triggers"])
+        for domain, count in counter.summary().items()
+    }
+    assert counts == ON_TRIGGER_COUNTS
+
+
+def test_the_run_command_writes_the_reference_run(
+    baseline_config: SimulationConfig,
+    observed: tuple[FamilyModel, list[MindTrace]],
+    tmp_path: Path,
+) -> None:
+    """La commande ``run`` (T-118) lance le même run : une ligne de ``ledger`` par écriture,
+    ouverture comprise, et une ligne de ``mind_traces`` par délibération comptée, qui redonnent
+    celles du run de référence."""
+    model, traces = observed
+    summary = run_one(baseline_config, tmp_path)
+    assert summary.status == "completed", summary.failure
+    meta = json.loads((summary.run_dir / RUN_JSON).read_text(encoding="utf-8"))
+    assert meta["tables"]["ledger"] == REFERENCE_ENTRIES
+    assert meta["tables"]["mind_traces"] == REFERENCE_DECISIONS
+    deliberations = sum(count["deliberations"] for count in summary.deliberation.values())
+    assert deliberations == REFERENCE_DECISIONS
+    ledger = pq.read_table(summary.run_dir / "ledger.parquet").to_pylist()
+    assert [
+        (r["entry_id"], r["step"], r["src_kind"], r["src_owner"], r["dst_kind"], r["dst_owner"])
+        + (r["category"], r["amount"])
+        for r in ledger
+    ] == [
+        (e.entry_id, e.step, e.src.kind.value, e.src.owner, e.dst.kind.value, e.dst.owner)
+        + (e.category.value, float(e.amount))
+        for e in model.ledger.all_entries()
+    ]
+    written = pq.read_table(summary.run_dir / "mind_traces.parquet").to_pylist()
+    assert [(r["step"], r["person_id"], r["domain"], r["member"], r["label"]) for r in written] == [
+        (t.step, t.person_id, t.domain.value, t.member, t.label) for t in traces
+    ]

@@ -72,6 +72,11 @@ ALLOWED_NUMBERS: Mapping[tuple[str, str], tuple[int, str]] = {
     ("core/types.py", "8"): (1, "bits par octet"),
     ("core/types.py", "1000000"): (1, "conversion des nanosecondes en millisecondes"),
     ("io/parquet.py", "2"): (1, "indentation du JSON de run.json"),
+    ("model/runner.py", "10"): (
+        1,
+        "délai en secondes des appels à git pour la provenance de run.json : outillage, pas un "
+        "paramètre du modèle",
+    ),
     ("nta/invariants.py", "'1e-9'"): (
         1,
         "tolérance relative ε des identités en flottant, fixée par l'ODD v1.0 SM13 (règle 5)",

@@ -3,12 +3,15 @@
 from decimal import Decimal
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from family_abm.core.types import (
     MONEY_QUANTUM,
     NeedKind,
     RoleLabel,
     Status,
+    household_of,
     make_household_id,
     make_person_id,
     q,
@@ -42,6 +45,18 @@ def test_identifiers_format() -> None:
     hid = make_household_id(7)
     assert hid == "h0007"
     assert make_person_id(hid, 3) == "h0007-p3"
+
+
+@given(household=st.integers(min_value=0, max_value=10**6), person=st.integers(min_value=0))
+def test_household_of_inverts_make_person_id(household: int, person: int) -> None:
+    hid = make_household_id(household)
+    assert household_of(make_person_id(hid, person)) == hid
+
+
+@pytest.mark.parametrize("person_id", ["x-p", "h0000-p1-p2", "h0000", "h00-p1", "h0000-p", ""])
+def test_household_of_refuses_malformed_identifiers(person_id: str) -> None:
+    with pytest.raises(ValueError, match="identifiant de personne invalide"):
+        household_of(person_id)
 
 
 def test_identifiers_refuse_negative_index() -> None:

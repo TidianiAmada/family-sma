@@ -21,6 +21,7 @@ from family_abm.core.types import DecisionDomain, HouseholdId, PersonId, RunId, 
 from family_abm.io.parquet import Row, RunWriter, to_json
 from family_abm.minds.traces import MindTrace
 from family_abm.protocol.plans import Plan, Trigger
+from family_abm.world.triggers import Consultation
 
 
 class TraceCollector:
@@ -57,11 +58,13 @@ class AdoptedPlan:
 
 @dataclass(frozen=True, slots=True)
 class StepTraces:
-    """Ce que la collecte d'un pas remet à l'observateur."""
+    """Ce que la collecte d'un pas remet à l'observateur : les traces des délibérations, les
+    plans adoptés, et toutes les consultations du pas, délibérations et plans appliqués (J83)."""
 
     step: Step
     traces: tuple[MindTrace, ...]
     plans: tuple[AdoptedPlan, ...]
+    consultations: tuple[Consultation, ...]
 
 
 type TraceObserver = Callable[[StepTraces], None]

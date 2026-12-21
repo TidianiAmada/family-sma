@@ -58,6 +58,7 @@ from family_abm.world.environment import Occupation, TimeUseOutcome
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.perception import HouseholdView, Percept
 from family_abm.world.triggers import (
+    Consultation,
     MemberState,
     PlanContext,
     StandingPlan,
@@ -218,6 +219,8 @@ class HouseholdAgent(mesa.Agent):
         self.allocation: AllocationPlan | None = None  # allocation calculée au TEMPS 2
         # plans compilés en vigueur, par décideur, domaine et membre concerné (§2.5, SM6.3)
         self.standing_plans: dict[PlanKey, StandingPlan] = {}
+        # consultations depuis la dernière collecte : délibérations et plans appliqués (J83)
+        self.consultations: list[Consultation] = []
         ledger.subscribe(household_id, self._sync_caches)
 
     @property
@@ -526,6 +529,14 @@ class HouseholdAgent(mesa.Agent):
         key = PlanKey(person.person_id, expected.domain, concerned)
         standing = self.standing_plans.get(key)
         found = detect(standing, context, step)
+        self.consultations.append(
+            Consultation(
+                decider=key.decider,
+                domain=key.domain,
+                member=key.member,
+                triggers=tuple(trigger.kind for trigger in found),
+            )
+        )
         if standing is not None and not found:
             return self._action_of(standing.plan, expected, person, step)
         current = None if standing is None else standing.plan
@@ -534,6 +545,11 @@ class HouseholdAgent(mesa.Agent):
         expires_at = self._expires_at(person, step)
         self.standing_plans[key] = StandingPlan(plan, step, expires_at, context, found)
         return action
+
+    def drain_consultations(self) -> tuple[Consultation, ...]:
+        """Consultations depuis la dernière collecte, dans l'ordre ; la liste est vidée (J83)."""
+        drained, self.consultations = tuple(self.consultations), []
+        return drained
 
     def _action_of[A: (TimeUseAction, DemandAction, CareAction, AllocationAction)](
         self, plan: Plan, expected: type[A], person: PersonAgent, step: Step

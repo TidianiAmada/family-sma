@@ -57,14 +57,14 @@ make check                # lint + typage + contrats + tests rapides
 
 ## Lancer une simulation
 
-La commande de référence `uv run python -m family_abm run --scenario baseline --seed 42`
-arrive avec la CLI (lot L6). Pendant le réalignement, le squelette se lance depuis Python.
-Après le lot L4a, un pas fait vieillir les membres et recalcule leur profil cognitif, tire
-les chocs d'emploi et de santé, encaisse les revenus, verse pensions et transferts reçus,
-met à jour perception et santé ; chaque membre choisit sa demande avec le moteur de décision,
-le chef choisit un gabarit d'allocation, les membres travaillent et consomment, le foyer
-sert sa dette et épargne. L'usage du temps et les soins viennent au lot L4b, la mesure NTA
-et la collecte au lot L5 :
+```bash
+uv run python -m family_abm run --scenario baseline --seed 42 --mind rule
+uv run python -m family_abm run --seeds 1000-1099 --regime on_trigger --out experiments/results
+```
+
+Chaque run écrit, sous `<output.dir>/runs/run_id=<ULID>/`, `run.json` (métadonnées, durée,
+compte des délibérations par domaine), `config.resolved.yaml` et les tables Parquet `ledger`,
+`events`, `mind_traces`, `plans` et `nta_*` (T-118). Le modèle se lance aussi depuis Python :
 
 ```python
 from family_abm.config.loader import load_config

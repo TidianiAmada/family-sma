@@ -25,8 +25,8 @@ checks:
 output:
   dir: experiments/results
   collect:
-    person_steps: true
-    household_steps: true
+    person_steps: false          # sans producteur ; ticket à placer (J35, J83 ⚑)
+    household_steps: false       # sans producteur ; ticket à placer (J35, J83 ⚑)
     ledger: true                 # désactivable pour population > 100 foyers
     decisions: sample            # all | sample | none — sample = foyers échantillonnés
     decisions_sample_households: 5

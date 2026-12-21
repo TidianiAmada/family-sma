@@ -70,12 +70,17 @@ type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 STUDYING = frozenset({Status.PUPIL, Status.STUDENT, Status.STUDENT_WORKER})
 
 
+type RunStatus = Literal["completed", "failed"]
+"""Issue d'un run (04 §2.1), partagée par ``run`` et le pilote ``model/runner.py``."""
+
+
 @dataclass(frozen=True, slots=True)
 class RunResult:
-    """Issue d'un run ; ``failure`` décrit l'erreur qui l'a arrêté."""
+    """Issue de ``FamilyModel.run`` : toujours ``completed``, sans ``failure``, puisqu'une
+    erreur y est relevée telle quelle ; ``status`` et ``failure`` gardent la forme de 04 §2.1."""
 
     run_id: str
-    status: Literal["completed", "failed"]
+    status: RunStatus
     failure: Mapping[str, Any] | None
     duration_s: float
     n_steps: int
@@ -336,11 +341,14 @@ class FamilyModel(mesa.Model):
                 check_nta(step, measure, own)
 
     def _collect(self, step: Step) -> None:
-        """Collecte du pas : vide le collecteur de traces et y joint les plans adoptés au pas ;
-        l'observateur les reçoit s'il existe, sinon rien n'est gardé (J72 (2))."""
+        """Collecte du pas : vide le collecteur de traces et les consultations des foyers, et y
+        joint les plans adoptés au pas ; l'observateur les reçoit s'il existe, sinon rien n'est
+        gardé (J72 (2), J83)."""
         traces = self._trace_collector.drain()
+        consultations = tuple(c for h in self.households for c in h.drain_consultations())
         if self._on_traces is not None:
-            self._on_traces(StepTraces(step, traces, adopted_plans(self.households, step)))
+            plans = adopted_plans(self.households, step)
+            self._on_traces(StepTraces(step, traces, plans, consultations))
         measured, self._measured = self._measured, None
         if self._on_measure is not None and measured is not None:
             self._on_measure(measured)
@@ -358,7 +366,9 @@ class FamilyModel(mesa.Model):
         )
 
     def run(self) -> RunResult:
-        """Exécute ``horizon_months`` pas."""
+        """Exécute ``horizon_months`` pas, en mémoire : l'entrée des tests et des analyses, qui
+        n'écrit aucune sortie et relève toute erreur. Le run avec ses tables et ``run.json`` est
+        celui du pilote ``model/runner.py`` (T-118, J83)."""
         start = time.perf_counter()
         for _ in range(self.config.horizon_months):
             self.step()

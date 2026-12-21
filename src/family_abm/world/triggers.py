@@ -14,7 +14,9 @@ fonctions pures, sans tirage ni écriture :
   son échéance, son contexte et les déclencheurs qui l'ont fait adopter ;
 - ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3 ;
 - ``delivered`` : ceux que le délibérant reçoit dans sa situation, selon sa vue (J72 (3) ;
-  pour les soins d'un mineur, J80).
+  pour les soins d'un mineur, J80) ;
+- ``Consultation`` : une consultation d'un décideur et les déclencheurs détectés, que
+  l'orchestrateur du foyer note pour le compte des délibérations du run (T-118, J83).
 
 La même règle vaut pour les deux esprits (règle dure 2). L'échéance d'un plan est fixée à son
 adoption par l'orchestrateur du foyer (``HouseholdAgent``), qui tire la période de
@@ -25,7 +27,7 @@ from dataclasses import dataclass
 
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import DecisionError
-from family_abm.core.types import DeliberationRegime, PersonId, Status, Step
+from family_abm.core.types import DecisionDomain, DeliberationRegime, PersonId, Status, Step
 from family_abm.protocol.actions import DemandAction, TimeUseOption
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world.perception import Percept
@@ -106,6 +108,25 @@ class StandingPlan:
     expires_at: Step  # premier pas où le plan ne vaut plus, sans nouveau motif
     context: PlanContext  # états à l'adoption
     triggers: tuple[Trigger, ...]  # motifs de la délibération qui l'a produit
+
+
+@dataclass(frozen=True, slots=True)
+class Consultation:
+    """Une consultation d'un décideur dans un domaine, pour un membre concerné (SM6.3) : une
+    délibération si des déclencheurs sont détectés, sinon l'application du plan en vigueur, sans
+    appel à l'esprit. Compte de l'orchestration, noté par l'orchestrateur du foyer
+    (``HouseholdAgent``) à partir de ``detect``, et non un état de l'esprit ; il alimente le
+    compte des délibérations du run (``run.json``, T-118, J83)."""
+
+    decider: PersonId
+    domain: DecisionDomain
+    member: PersonId  # membre concerné : le décideur, ou le mineur soigné (J80)
+    triggers: tuple[TriggerKind, ...]  # motifs détectés, avant la remise selon la vue
+
+    @property
+    def deliberated(self) -> bool:
+        """Vrai si l'esprit a délibéré : un déclencheur au moins (``no_plan`` sans plan)."""
+        return bool(self.triggers)
 
 
 def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> tuple[Trigger, ...]:

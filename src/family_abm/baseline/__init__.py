@@ -1,8 +1,8 @@
 """Témoin ``RuleMind`` (ODD v2 SM21) : le satisficing de l'ODD v1.0 (SM6) et le choix du chef
 (SM10), adaptés au langage d'actions et derrière ``Mind.deliberate()``.
 
-- ``rule_mind`` : l'esprit témoin et son état (aspirations, statu quo), ses traces envoyées au
-  collecteur injecté (J72 (2)) ;
+- ``rule_mind`` : l'esprit témoin et son état (ses aspirations ; le statu quo est un fait du
+  monde, J88), ses traces envoyées au collecteur injecté (J72 (2)) ;
 - ``satisficing`` : le moteur de satisficing et le vocabulaire des problèmes de décision ;
 - ``domains`` : les domaines de décision (options, critères, valeurs lues dans la situation) et
   les préférences du chef.

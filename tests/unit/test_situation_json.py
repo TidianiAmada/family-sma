@@ -57,6 +57,7 @@ DOMAINS = (
     DecisionDomain.DEMAND,
     DecisionDomain.CARE,
     DecisionDomain.ALLOCATION,
+    DecisionDomain.ENROLLMENT,
 )
 
 

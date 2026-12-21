@@ -19,6 +19,10 @@ en vigueur, qui est sa décision précédente dans le domaine (J71).
   G1–G6 déclinés selon la priorité scolaire), sur les projections que le monde a mises dans sa
   situation (``domains.allocation_problem`` ; J85), et émet sa structure en accordant à chaque
   membre le niveau qu'il a demandé : son action est toujours recevable (J69 (3)).
+- **Inscription** (fin du TEMPS 2, le mois qui précède la rentrée, le chef) : pour chaque membre
+  concerné, le chef l'inscrit si l'allocation du mois couvrirait assez ses frais
+  (``domains.enrollment_problem`` ; J87) ; son statu quo est l'inscription actuelle, fait du
+  monde.
 
 État propre au témoin, que le monde ne lit pas (règle dure 7), réduit à ce qui lui sert à
 décider : aspirations ``A_k``, fixes en V1 (J41) ; statu quo par domaine, l'option retenue à la
@@ -51,6 +55,7 @@ from family_abm.minds.mind import (
     AllocationSituation,
     CareSituation,
     DemandSituation,
+    EnrollmentSituation,
     Mind,
     Situation,
     TimeUseSituation,
@@ -61,6 +66,7 @@ from family_abm.protocol.actions import (
     CareAction,
     DemandAction,
     DemandLevel,
+    EnrollmentAction,
     MemberGrant,
     TimeUseAction,
 )
@@ -101,14 +107,14 @@ class RuleMind(Mind):
         self.status_quo: dict[DecisionDomain, str | None] = {
             DecisionDomain.DEMAND: DemandLevel.NORM.value,
             DecisionDomain.ALLOCATION: None,
-        }  # usage du temps : sans objet, le statu quo est l'option courante (J79)
+        }  # usage du temps, inscription : le statu quo est un fait du monde (J79, J87)
         self.care_status_quo: dict[PersonId, str] = {}  # soins : par malade (J80)
 
     def deliberate(self, situation: Situation) -> Plan:
         """Résout le domaine de la situation par satisficing, en inscrit la trace dans le
         collecteur, en fait le statu quo du domaine (par malade pour les soins, sans objet pour
-        l'usage du temps), et rend un plan dont l'action est ``time_use``, ``demand``, ``care``
-        ou ``allocate``.
+        l'usage du temps et l'inscription), et rend un plan dont l'action est ``time_use``,
+        ``demand``, ``care``, ``allocate`` ou ``enrollment``.
 
         Référence : ODD v2 SM21, SM16 ; v1.0 SM6, SM10.
         """
@@ -121,6 +127,8 @@ class RuleMind(Mind):
                 return Plan(action=self._care(situation))
             case AllocationSituation():
                 return Plan(action=self._allocate(situation))
+            case EnrollmentSituation():
+                return Plan(action=self._enroll(situation))
             case unreachable:
                 assert_never(unreachable)
 
@@ -177,11 +185,16 @@ class RuleMind(Mind):
         )
         return AllocationAction(kind="allocate", granted=granted, structure=structure)
 
+    def _enroll(self, situation: EnrollmentSituation) -> EnrollmentAction:
+        problem = domains.enrollment_problem(situation.menu, aspiration=self.aspiration)
+        option = self._decide(problem, situation).choice
+        return EnrollmentAction(kind="enrollment", member=situation.member, option=option)
+
     def _decide[T](self, problem: DecisionProblem[T], situation: Situation) -> Decision[T]:
         """Satisficing avec le profil d'échafaudage du décideur, dans son générateur ; la trace
         part dans le collecteur, et l'option retenue devient le statu quo du domaine, sauf pour
-        l'usage du temps, dont le statu quo est l'option courante de la situation (J79), et pour
-        les soins, dont le statu quo est tenu par malade (J80)."""
+        l'usage du temps et l'inscription, dont le statu quo est un fait du monde lu dans la
+        situation (J79, J87), et pour les soins, dont le statu quo est tenu par malade (J80)."""
         profile = EffectiveCognitiveProfile.from_profile(situation.scaffold)
         decision = satisfice(problem, profile, self._rng)
         percept = situation.percept
@@ -197,7 +210,7 @@ class RuleMind(Mind):
                 detail=_detail(problem, profile, decision),
             )
         )
-        if problem.domain in self.status_quo:  # ni l'usage du temps (J79), ni les soins (J80)
+        if problem.domain in self.status_quo:  # demande et allocation (J79, J80, J87)
             self.status_quo[problem.domain] = decision.label
         return decision
 

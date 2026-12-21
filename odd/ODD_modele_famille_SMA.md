@@ -211,7 +211,7 @@ L'allocation n'est **pas** un attribut du foyer : elle est **décidée par le ch
 
 ### 2.5 Variables globales de l'environnement
 
-Indice des prix `P_t` (baseline : prix constants, simulation en termes réels FCFA 2021) · taux d'intérêt débiteur `r_d` et créditeur `r_a` mensuels · salaires par (âge, sexe, secteur, éducation) · probabilités mensuelles de transition d'emploi · probabilités de choc de santé par âge · transferts publics en nature par âge (imputés) · transferts reçus d'autres ménages · calendrier des scénarios.
+Indice des prix `P_t` (baseline : prix constants, simulation en termes réels FCFA 2021) · taux d'intérêt débiteur `r_d` et créditeur `r_a` mensuels · salaires par (âge, sexe, secteur, éducation) · probabilités mensuelles de transition d'emploi · probabilités de choc de santé par âge · transferts publics en nature, santé par personne et éducation par niveau d'études (*Amendement J87*) · transferts reçus d'autres ménages · calendrier des scénarios.
 
 ### 2.6 Échelles
 
@@ -253,6 +253,8 @@ TEMPS 2 — ARBITRAGE DU FOYER                      (chaque HouseholdAgent, ind�
   2.3  le CHEF DE MÉNAGE évalue au plus K_chef gabarits et en retient un (satisficing, SM6/SM10)
        [V2] poids de négociation ; [V3] profil effectif modulé du chef ; régime dégradé possible
   2.4  [annuel, mois de rentrée] décision de scolarisation, incluse dans le gabarit
+       (Amendement J87 : une décision par membre, après 2.5, le mois qui précède la rentrée ;
+       effet à l'étape 0.1 de la rentrée)
   2.5  exécution comptable de l'allocation, emprunt éventuel (SM12), notification aux membres
 
 TEMPS 3 — ACTION ET COMPTABILITÉ                  (chaque PersonAgent, puis le foyer)
@@ -414,7 +416,7 @@ Chaque sous-modèle indique : **ce qu'il fait · forme · paramètres · théori
 - Paramètres entiers (K, M, R) : **arrondi stochastique** `p = ⌊p̃⌋ + Bernoulli(p̃ − ⌊p̃⌋)`, tiré à chaque usage (flux `cognition`). H, qui compte des mois projetés, n'est pas arrondi : il reste réel, son dernier mois étant pondéré (SM6, *Amendement J40*). L'espérance varie ainsi continûment avec l'âge, sans saut à âge fixe.
 - [V2] **Ouverture des désirs** : un désir d est actif si `a ≥ a_min(d)` (catalogue en SM7). Un désir qui s'ouvre entre dans la liste ; rien n'est effacé.
 - [V2] Si M diminue (cas improbable), les épisodes de plus faible activation sont évincés.
-- **Transitions de statut liées à l'âge** : à 6 ans, inscription à la rentrée suivante (décision du chef, SM10) ; à 15 ans, entrée possible sur le marché du travail si non scolarisé (SM2) ; retraite (SM2).
+- **Transitions de statut liées à l'âge** : à 6 ans, inscription à la rentrée suivante (décision du chef, SM10) ; à 15 ans, entrée possible sur le marché du travail si non scolarisé (SM2) ; retraite (SM2). *(Amendement J87, T-108 : l'âge est celui de la rentrée ; à 15 ans, un membre hors de l'école devient chômeur, en recherche ; statuts à la rentrée : ODD v2 SM1.)*
 
 **Pourquoi c'est la réponse à « le bébé devient-il un autre agent ? ».** Non : c'est **le même agent**. Ses **capacités** (K, H, ι, M, R, β, perception) suivent l'âge ; son **contenu** (ce qu'il croit, veut, a vécu, vise) est son histoire et persiste. L'adolescent de la fin de simulation garde la mémoire et les aspirations façonnées par les rationnements subis enfant, ce qui est exactement le canal de P7.
 
@@ -652,7 +654,7 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 | **G6 ÉPARGNE** | G1 en réservant `s_res·R` à l'épargne avant le palier « reste » |
 
 - Chaque gabarit est décliné selon `education_priority` ∈ {cadet d'abord, aîné d'abord, proportionnel}.
-- Au **mois de rentrée** (octobre ⚑), chaque gabarit porte aussi la décision d'inscription de chaque membre de 6 à 25 ans. Par défaut : inscription si le coût passe dans le palier éducation du gabarit.
+- Au **mois de rentrée** (octobre ⚑), chaque gabarit porte aussi la décision d'inscription de chaque membre de 6 à 25 ans. Par défaut : inscription si le coût passe dans le palier éducation du gabarit. *(Amendement J87, T-108 : c'est une décision à part du chef, une par membre concerné, prise le mois qui précède la rentrée après l'allocation ; « le coût passe » se lit sur l'allocation du mois rejouée avec les frais de tous les membres concernés, part couverte ≥ A_EDUC. Un membre en emploi ordinaire n'est pas concerné. ODD v2 SM6.1, SM13, SM21.)*
 - **Dans tous les gabarits**, si la trésorerie ne couvre pas le vital, le foyer puise dans ses actifs puis emprunte dans la limite du crédit (SM12). Au-delà, le vital est réduit au prorata. Cela garantit qu'un gabarit est toujours exécutable.
 - **Prorata du palier « reste »** : poids `w_i = 1` en V1 ; poids de négociation en V2 (ci-dessous).
 
@@ -693,7 +695,7 @@ Chaque action qui déplace de la valeur écrit **une écriture** au Ledger (SM13
 | Travailler | `yl = w·hours·wc`, acquis au pas t | EMPLOYEURS → `receivable_i` (acquis) ; à t+1 : `receivable_i` → `cash` foyer (part π_i) + `purse_i` (1 − π_i) |
 | Consommer | `x_k` = allocation reçue + dépense de la bourse (AUTRES) | `member_i` → MARCHÉ, catégorie k |
 | Se soigner | dépense SANTÉ ; effet en SM3 | `member_i` → MARCHÉ (santé) |
-| Étudier | dépense EDUC ; si inscrit 10 mois de l'année scolaire, `educ_years += 1` à la fin de l'année | `member_i` → MARCHÉ (éducation) |
+| Étudier | dépense EDUC ; si inscrit 10 mois de l'année scolaire, `educ_years += 1` à la fin de l'année *(Amendement J87 : à la rentrée suivante, dans la limite de 20 années)* | `member_i` → MARCHÉ (éducation) |
 | Bourse personnelle | AUTRES personnels (complément de l'allocation jusqu'à la demande du membre, *Amendement J53*), puis remboursement de la dette personnelle (PL6 ou minimum m_s), le reste est conservé | `purse_i` → MARCHÉ / `personal_debt_i` *(Amendement J45 : le remboursement réduit la dette d'études, compte de passif ; I6)* |
 
 La part du foyer non allouée reste en `cash`. En fin de pas, ce qui dépasse le coussin `c_buf` est versé en `assets` (épargne du foyer).
@@ -737,7 +739,7 @@ Calculée **à partir des seules écritures du pas** de chaque foyer, en lecture
 - `Cf_payé_i` = consommation propre (allocation et bourse) + part de `F_house`, au prix payé ; la part de `F_house` suit `e_i / Σ e`, où `e(a)` est l'échelle d'équivalence de la consommation privée « autre » du manuel ONU : 0,4 jusqu'à 4 ans, croissance linéaire jusqu'à 1 à 20 ans (United Nations 2013, §5.2, p. 100, éq. 5.8) ; le chef prend le reste, si bien que la somme des parts est exactement `F_house` *(Amendement J78)* ;
 - `Cf_i = Σ_k Cf_payé_{i,k} / (1 + tva_k)`, **hors taxe** dans l'identité. La TVA n'est retirée que des catégories taxées (United Nations 2013, p. 93) : 18 % sur AUTRES (Code général des impôts, loi n° 2012-31, art. 369) ; 0 % pour ALIM (aliments de base non transformés), SANTÉ, EDUC et `F_house` (loyer nu, tranche sociale de l'eau et de l'électricité), exonérés par l'art. 361. Simplification déclarée : les aliments transformés et les achats sans TVA facturée (commerçants au régime de la contribution globale unique) sont ignorés. `Cf_payé_i` est enregistré à côté de `Cf_i` (colonne `cf_paid`) *(Amendements J49, J78)* ;
 - `Cg_i` = consommation publique en nature, **écrite au Ledger par le monde** au TEMPS 3.1 (ÉTAT → MARCHÉ, au bénéfice de la personne, catégorie `PUBLIC_INKIND`) ; ces écritures ne touchent aucun compte du foyer, si bien qu'elles n'entrent ni dans I2 ni dans aucune décision. Les montants ci-dessous sont aux prix de base ; ils sont multipliés par l'indice des prix du pas `P_t` *(Amendement J78)* :
-  - éducation : coût public par élève inscrit selon le niveau, déduit de l'âge (primaire 6–11 ans, moyen et secondaire 12–18 ans, supérieur 19 ans et plus), aux coûts unitaires de la Banque mondiale (WDI, dépense publique par élève en % du PIB par habitant, 2018, convertie en FCFA par le PIB par habitant de 2018) ; le manuel fait l'hypothèse d'un coût unitaire constant au sein d'un niveau (pp. 101–102) ;
+  - éducation : coût public par élève inscrit selon le niveau, déduit des années d'études validées (primaire avant 6 années, moyen et secondaire de 6 à 12, supérieur à partir de 13 ; *Amendement J87, au lieu de l'âge*), aux coûts unitaires de la Banque mondiale (WDI, dépense publique par élève en % du PIB par habitant, 2018, convertie en FCFA par le PIB par habitant de 2018) ; le manuel fait l'hypothèse d'un coût unitaire constant au sein d'un niveau (pp. 101–102) ;
   - santé : même montant pour chacun, la dépense publique intérieure de santé par habitant de 2018 (OMS GHED, 16,25 USD, au taux de change officiel de 2018), soit 752 FCFA par mois. Simplification déclarée : le manuel préfère un indicateur d'utilisation par âge (p. 103) ; aucun profil public de santé par âge du Sénégal n'est disponible pour 2011 ;
 - **Transferts publics :** `τg⁺_i = Cg_i + transferts monétaires attribués` (pension au retraité, allocation familiale au chef) ; `τg⁻_i = Cf_payé_i − Cf_i`, la TVA contenue dans sa consommation *(Amendements J49, J78)*. Le manuel range les taxes sur les produits dans les flux sortants de transferts publics, répartis par âge comme la consommation taxée (United Nations 2013, pp. 76–78, 125) ;
 - **Transferts privés inter-ménages :** attribués au bénéficiaire de l'écriture, le chef (United Nations 2013, §2.2.4) ;
@@ -997,7 +999,7 @@ def step(self):
 | Q-E | Ordre de priorité des critères du chef (C1 à C5) | Vital > scolarisation > dette > propres besoins > coussin | Résultat de E6 |
 | Q-F | Tolérances d'acceptation des patterns | ± 2 ans sur les bascules ; distance quadratique ≤ 0,15 ; P8 à P10 sur le signe et l'ordre | Verdicts de calibration et de validation |
 | Q-G | Travail des enfants de moins de 15 ans non scolarisés | Exclu | Scolarisation, P7 |
-| Q-H | Mois de rentrée scolaire | Octobre | Calendrier des décisions d'inscription |
+| Q-H | ~~Mois de rentrée scolaire~~ — **tranché** (J87) | Octobre ; décision du chef en septembre | Calendrier des décisions d'inscription |
 | Q-I | ~~Vitesses d'aspiration asymétriques~~ — **tranché** (J41) : pas asymétriques `pas_baisse`, `pas_hausse`, après `k_echecs = 3` échecs (Simon 1955) | — | B2 |
 | Q-J | Répartition des patterns non figée (J52) : la refiger avant la première campagne de calibration ? | Recommandé : la figer et la dater au lancement de la calibration, pour qu'aucun pattern ne change de rôle après avoir vu des résultats | Crédibilité de la séparation calibration / validation devant le jury |
 | Q-K | Fréquence des chocs de santé (J5, J38 (5)) : la morbidité déclarée par l'EHCVM (23,5 % sur 30 jours), prise comme `p_sick(a)`, rendrait un épisode coûteux 4 à 12 fois trop fréquent | Morbidité déclarée comme borne supérieure ; probabilité d'épisode fondée sur le recours aux soins payants déclaré | SM2, SM3 ; P6, P9 |

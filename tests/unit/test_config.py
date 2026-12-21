@@ -438,6 +438,23 @@ def test_l3_parameters_are_checked_at_load(path: str, value: object, fragment: s
         load_config(CONFIG_DIR, {path: value})
 
 
+@pytest.mark.parametrize(
+    ("member", "changes"),
+    [
+        (2, {"educ_years": 12.0}),  # étudiant sans les années du supérieur
+        (2, {"status": "student_worker", "sector": "informal", "educ_years": 11.0}),
+        (3, {"educ_years": 13.0}),  # élève au niveau du supérieur
+    ],
+)
+def test_studies_match_the_validated_years_at_start(
+    member: int, changes: dict[str, object]
+) -> None:
+    """J87 : sans ce contrôle, la première rentrée changerait le statut sans événement."""
+    prefix = f"household.stylized.members.{member}"
+    with pytest.raises(ConfigError, match="années validées"):
+        load_config(CONFIG_DIR, {f"{prefix}.{name}": value for name, value in changes.items()})
+
+
 def test_retired_member_is_refused_at_start() -> None:
     """J51 : pension initiale inconnue avant la V3."""
     overrides = {

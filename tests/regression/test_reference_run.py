@@ -47,6 +47,17 @@ empreintes ci-dessus sont toutes en régime ``monthly``, où aucun plan ne s'app
 délibération : le même run en régime ``on_trigger`` a ses propres empreintes (Ledger, décisions,
 compte des consultations par domaine et par déclencheur), figées avant T-128, qui réorganise le
 cycle de délibération et l'application des plans.
+
+T-108 (J87, ``GOLDEN:``) : le chef décide des inscriptions le mois qui précède chaque rentrée
+(37 décisions ``enrollment`` en 20 rentrées, toutes ``not_enroll`` dans ce run : après le pas 1,
+l'allocation n'accorde plus rien à l'éducation), et la décision prend effet à la rentrée. Les
+trois inscrits du foyer stylisé quittent l'école au pas 9 ; les membres hors de l'école entrent
+sur le marché du travail à 15 ans, d'où 1 181 décisions ``time_use`` au lieu de 720 et 3 049
+décisions au lieu de 2 551. Au Ledger, 5 686 écritures au lieu de 5 262 : revenu du travail
+509 → 774, encaissements 852 → 1 120, consommation privée 642 → 984, allocations 270 → 318,
+remboursements 35 → 229, ``Cg`` 2 160 → 1 467 (trois élèves de moins pendant 231 mois). Sans
+rentrée ni entrée sur le marché du travail, les décisions et le Ledger hors ``Cg`` sont ceux
+d'avant T-108 au bit près, dans les deux régimes : le reste du ticket ne change rien.
 """
 
 import hashlib
@@ -68,34 +79,35 @@ from family_abm.model.runner import DeliberationCounter, run_one
 from family_abm.model.traces import StepTraces
 from family_abm.world.ledger import LedgerEntry
 
-REFERENCE_ENTRIES = 5262
-REFERENCE_SHA256 = "e64c49a829c0fafd79cf8f57158546cd98866fa48233d035cda7d2bfcaa5a0c7"
-# 240 pas × (3 usages du temps + 6 demandes + 1 allocation), plus 151 décisions de soins
-REFERENCE_DECISIONS = 2551
-DECISIONS_SHA256 = "8f49335878cca03520a953d15f641e80b85421cf568ffe7b4225d7f98c5d6efd"
+REFERENCE_ENTRIES = 5686
+REFERENCE_SHA256 = "3cebcf2344c99038bb882c8eca7b4bc35e96dc3ad028e6a806558bf54b81e695"
+# 240 pas × (6 demandes + 1 allocation), 1 181 usages du temps, 151 soins et 37 inscriptions
+REFERENCE_DECISIONS = 3049
+DECISIONS_SHA256 = "8bc0c796132680c19dd3ab34bbee50c94b12cc025c5c65bfd4607299e42bc87b"
 
 # même run en régime on_trigger (T-118, J83)
-ON_TRIGGER_ENTRIES = 5263
-ON_TRIGGER_SHA256 = "48b1043e64fab15ca9b4d51e689bf0ac68bc758df08f98710d661c5733c8b216"
-ON_TRIGGER_DECISIONS = 1190
-ON_TRIGGER_DECISIONS_SHA256 = "338e5fb9295812337d88aa2e87a1249a1e677dec31a604f69ef5302aa0ec2a4b"
+ON_TRIGGER_ENTRIES = 5687
+ON_TRIGGER_SHA256 = "a98cf4f2b0abfd58e3356f9355c5d2e8ea3c0b3af8d2a5e43569c23f511a81e5"
+ON_TRIGGER_DECISIONS = 1442
+ON_TRIGGER_DECISIONS_SHA256 = "a73d3333b62576ba4ff3b1d92c8ea4eb3a1f9cd4adc5e93008a5b632729d0d49"
 ON_TRIGGER_COUNTS = {  # domaine : consultations, délibérations, déclencheurs détectés
     "demand": (
         1440,
-        730,
-        {"coverage": 6, "expired": 679, "health": 77, "no_plan": 6, "status": 16},
+        734,
+        {"coverage": 6, "expired": 676, "health": 77, "no_plan": 6, "status": 20},
     ),
     "allocation": (
         240,
-        123,
-        {"coverage": 6, "demand": 50, "expired": 44, "health": 77, "no_plan": 1, "status": 16},
+        124,
+        {"coverage": 6, "demand": 60, "expired": 40, "health": 77, "no_plan": 1, "status": 20},
     ),
     "time_use": (
-        720,
-        268,
-        {"coverage": 3, "expired": 220, "health": 35, "no_plan": 3, "options": 16, "status": 16},
+        1181,
+        478,
+        {"coverage": 3, "expired": 412, "health": 61, "no_plan": 6, "options": 27, "status": 16},
     ),
-    "care": (151, 69, {"demand": 3, "expired": 26, "health": 3, "no_plan": 37, "status": 4}),
+    "care": (151, 69, {"demand": 2, "expired": 26, "health": 3, "no_plan": 37, "status": 3}),
+    "enrollment": (37, 37, {"no_plan": 37}),
 }
 
 

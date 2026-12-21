@@ -36,6 +36,14 @@ time_use:                        # usage du temps (ODD v1.0 SM2, SM6 ; v2 SM6.1 
   subsistence_min_capacity: 0.3  # travail sans recherche ouvert si wc > 0,3 (ODD v1.0 SM2)
   student_decision_age: 18       # un étudiant décide de son usage du temps à partir de 18 ans (ODD v1.0 SM6)
 
+schooling:                       # scolarité (ODD v1.0 SM1, SM10, SM11 ; v2 SM6.1, SM6.2 ; J87)
+  opening_month: 10              # rentrée en octobre (Q-H) ; décision du chef le mois précédent
+  first_age: 6                   # inscription possible de 6…
+  last_age: 25                   # … à 25 ans révolus à la rentrée
+  validation_months: 10          # mois d'inscription qui valident l'année : educ_years += 1
+  higher_education_years: 13     # 6 (élémentaire) + 4 (moyen) + 3 (secondaire) : étudiant ensuite
+  max_years: 20                  # années d'études validées au plus (ODD v1.0 §2.2)
+
 retirement:
   formal_age: 60                 # âge légal, régime général [À VÉRIFIER] (ODD §6)
   pension_rate: 0.5              # τ_pens — DIRECT attendu ; provisoire
@@ -65,7 +73,7 @@ prices:
 housing_cost: 69725              # F_house, logement et énergie, FCFA/mois
 
 public_inkind:                   # Cg, consommation publique en nature (SM14, J78), FCFA/mois
-  education_by_age: [[6, 8430], [12, 8825], [19, 101283]]   # par élève inscrit : primaire, moyen et secondaire, supérieur
+  education_by_years: [[0, 8430], [6, 8825], [13, 101283]]   # par élève inscrit, selon les années validées : primaire, moyen et secondaire, supérieur
   health_per_capita: 752         # santé publique, même montant pour chacun
 
 finance:                         # SM11 (coussin), SM12 ; taux mensuels — ⚑ provisoires (J36)
@@ -82,9 +90,9 @@ finance:                         # SM11 (coussin), SM12 ; taux mensuels — ⚑ 
 poverty_line_per_capita_annual: 333440   # seuil national par tête (P6, J2)
 
 provenance_by_path:
-  public_inkind.education_by_age:
+  public_inkind.education_by_years:
     provenance: DIRECT
-    source: "Banque mondiale, WDI, dépense publique par élève en % du PIB par habitant, 2018 (SE.XPD.PRIM.PC.ZS 10,90 ; SE.XPD.SECO.PC.ZS 11,42, moyen et secondaire réunis ; SE.XPD.TERT.PC.ZS 131,01) × PIB par habitant 2018 en FCFA courants (NY.GDP.PCAP.CN 927 684), mensualisée ; niveau déduit de l'âge (6–11, 12–18, 19 ans et plus) ; conversion à vérifier contre une source en FCFA (RESEN) — docs/sources/SOURCES_T105_TVA_CG.md, J78"
+    source: "Banque mondiale, WDI, dépense publique par élève en % du PIB par habitant, 2018 (SE.XPD.PRIM.PC.ZS 10,90 ; SE.XPD.SECO.PC.ZS 11,42, moyen et secondaire réunis ; SE.XPD.TERT.PC.ZS 131,01) × PIB par habitant 2018 en FCFA courants (NY.GDP.PCAP.CN 927 684), mensualisée ; niveau selon les années d'études validées (moins de 6, 6 à 12, 13 et plus ; J87, au lieu de l'âge, J78) ; conversion à vérifier contre une source en FCFA (RESEN) — docs/sources/SOURCES_T105_TVA_CG.md, J78"
   public_inkind.health_per_capita:
     provenance: DIRECT
     source: "OMS GHED via Banque mondiale, WDI SH.XPD.GHED.PC.CD : dépense publique intérieure de santé par habitant, 16,25322 USD courants en 2018 × taux de change officiel 2018 (PA.NUS.FCRF, 555,446 FCFA par USD) = 9 027,79 FCFA par an, soit 752 FCFA par mois ; uniforme par tête (simplification, J78) — docs/sources/SOURCES_T105_TVA_CG.md"
@@ -139,3 +147,21 @@ provenance_by_path:
   time_use.student_decision_age:
     provenance: FIX_LIT
     source: "ODD v1.0 SM6 : l'étudiant décide de son usage du temps à partir de 18 ans"
+  schooling.opening_month:
+    provenance: FIX_LIT
+    source: "décret n° 2023-1928 du 14 septembre 2023, JO n° 7665, art. 1er, p. 1185 (année 2023/2024 : du 2 octobre au 31 juillet) ; ODD v1.0 Q-H ; docs/sources/SOURCES_T108_ECOLE.md"
+  schooling.first_age:
+    provenance: FIX_LIT
+    source: "décret n° 79-1165 du 20 décembre 1979, JO n° 4753, art. 2, p. 225 (six ans révolus au 31 décembre de l'année d'inscription) ; ici six ans révolus à la rentrée, comme l'ODD v1.0 SM1 (simplification, J87) ; docs/sources/SOURCES_T108_ECOLE.md"
+  schooling.last_age:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM10 : décision d'inscription de chaque membre de 6 à 25 ans ; hypothèse du modèle, aucune source externe (J87)"
+  schooling.validation_months:
+    provenance: FIX_LIT
+    source: "ODD v1.0 SM11 : inscrit 10 mois de l'année scolaire ; d'octobre à juillet (calcul d'après le décret n° 2023-1928, art. 1er)"
+  schooling.max_years:
+    provenance: FIX_LIT
+    source: "ODD v1.0 §2.2 : educ_years de 0 à 20 ; borne du modèle, aucune source externe (J87)"
+  schooling.higher_education_years:
+    provenance: FIX_LIT
+    source: "6 + 4 + 3 = 13 classes jusqu'au baccalauréat (calcul) : décrets n° 79-1165 (JO n° 4753, p. 225), n° 72-863 (JO n° 4274, p. 279) et n° 72-864 (même JO, pp. 298-299) ; ANSD, SES 2019, chap. II, p. 43, note 5 ; docs/sources/SOURCES_T108_ECOLE.md"

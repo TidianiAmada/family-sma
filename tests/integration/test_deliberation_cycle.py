@@ -32,12 +32,14 @@ from family_abm.nta.invariants import InvariantChecker
 from family_abm.protocol.actions import Refusal, RefusalCode
 from family_abm.protocol.plans import Plan
 from family_abm.world import executor
+from family_abm.world.schooling import SchoolCalendar
 
 SUBPHASES = [
     DecisionDomain.TIME_USE,
     DecisionDomain.DEMAND,
     DecisionDomain.CARE,
     DecisionDomain.ALLOCATION,
+    DecisionDomain.ENROLLMENT,
 ]
 
 
@@ -100,6 +102,31 @@ def test_a_resolver_receives_each_subphase_in_one_call(baseline_config: Simulati
         assert [r.household_id for r in call] == sorted(r.household_id for r in call)
         assert all(r.situation.domain is r.key.domain for r in call)
         assert all(r.situation.member == r.key.member for r in call)
+
+
+def test_the_enrolments_of_all_households_come_in_one_call(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Le mois qui précède la rentrée, un seul appel porte les inscriptions des deux foyers,
+    après celui des allocations : foyers, puis membres concernés du foyer (J87)."""
+    resolver = _Resolver()
+    model = _two_households(baseline_config, resolver=resolver)
+    decides = SchoolCalendar.from_config(baseline_config).decides
+    while not decides(model.step_index):
+        model.step()
+        assert {DecisionDomain.ENROLLMENT} not in _domains(resolver.calls)
+        resolver.calls.clear()
+    model.step()
+    assert _domains(resolver.calls)[-2:] == [
+        {DecisionDomain.ALLOCATION},
+        {DecisionDomain.ENROLLMENT},
+    ]
+    requests = resolver.calls[-1]
+    heads = {h.household_id: h.state.head_id for h in model.households}
+    assert {r.household_id for r in requests} == set(heads)
+    assert [r.key.member for r in requests] == sorted(r.key.member for r in requests)
+    assert all(r.key.decider == heads[r.household_id] for r in requests)
+    assert all(r.situation.member == r.key.member for r in requests)
 
 
 def test_a_subphase_without_deliberation_does_not_call_the_resolver(

@@ -44,8 +44,8 @@ class TraceCollector:
 @dataclass(frozen=True, slots=True)
 class AdoptedPlan:
     """Plan adopté au pas par un membre dans un domaine, pour un membre concerné (lui-même,
-    sauf pour les soins d'un mineur, J80), avec les déclencheurs détectés qui l'ont fait
-    délibérer (``StandingPlan``, J71 (5))."""
+    sauf pour les soins d'un mineur, J80, et l'inscription, J87), avec les déclencheurs
+    détectés qui l'ont fait délibérer (``StandingPlan``, J71 (5))."""
 
     household_id: HouseholdId
     person_id: PersonId  # le décideur

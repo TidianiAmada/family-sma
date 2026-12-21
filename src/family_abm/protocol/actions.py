@@ -15,7 +15,9 @@ du foyer.
   lui ouvre (ODD v1.0 SM6 ; J79). Les heures et le salaire de l'option sont lus par le monde ;
 - ``care`` (domaine « recours aux soins ») : se soigner ou reporter, pour un membre malade, par
   lui-même s'il est majeur, par le chef sinon (ODD v1.0 SM6 ; J80). Les montants de la demande
-  qui en résultent sont lus par le monde.
+  qui en résultent sont lus par le monde ;
+- ``enrollment`` (domaine « inscription ») : inscrire ou non un membre à la rentrée suivante,
+  par le chef (ODD v1.0 SM10 ; J87). Les frais sont lus par le monde.
 
 Le schéma JSON exporté (``action_json_schema``) est structurel : ni titre ni description,
 puisqu'il vient de ``src/`` (règle dure 3) ; le sens des champs, pour le modèle de langage,
@@ -65,6 +67,15 @@ class CareOption(StrEnum):
 
     SEEK = "seek"  # se soigner : soins demandés, dans la part vitale
     POSTPONE = "postpone"  # reporter : SANTÉ à la routine, hors de la part vitale
+
+
+class EnrollmentOption(StrEnum):
+    """Option d'inscription scolaire d'un membre pour la rentrée suivante (ODD v1.0 SM10 ; v2
+    SM6.1 ; J87). Renouveler une inscription est « inscrire » ; ne pas la renouveler met fin aux
+    études à la rentrée."""
+
+    ENROLL = "enroll"
+    NOT_ENROLL = "not_enroll"
 
 
 class ActionModel(BaseModel):
@@ -192,7 +203,19 @@ class CareAction(DomainAction):
     option: CareOption
 
 
-AnyAction = DemandAction | AllocationAction | TimeUseAction | CareAction
+class EnrollmentAction(DomainAction):
+    """Inscription scolaire d'un membre (fin du TEMPS 2 du mois qui précède la rentrée) :
+    décidée par le chef, membre par membre ; l'exécuteur refuse un membre qui n'est pas
+    concerné ou un émetteur qui n'est pas le chef (ODD v2 SM6.1, SM6.2 ; J87)."""
+
+    domain: ClassVar[DecisionDomain] = DecisionDomain.ENROLLMENT
+
+    kind: Literal["enrollment"]
+    member: MemberRef
+    option: EnrollmentOption
+
+
+AnyAction = DemandAction | AllocationAction | TimeUseAction | CareAction | EnrollmentAction
 """Une action, quel que soit son domaine ; seule liste des types d'action, que ``Action`` et
 ``ACTION_TYPES`` reprennent."""
 
@@ -222,6 +245,7 @@ class RefusalCode(StrEnum):
     ABOVE_DEMAND = "above_demand"  # niveau accordé au-dessus du niveau demandé
     OPTION_UNAVAILABLE = "option_unavailable"  # option d'usage du temps fermée au membre
     NOT_SICK = "not_sick"  # soins décidés pour un membre qui n'est pas perçu malade
+    NOT_ELIGIBLE = "not_eligible"  # inscription décidée pour un membre non concerné
 
 
 class Refusal(BaseModel):
@@ -230,8 +254,9 @@ class Refusal(BaseModel):
     (SM18 ; règle dure 3).
 
     Membres en cause : pour ``not_authorized``, l'émetteur dans l'usage du temps et
-    l'allocation, mais le malade dans les soins, domaine ouvert au chef pour les mineurs
-    seulement ; pour les autres motifs, les membres que le motif désigne (J80)."""
+    l'allocation, mais le malade dans les soins et le membre à inscrire dans l'inscription,
+    domaines où la décision porte sur un membre ; pour les autres motifs, les membres que le
+    motif désigne (J80, J87)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 

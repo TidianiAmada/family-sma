@@ -33,7 +33,7 @@ from family_abm.protocol.actions import AllocationAction
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world import executor, finance, needs, projection
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
-from family_abm.world.allocation import FinancialConditions, HouseholdFinances
+from family_abm.world.allocation import AllocatedMonth, FinancialConditions, HouseholdFinances
 from family_abm.world.perception import AllocationView, Percept, RequestView
 
 ZERO = Decimal(0)
@@ -205,6 +205,9 @@ def _execute_allocation(
         ratio = float(allocation.granted(request.person_id) / demanded) if demanded > 0 else 1.0
         household.member(request.person_id).needs.ration_ratio = ratio
     household.allocation = allocation
+    household.allocated = AllocatedMonth(
+        action.structure, outcome.targets, finances, housing, conditions.params
+    )
     state.arrears = month.arrears
 
 

@@ -6,7 +6,9 @@ l'option ; le revenu en est acquis au TEMPS 3) ; la demande de chaque membre au 
 montants, sans écriture (``execute_demand``), puis la décision de soins de chaque malade en sa
 demande, sans écriture (``execute_care`` : contrôle et refus motivés, J80) ; l'allocation du
 chef au TEMPS 2 en écritures (``execute_allocate`` : contrôle et refus motivés, cibles, calcul,
-écritures, dans cet ordre et en un seul appel) ; la consommation des demandes au TEMPS 3. Il
+écritures, dans cet ordre et en un seul appel), puis, le mois qui précède la rentrée, ses
+décisions d'inscription, sans écriture (``execute_enrollment``, J87) ; la consommation des
+demandes au TEMPS 3. Il
 passe aussi les écritures des processus du monde, dont les montants viennent de leurs
 sous-modèles : stocks initiaux (§5.1), revenu du travail acquis puis encaissé (SM2, §3.3),
 pensions et transferts reçus (SM2), revenu des actifs, intérêts et coussin (SM9). Aucun autre
@@ -21,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
 
-from family_abm.config.schemas import EconomicParams, Finance, Needs
+from family_abm.config.schemas import EconomicParams, Finance, Needs, Schooling
 from family_abm.core.errors import AllocationError, LedgerError
 from family_abm.core.types import MONEY_QUANTUM, HouseholdId, Money, NeedKind, PersonId, Step, q
 from family_abm.protocol.actions import (
@@ -29,6 +31,8 @@ from family_abm.protocol.actions import (
     CareAction,
     DemandAction,
     DemandLevel,
+    EnrollmentAction,
+    EnrollmentOption,
     Refusal,
     RefusalCode,
     TimeUseAction,
@@ -54,6 +58,7 @@ from family_abm.world.environment import (
 )
 from family_abm.world.finance import owed
 from family_abm.world.ledger import Ledger
+from family_abm.world.schooling import SchoolRecord, is_eligible
 
 ZERO = Decimal(0)
 FINANCE = AccountId(AccountKind.FINANCE, None)
@@ -566,6 +571,7 @@ class AllocationOutcome:
 
     refusals: tuple[Refusal, ...]
     month: MonthAllocation | None
+    targets: tuple[MemberDemand, ...] = ()  # cibles des niveaux accordés, si elle est acceptée
 
 
 def execute_allocate(
@@ -603,7 +609,7 @@ def execute_allocate(
     targets = allocation_targets(action, bases, needs)
     month = allocate_month(action.structure, targets, finances, housing=housing, params=params)
     _write_allocation(ledger, step, household_id, month, members)
-    return AllocationOutcome((), month)
+    return AllocationOutcome((), month, targets)
 
 
 def _write_allocation(
@@ -649,6 +655,66 @@ def _write_allocation(
             initiator=household_id,
         )
     household_move(ledger, step, household_id, FlowCategory.SAVING_DEPOSIT, plan.savings)
+
+
+# --- fin du TEMPS 2, le mois qui précède la rentrée : l'action « enrollment » (SM6.1 ; J87)
+
+
+@dataclass(frozen=True, slots=True)
+class EnrollmentExecution:
+    """Résultat de l'action ``enrollment`` : ses refus, ou l'inscription décidée."""
+
+    refusals: tuple[Refusal, ...]
+    enrolls: bool | None  # None si l'action est refusée
+
+
+def execute_enrollment(
+    action: EnrollmentAction,
+    *,
+    emitter: PersonId,
+    head_id: PersonId,
+    records: Sequence[SchoolRecord],
+    params: Schooling,
+) -> EnrollmentExecution:
+    """Contrôle la décision d'inscription d'un membre et la rend, sans écriture : elle prend
+    effet à la rentrée, et les frais sont demandés puis consommés comme tout besoin (SM4).
+
+    Parameters
+    ----------
+    action
+        Décision (``enroll`` ou ``not_enroll``) pour le membre ``action.member``.
+    emitter
+        Le décideur.
+    head_id
+        Chef de ménage, seul à décider des inscriptions (v1.0 SM10).
+    records
+        Situation de chaque membre du foyer à la rentrée suivante.
+    params
+        ``economic_params.schooling`` : âges.
+
+    Returns
+    -------
+    EnrollmentExecution
+        Refus, dans cet ordre et au premier qui s'applique, nommant le membre à inscrire :
+        ``member_unknown`` (hors du foyer), ``not_eligible`` (membre non concerné,
+        ``schooling.is_eligible``), ``not_authorized`` (émetteur autre que le chef). Sinon,
+        l'inscription décidée.
+
+    Référence : ODD v2 SM6.1, SM6.2 ; J87.
+    """
+
+    def refused(code: RefusalCode) -> EnrollmentExecution:
+        refusal = Refusal(domain=action.domain, code=code, members=(action.member,))
+        return EnrollmentExecution((refusal,), None)
+
+    record = next((r for r in records if r.person_id == action.member), None)
+    if record is None:
+        return refused(RefusalCode.MEMBER_UNKNOWN)
+    if not is_eligible(record, params):
+        return refused(RefusalCode.NOT_ELIGIBLE)
+    if emitter != head_id:
+        return refused(RefusalCode.NOT_AUTHORIZED)
+    return EnrollmentExecution((), action.option is EnrollmentOption.ENROLL)
 
 
 # --- TEMPS 3 : consommation des demandes, bourse, dette d'études

@@ -129,6 +129,35 @@
       ],
       "type": "object"
     },
+    "EnrollmentAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "enrollment",
+          "type": "string"
+        },
+        "member": {
+          "pattern": "^h[0-9]{4,}-p[0-9]+$",
+          "type": "string"
+        },
+        "option": {
+          "$ref": "#/$defs/EnrollmentOption"
+        }
+      },
+      "required": [
+        "kind",
+        "member",
+        "option"
+      ],
+      "type": "object"
+    },
+    "EnrollmentOption": {
+      "enum": [
+        "enroll",
+        "not_enroll"
+      ],
+      "type": "string"
+    },
     "MemberGrant": {
       "additionalProperties": false,
       "properties": {
@@ -243,6 +272,9 @@
         },
         {
           "$ref": "#/$defs/CareAction"
+        },
+        {
+          "$ref": "#/$defs/EnrollmentAction"
         }
       ]
     }

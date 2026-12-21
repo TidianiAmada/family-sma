@@ -319,6 +319,8 @@ forbidden_modules = [
     "family_abm.world.needs",
     "family_abm.world.health",
     "family_abm.world.perception",
+    "family_abm.world.projection",
+    "family_abm.world.schooling",
     "family_abm.world.triggers",
     "family_abm.world.finance",
 ]

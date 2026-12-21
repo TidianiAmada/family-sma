@@ -21,9 +21,9 @@ s'obtient que par la recherche (``p_find``).
 La consommation publique en nature ``Cg`` (J78) comprend des services consommés par la
 personne au pas, financés par l'État, aux prix du pas :
 
-- **éducation** : coût public par élève inscrit, selon le niveau déduit de l'âge (primaire,
-  moyen et secondaire, supérieur ; paliers de ``public_inkind.education_by_age``) ; rien hors
-  inscription ;
+- **éducation** : coût public par élève inscrit, selon le niveau déduit des années d'études
+  validées (J87 ; primaire, moyen et secondaire, supérieur ; paliers de
+  ``public_inkind.education_by_years``) ; rien hors inscription ;
 - **santé** : même montant pour chacun (``public_inkind.health_per_capita``), simplification
   déclarée : le manuel ONU de 2013 répartit de préférence la santé publique selon un
   indicateur d'utilisation par âge.
@@ -187,26 +187,27 @@ def price_index(params: EconomicParams) -> float:
 
 
 def public_inkind(
-    age_years: float, *, enrolled: bool, params: PublicInKind, price_index: float
+    *, enrolled: bool, educ_years: float, params: PublicInKind, price_index: float
 ) -> dict[NeedKind, Money]:
-    """``Cg`` de la personne au pas, par besoin, aux prix du pas (SM14, J78).
+    """``Cg`` de la personne au pas, par besoin, aux prix du pas (SM14, J78, J87).
 
     Paramètres
     ----------
-    age_years : âge au pas, en années.
     enrolled : inscription scolaire au pas ; sans elle, pas de clé ``EDUCATION``.
+    educ_years : années d'études validées ; elles donnent le niveau, donc le coût public par
+        élève (choix de l'auteur, J87, au lieu de l'âge).
     params : barème ``public_inkind`` (FCFA par mois, aux prix de base).
     price_index : ``P_t`` (sans unité).
 
     Retourne
     --------
     Montants en FCFA quantifiés au centime : ``HEALTH`` toujours, ``EDUCATION`` pour un inscrit
-    seulement (nul avant le premier palier d'âge).
+    seulement.
     """
     price = Decimal(repr(price_index))
     values = {NeedKind.HEALTH: params.health_per_capita}
     if enrolled:
-        values[NeedKind.EDUCATION] = step_lookup(params.education_by_age, age_years)
+        values[NeedKind.EDUCATION] = step_lookup(params.education_by_years, educ_years)
     return {kind: q(Decimal(repr(value)) * price) for kind, value in values.items()}
 
 

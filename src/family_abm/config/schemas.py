@@ -29,6 +29,7 @@ from family_abm.config.base import (
 )
 from family_abm.config.nta import NTAConventions
 from family_abm.core.types import (
+    MONTHS_PER_YEAR,
     DecisionDomain,
     DeliberationRegime,
     RoleLabel,
@@ -537,12 +538,13 @@ class PublicInKind(ConfigModel):
     """Consommation publique en nature ``Cg`` (ODD v1.0 SM14, J78) : services publics
     d'éducation et de santé consommés par la personne, FCFA/mois aux prix de base."""
 
-    education_by_age: Table  # coût public par élève inscrit, par paliers d'âge (niveau selon l'âge)
+    # coût public par élève inscrit, par paliers d'années d'études validées (niveau, J87)
+    education_by_years: Table
     health_per_capita: Amount  # santé publique, même montant pour chacun
 
     @model_validator(mode="after")
     def _table(self) -> Self:
-        checked_table(self.education_by_age, "public_inkind.education_by_age")
+        checked_table(self.education_by_years, "public_inkind.education_by_years", start=0)
         return self
 
 
@@ -591,10 +593,32 @@ class TimeUse(ConfigModel):
     student_decision_age: Age  # un étudiant décide de son usage du temps à partir de cet âge
 
 
+Month = Annotated[int, Field(ge=1, le=MONTHS_PER_YEAR)]
+"""Mois civil : 1 = janvier, 12 = décembre."""
+
+
+class Schooling(ConfigModel):
+    """Scolarité (ODD v1.0 SM1, SM10, SM11 ; v2 SM6.1, SM6.2 ; J87) : faits du monde."""
+
+    opening_month: Month  # mois de la rentrée (Q-H)
+    first_age: int = Field(ge=0)  # âge révolu à la rentrée à partir duquel on peut être inscrit
+    last_age: int = Field(ge=0)  # dernier âge révolu à la rentrée où l'on peut l'être
+    validation_months: int = Field(ge=1, le=MONTHS_PER_YEAR)  # inscription qui valide l'année
+    higher_education_years: float = Field(gt=0.0, le=MAX_EDUC_YEARS)  # étudiant dès ce niveau
+    max_years: float = Field(gt=0.0, le=MAX_EDUC_YEARS)  # années validées au plus
+
+    @model_validator(mode="after")
+    def _ordered_ages(self) -> Self:
+        if self.first_age > self.last_age:
+            raise ValueError(f"schooling : first_age {self.first_age} > last_age {self.last_age}")
+        return self
+
+
 class EconomicParams(ConfigModel):
     earnings: Earnings
     labour: Labour
     time_use: TimeUse  # usage du temps (SM6, J79)
+    schooling: Schooling  # rentrée, inscription, année validée (SM10, SM11 ; J87)
     retirement: Retirement
     health: HealthParams
     remittances: Remittances
@@ -604,6 +628,19 @@ class EconomicParams(ConfigModel):
     finance: Finance
     poverty_line_per_capita_annual: Amount  # seuil national par tête (P6, J2)
     provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _one_threshold_of_higher_education(self) -> Self:
+        """L'étudiant est au coût public du supérieur, l'élève à celui des niveaux d'avant : le
+        seuil du statut est un palier du barème de ``Cg`` (J87)."""
+        threshold = self.schooling.higher_education_years
+        steps = [years for years, _ in self.public_inkind.education_by_years]
+        if threshold not in steps:
+            raise ValueError(
+                f"schooling.higher_education_years ({threshold}) n'est pas un palier de"
+                f" public_inkind.education_by_years {steps}"
+            )
+        return self
 
 
 # --- needs.yaml (ODD SM4)
@@ -633,7 +670,7 @@ class Needs(ConfigModel):
     @model_validator(mode="after")
     def _tables(self) -> Self:
         checked_table(self.health_routine_by_age, "health_routine_by_age")
-        checked_table(self.education_cost_by_years, "education_cost_by_years")
+        checked_table(self.education_cost_by_years, "education_cost_by_years", start=0)
         if self.old_age < self.adult_age:
             raise ValueError("needs : old_age < adult_age (échelle d'équivalence discontinue)")
         return self
@@ -646,6 +683,7 @@ class SimulationConfig(ConfigModel):
     """Configuration résolue d'un run : clés de ``simulation.yaml`` + espaces de noms."""
 
     model: ModelSettings
+    start_month: Month  # mois civil du pas 0 (calendrier scolaire, J87)
     horizon_months: int = Field(ge=1)
     seed: int = Field(ge=0)
     demography: DemographySettings
@@ -674,6 +712,23 @@ class SimulationConfig(ConfigModel):
                 f"régime on_trigger : reconsideration_period actif depuis {active_since},"
                 f" inactif en {self.model.version}"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _studies_match_validated_years(self) -> Self:
+        """À t = 0, qui étudie a le statut de son niveau : étudiant à partir de
+        ``higher_education_years`` années validées, élève avant. Sinon, la première rentrée
+        changerait ce statut, et ôterait son emploi à un étudiant-travailleur, sans événement
+        (J87)."""
+        threshold = self.economic_params.schooling.higher_education_years
+        higher = {Status.STUDENT: True, Status.STUDENT_WORKER: True, Status.PUPIL: False}
+        for member in self.household.stylized.members:
+            expected = higher.get(member.status)
+            if expected is not None and expected != (member.educ_years >= threshold):
+                raise ValueError(
+                    f"{member.key} : statut {member.status} avec {member.educ_years} années"
+                    f" validées (supérieur à partir de {threshold})"
+                )
         return self
 
     @model_validator(mode="after")

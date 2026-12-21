@@ -1,5 +1,6 @@
 # Registre des paramètres (traitement ODD §0 : FIXÉ · DIRECT · CALIBRÉ · EXPLORÉ).
-# Les paramètres du lot L4b (usage du temps, soins) s'ajoutent avec leurs fichiers. Les
+# Les paramètres du lot L4b (usage du temps, soins, scolarité) s'ajoutent avec leurs fichiers ;
+# ceux de la scolarité (calendrier, âges, niveaux) sont institutionnels et fixés (J87). Les
 # paramètres DIRECT (EHCVM) entrent au registre avec leur source et leur intervalle (J36) ;
 # les bornes des paramètres des lots L3 et L4a sont provisoires ⚑, à fixer avec le
 # plan E-SA. Pour un calendrier de maturation, scale_bounds est un facteur

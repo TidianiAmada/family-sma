@@ -17,12 +17,11 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
-from tests.conftest import DELIBERATIONS_PER_STEP, without_care
 
 from family_abm.agents.household import PlanKey
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import DecisionError
-from family_abm.core.types import DeliberationRegime, make_run_id
+from family_abm.core.types import DecisionDomain, DeliberationRegime, make_run_id
 from family_abm.io.parquet import RunWriter, to_json
 from family_abm.minds.mind import Mind, Situation
 from family_abm.model import family_model
@@ -67,13 +66,16 @@ def monthly(
 def test_every_step_hands_over_its_traces_and_adopted_plans(
     monthly: tuple[FamilyModel, list[StepTraces], Path],
 ) -> None:
-    """Régime ``monthly`` : à chaque pas, trois usages du temps, six demandes, une allocation
-    et une décision de soins par malade, autant de plans."""
+    """Régime ``monthly`` : à chaque pas, une trace et un plan par décision consultée, dont six
+    demandes et une allocation."""
     _, seen, _ = monthly
     assert [s.step for s in seen] == list(range(STEPS))
     for collected in seen:
         assert len(collected.traces) == len(collected.plans)
-        assert len(without_care(list(collected.traces))) == DELIBERATIONS_PER_STEP
+        assert len(collected.traces) == len(collected.consultations)
+        domains = [t.domain for t in collected.traces]
+        assert domains.count(DecisionDomain.DEMAND) == 6
+        assert domains.count(DecisionDomain.ALLOCATION) == 1
         assert {t.step for t in collected.traces} == {collected.step}
         assert {p.adopted_at for p in collected.plans} == {collected.step}
         assert {(t.person_id, t.domain, t.member) for t in collected.traces} == {
@@ -88,7 +90,6 @@ def test_the_tables_hold_what_the_model_handed_over(
     traces = [t for s in seen for t in s.traces]
     table = pq.read_table(out / "mind_traces.parquet").to_pylist()
     assert len(table) == len(traces)
-    assert len(without_care(traces)) == STEPS * DELIBERATIONS_PER_STEP
     for row, trace in zip(table, traces, strict=True):
         assert row["run_id"] == model.run_id
         assert (row["step"], row["person_id"], row["domain"], row["member"], row["mind"]) == (
@@ -126,8 +127,8 @@ def test_on_trigger_a_plan_row_per_deliberation(
         assert sorted((t.person_id, t.domain, t.member) for t in collected.traces) == sorted(
             (p.person_id, p.domain, p.member) for p in collected.plans
         )
-    total = sum(len(without_care(list(s.traces))) for s in seen)
-    assert 0 < total < STEPS * DELIBERATIONS_PER_STEP  # des plans restent en vigueur
+    deliberated = sum(len(s.traces) for s in seen)
+    assert 0 < deliberated < sum(len(s.consultations) for s in seen)  # des plans restent en vigueur
 
 
 def test_a_writer_holding_one_table_writes_only_that_one(

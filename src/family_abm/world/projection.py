@@ -1,5 +1,6 @@
-"""Projection des options de référence de l'allocation (ODD v2 SM6.2, SM13 ; v1.0 SM10 ; J53,
-J85).
+"""Projections du monde remises au chef : options de référence de l'allocation, et part des
+frais de scolarité que l'allocation du mois couvrirait (ODD v2 SM6.2, SM13 ; v1.0 SM10 ; J53,
+J85, J87).
 
 Le monde rejoue chaque option de référence (``household.allocation.reference_options``) sur
 l'horizon du chef, sous des anticipations naïves, par le calcul même que l'exécuteur écrit
@@ -10,12 +11,15 @@ cet ordre) ; il en tire les grandeurs que lisent les critères C1 à C5
 témoin ni ``LLMMind`` ne rejouent le calcul du monde. Les seuils des critères n'interviennent
 pas ici : ce sont des préférences de l'esprit (J72 (4)).
 
+Pour l'inscription, il rejoue l'allocation que le chef vient de choisir, comme si les membres
+concernés par la rentrée, et eux seuls, demandaient leurs frais (``education_coverage``).
+
 Fonctions pures, sans tirage et sans écriture.
 """
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from types import MappingProxyType
 
@@ -23,9 +27,11 @@ from family_abm.config.schemas import ReferenceOption
 from family_abm.core.types import Money, NeedKind, PersonId, q
 from family_abm.protocol.actions import ProrataStructure, TieredStructure
 from family_abm.world.allocation import (
+    AllocatedMonth,
     AllocationPlan,
     FinancialConditions,
     HouseholdFinances,
+    MemberDemand,
     Tiers,
     allocate_month,
     tiers,
@@ -135,6 +141,53 @@ def option_outlooks(
                 for outcome in project(option.structure, prepared, view, conditions, months)
             )
     return tuple(OptionOutlook(o.id, o.structure, projected[o.structure]) for o in options)
+
+
+def education_coverage(
+    month: AllocatedMonth, costs: Mapping[PersonId, Money]
+) -> dict[PersonId, float]:
+    """Part des frais de scolarité de chaque membre concerné que l'allocation du mois
+    couvrirait à la rentrée : « le coût passe dans le palier éducation du gabarit » (v1.0 SM10).
+
+    Parameters
+    ----------
+    month
+        Allocation exécutée au pas : structure, cibles, finances d'avant l'exécution.
+    costs
+        Frais mensuels à la rentrée de chaque membre concerné (FCFA/mois).
+
+    Returns
+    -------
+    dict[PersonId, float]
+        Pour chaque membre de ``costs``, dans le même ordre, frais accordés / frais ∈ [0, 1],
+        1 si les frais sont nuls. Le mois est rejoué par le calcul même de l'exécution
+        (``allocate_month``) avec ces frais pour seule demande d'éducation : la priorité scolaire
+        et l'emprunt de la structure jouent, et les membres concernés se disputent les mêmes
+        ressources.
+
+    Référence : ODD v2 SM13 ; choix de l'auteur, J87 (4).
+    """
+    demands = [_with_education(target, costs.get(target.person_id)) for target in month.targets]
+    plan = allocate_month(
+        month.structure, demands, month.finances, housing=month.housing, params=month.params
+    ).plan
+    return {
+        person_id: (
+            float(plan.grants.get(person_id, {}).get(NeedKind.EDUCATION, ZERO) / cost)
+            if cost > 0
+            else 1.0
+        )
+        for person_id, cost in costs.items()
+    }
+
+
+def _with_education(target: MemberDemand, cost: Money | None) -> MemberDemand:
+    """La cible du membre avec ``cost`` pour frais d'éducation, sans éducation si None."""
+    amounts = dict(target.amounts)
+    amounts.pop(NeedKind.EDUCATION, None)
+    if cost is not None:
+        amounts[NeedKind.EDUCATION] = cost
+    return replace(target, amounts=MappingProxyType(amounts))
 
 
 def _vital_coverage(

@@ -1,8 +1,8 @@
 """Cycle de délibération d'une sous-phase de décision : détection, résolution, adoption
 (ODD v2 SM6.3, §3.2 ; J71, J81 ; T-128, J84).
 
-Chaque sous-phase (usage du temps, demande, puis soins au TEMPS 1.5 ; allocation au TEMPS 2)
-se déroule en trois temps, tous foyers confondus :
+Chaque sous-phase (usage du temps, demande, puis soins au TEMPS 1.5 ; allocation, puis, une fois
+par an, inscription au TEMPS 2 ; J87) se déroule en trois temps, tous foyers confondus :
 
 1. **Détection** : foyer par foyer, puis point de décision par point de décision dans l'ordre du
    foyer (``agents.household.DecisionPoint``), le monde détecte les déclencheurs

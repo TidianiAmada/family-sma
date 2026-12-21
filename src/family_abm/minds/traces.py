@@ -36,7 +36,7 @@ class MindTrace:
     step: Step
     person_id: PersonId  # le délibérant
     domain: DecisionDomain
-    member: PersonId  # membre concerné : le délibérant, sauf pour les soins d'un mineur (J80)
+    member: PersonId  # membre concerné : le délibérant, le soigné (J80) ou l'inscrit (J87)
     mind_kind: MindKind  # colonne ``mind`` de la table
     label: str  # option retenue : niveau, option de référence, ou résumé du plan
     reason: str  # pourquoi cette option : pour le témoin, « threshold » ou « fallback »

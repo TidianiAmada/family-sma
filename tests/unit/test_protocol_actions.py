@@ -42,6 +42,8 @@ from family_abm.protocol.actions import (
     DomainAction,
     EducationInRemainder,
     EducationOwnTier,
+    EnrollmentAction,
+    EnrollmentOption,
     MemberGrant,
     ProrataStructure,
     TieredStructure,
@@ -59,6 +61,7 @@ PRIORITIES: tuple[EducationPriority, ...] = get_args(EducationPriority)
 DEMAND = {"kind": "demand", "food": "norm", "other": "sub"}
 TIME_USE = {"kind": "time_use", "option": "subsistence"}
 CARE = {"kind": "care", "member": "h0000-p4", "option": "postpone"}
+ENROLLMENT = {"kind": "enrollment", "member": "h0000-p4", "option": "not_enroll"}
 ALLOCATE = {
     "kind": "allocate",
     "granted": [
@@ -103,6 +106,14 @@ def test_care_action_is_read_from_json() -> None:
     action = parse_action(json.dumps(CARE))
     assert action == CareAction(kind="care", member="h0000-p4", option=CareOption.POSTPONE)
     assert action.domain is DecisionDomain.CARE
+
+
+def test_enrollment_action_is_read_from_json() -> None:
+    action = parse_action(json.dumps(ENROLLMENT))
+    assert action == EnrollmentAction(
+        kind="enrollment", member="h0000-p4", option=EnrollmentOption.NOT_ENROLL
+    )
+    assert action.domain is DecisionDomain.ENROLLMENT
 
 
 def test_allocation_action_is_read_from_json() -> None:
@@ -164,6 +175,9 @@ INVALID = {
     "malade mal formé": _with(CARE, ("member",), "père"),
     "option de soins inconnue": _with(CARE, ("option",), "pray"),
     "montant des soins": _with(CARE, ("amount",), 40000),
+    "inscription sans membre": {"kind": "enrollment", "option": "enroll"},
+    "option d'inscription inconnue": _with(ENROLLMENT, ("option",), "madrasa"),
+    "frais d'inscription": _with(ENROLLMENT, ("cost",), 5045),
 }
 
 
@@ -337,6 +351,7 @@ def test_each_action_type_belongs_to_one_domain() -> None:
             DecisionDomain.ALLOCATION,
             DecisionDomain.TIME_USE,
             DecisionDomain.CARE,
+            DecisionDomain.ENROLLMENT,
         )
     ],
 )
@@ -395,6 +410,12 @@ actions = st.one_of(
         CareAction, kind=st.just("care"), member=member_ids, option=st.sampled_from(CareOption)
     ),
     st.builds(
+        EnrollmentAction,
+        kind=st.just("enrollment"),
+        member=member_ids,
+        option=st.sampled_from(EnrollmentOption),
+    ),
+    st.builds(
         AllocationAction,
         kind=st.just("allocate"),
         granted=st.lists(grants, min_size=1, max_size=8, unique_by=lambda g: g.member).map(tuple),
@@ -405,7 +426,7 @@ actions = st.one_of(
 
 @given(actions)
 def test_valid_actions_round_trip_and_conform_to_the_schema(
-    action: DemandAction | AllocationAction | TimeUseAction | CareAction,
+    action: DemandAction | AllocationAction | TimeUseAction | CareAction | EnrollmentAction,
 ) -> None:
     payload = action.model_dump_json()
     assert parse_action(payload) == action

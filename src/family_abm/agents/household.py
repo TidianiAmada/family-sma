@@ -4,7 +4,8 @@ Il exécute pour ses membres les étapes de l'environnement (chocs d'emploi et d
 encaissements, pension, transferts reçus), la perception, la santé, l'usage du temps, la
 demande et le recours aux soins du TEMPS 1, et le travail du TEMPS 3 ; les événements sont
 rendus à l'ordonnanceur (``MemberEvent``).
-Le budget (TEMPS 2, consommation et finance du TEMPS 3) est dans ``agents.budget``.
+Le budget (TEMPS 2, consommation et finance du TEMPS 3) est dans ``agents.budget``, la
+scolarité (rentrée, inscription) dans ``agents.schooling``.
 
 Le foyer porte les stocks ; la décision d'allocation est prise par l'esprit du chef de
 ménage (SM6.1). Le foyer dispose de ses propres flux aléatoires, dérivés de son indice : il
@@ -12,7 +13,8 @@ produit la même trajectoire seul ou en population.
 
 Le foyer n'écrit pas au Ledger : chaque écriture passe par l'exécuteur du monde
 (``world.executor``, T-112). Il tient le plan en vigueur de chaque membre dans chaque domaine,
-et pour les soins, de chaque décideur pour chaque malade (J80). Il n'appelle pas les esprits :
+et pour les soins et l'inscription, de chaque décideur pour chaque membre concerné (J80, J87).
+Il n'appelle pas les esprits :
 pour chaque sous-phase de décision, il prépare ses points de décision (``DecisionPoint`` :
 décideur, contexte, situation, exécution de l'action), que le cycle de délibération du modèle
 (``model/deliberation.py``) détecte, résout et adopte (ODD v2 SM6.3 ; J71, T-128, J84).
@@ -53,8 +55,14 @@ from family_abm.protocol.actions import (
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world import environment, executor, finance, health, needs
 from family_abm.world.accounts import AccountKind
-from family_abm.world.allocation import AllocationPlan, DemandBasis, DemandRecord, MemberDemand
-from family_abm.world.environment import Occupation, TimeUseOutcome
+from family_abm.world.allocation import (
+    AllocatedMonth,
+    AllocationPlan,
+    DemandBasis,
+    DemandRecord,
+    MemberDemand,
+)
+from family_abm.world.environment import Occupation
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.perception import HouseholdView, Percept
 from family_abm.world.triggers import MemberState, PlanContext, StandingPlan, TriggerSettings
@@ -71,7 +79,8 @@ type SituationOf = Callable[[tuple[Trigger, ...], Plan | None], Situation]
 
 class PlanKey(NamedTuple):
     """Clé d'un plan en vigueur : décideur, domaine, membre concerné. Le membre concerné est le
-    décideur lui-même, sauf pour les soins d'un mineur, décidés par le chef (J80)."""
+    décideur lui-même, sauf pour les soins d'un mineur (J80) et pour l'inscription (J87),
+    décidés par le chef."""
 
     decider: PersonId
     domain: DecisionDomain
@@ -89,7 +98,7 @@ class DecisionPoint[A: DomainAction]:
     ----------
     decider
         Le membre pour son usage du temps et sa demande, le malade majeur ou le chef pour les
-        soins, le chef pour l'allocation.
+        soins, le chef pour l'allocation et l'inscription.
     expected
         Type d'action du domaine.
     context
@@ -101,7 +110,8 @@ class DecisionPoint[A: DomainAction]:
     step
         Pas courant.
     member
-        Membre concerné : le décideur lui-même, ou le malade dont il décide les soins (J80).
+        Membre concerné : le décideur lui-même, le malade dont il décide les soins (J80), ou
+        celui qu'il inscrit ou non (J87).
     execute
         Remet l'action à l'exécuteur et applique l'issue à l'état du foyer ; lève
         ``DecisionError`` (ou ``AllocationError``) si l'action est refusée, ce qui arrête le
@@ -202,14 +212,12 @@ def occupation_of(person: PersonAgent) -> Occupation:
     return Occupation(econ.status, econ.sector, econ.hours, econ.subsistence)
 
 
-def _occupy(person: PersonAgent, outcome: TimeUseOutcome) -> None:
-    """Applique l'issue d'une option d'usage du temps à l'état économique du membre : statut,
-    secteur, heures, travail de subsistance et, pour un abandon, fin de l'inscription."""
-    econ, result = person.econ, outcome.occupation
-    econ.status, econ.sector = result.status, result.sector
-    econ.hours, econ.subsistence = result.hours, result.subsistence
-    if outcome.ends_enrollment:
-        econ.enrolled = False
+def occupy(person: PersonAgent, occupation: Occupation) -> None:
+    """Applique une occupation à l'état économique d'un membre : statut, secteur, heures,
+    travail de subsistance. L'inscription est réglée par l'appelant."""
+    econ = person.econ
+    econ.status, econ.sector = occupation.status, occupation.sector
+    econ.hours, econ.subsistence = occupation.hours, occupation.subsistence
 
 
 def _household_requirements(percepts: list[Percept]) -> Money:
@@ -253,6 +261,7 @@ class HouseholdAgent(mesa.Agent):
         # demandes du TEMPS 1.5 du pas courant, dans l'ordre des membres (SM6.1)
         self.requests: list[DemandRecord] = []
         self.allocation: AllocationPlan | None = None  # allocation calculée au TEMPS 2
+        self.allocated: AllocatedMonth | None = None  # ses entrées, rejouées pour l'inscription
         # plans compilés en vigueur, par décideur, domaine et membre concerné (§2.5, SM6.3)
         self.standing_plans: dict[PlanKey, StandingPlan] = {}
         ledger.subscribe(household_id, self._sync_caches)
@@ -321,8 +330,9 @@ class HouseholdAgent(mesa.Agent):
 
     def _employment_shock(self, person: PersonAgent, params: EconomicParams) -> list[MemberEvent]:
         """Transition d'emploi du mois. Un chômeur cherche un emploi, qu'il travaille ou non à
-        la subsistance, depuis sa dernière décision d'usage du temps (SM6 ; J79) ; un inactif
-        ne cherche pas. Embauché, il travaille à plein temps dans l'emploi trouvé ; l'emploi
+        la subsistance, depuis sa dernière décision d'usage du temps (SM6 ; J79) ou, sorti de
+        l'école ou arrivé à l'âge de travailler, depuis l'étape 0.1 (J87) ; un inactif ne cherche
+        pas. Embauché, il travaille à plein temps dans l'emploi trouvé ; l'emploi
         perdu, il ne travaille plus, jusqu'à sa décision d'usage du temps du pas."""
         econ = person.econ
         draws = person.streams["labour"].random(2)
@@ -384,8 +394,8 @@ class HouseholdAgent(mesa.Agent):
         membres, écrite par l'exécuteur (SM14, J78) ; aucun compte du foyer n'est touché."""
         for person in self.members:
             amounts = environment.public_inkind(
-                person.age_years,
                 enrolled=person.econ.enrolled,
+                educ_years=person.econ.educ_years,
                 params=params.public_inkind,
                 price_index=price_index,
             )
@@ -538,8 +548,8 @@ class HouseholdAgent(mesa.Agent):
             return step + 1
         return step + profile.draw(RECONSIDERATION, person.streams["plans"])
 
-    def demand_context(self, percept: Percept) -> PlanContext:
-        """Contexte d'un plan de demande : l'état du membre lui-même (SM6.3)."""
+    def member_context(self, percept: Percept) -> PlanContext:
+        """Contexte d'un plan de demande ou d'inscription : l'état du membre concerné (SM6.3)."""
         return (MemberState.of(percept, self.trigger_settings.tight_coverage_threshold),)
 
     def care_context(self, patient: Percept, record: DemandRecord) -> PlanContext:
@@ -589,7 +599,7 @@ class HouseholdAgent(mesa.Agent):
 
         Référence : ODD v2 SM6.1, SM6.2, SM6.3, SM13, SM21 ; v1.0 SM6.
         """
-        percepts = [self._perceived(person) for person in self.members]
+        percepts = [self.perceived(person) for person in self.members]
         household_requirements = _household_requirements(percepts)
         points: list[DecisionPoint[TimeUseAction]] = []
         for person, percept in zip(self.members, percepts, strict=True):
@@ -648,9 +658,11 @@ class HouseholdAgent(mesa.Agent):
                 f" {action.option.value} de {person.person_id} refusée ({codes}) ;"
                 f" options ouvertes : {', '.join(options)}"
             )
-        _occupy(person, execution.outcome)
+        occupy(person, execution.outcome.occupation)
+        if execution.outcome.ends_enrollment:
+            person.econ.enrolled = False
 
-    def _perceived(self, person: PersonAgent) -> Percept:
+    def perceived(self, person: PersonAgent) -> Percept:
         """Perception du TEMPS 1.1 d'un membre qui décide ; ``DecisionError`` s'il n'en a pas."""
         if person.percept is None:
             raise DecisionError(f"{person.person_id} décide sans perception (TEMPS 1.1)")
@@ -674,16 +686,16 @@ class HouseholdAgent(mesa.Agent):
         Référence : ODD v2 SM6.1, SM6.3 ; v1.0 SM6.
         """
         self.requests = []
-        self.allocation = None  # l'allocation du pas précédent ne vaut plus
+        self.allocation = self.allocated = None  # l'allocation du pas précédent ne vaut plus
         size = len(self.members)
         points: list[DecisionPoint[DemandAction]] = []
         for person in self.members:
-            percept = self._perceived(person)
+            percept = self.perceived(person)
             points.append(
                 DecisionPoint(
                     person,
                     DemandAction,
-                    self.demand_context(percept),
+                    self.member_context(percept),
                     partial(_demand_situation, person, percept, size, needs_config),
                     percept.step,
                     person.person_id,
@@ -739,9 +751,9 @@ class HouseholdAgent(mesa.Agent):
         records = tuple(self.requests)  # demandes du pas avant les soins, lues par l'exécuteur
         points: list[DecisionPoint[CareAction]] = []
         for index, person in enumerate(self.members):
-            patient = self._perceived(person)
+            patient = self.perceived(person)
             if not patient.sick:
-                self._end_care_plans(person.person_id)
+                self.end_plans(DecisionDomain.CARE, person.person_id)
                 continue
             record = self._care_request(records, index, person, patient.step)
             decider = self.member(
@@ -752,11 +764,11 @@ class HouseholdAgent(mesa.Agent):
                     decision_age=decision_age,
                 )
             )
-            self._end_care_plans(person.person_id, keep=decider.person_id)
+            self.end_plans(DecisionDomain.CARE, person.person_id, keep=decider.person_id)
             situation_of = partial(
                 _care_situation,
                 decider=decider,
-                percept=self._perceived(decider),
+                percept=self.perceived(decider),
                 patient=patient,
                 record=record,
                 params=params,
@@ -827,12 +839,15 @@ class HouseholdAgent(mesa.Agent):
             )
         self.requests[index] = execution.record
 
-    def _end_care_plans(self, patient: PersonId, *, keep: PersonId | None = None) -> None:
-        """Retire les plans de soins pour ``patient``, sauf celui du décideur ``keep`` (J80)."""
+    def end_plans(
+        self, domain: DecisionDomain, member: PersonId, *, keep: PersonId | None = None
+    ) -> None:
+        """Retire les plans en vigueur du domaine pour ``member``, sauf celui du décideur
+        ``keep`` (SM6.3 ; J80, J87)."""
         ended = [
             key
             for key in self.standing_plans
-            if key.domain is DecisionDomain.CARE and key.member == patient and key.decider != keep
+            if key.domain is domain and key.member == member and key.decider != keep
         ]
         for key in ended:
             del self.standing_plans[key]

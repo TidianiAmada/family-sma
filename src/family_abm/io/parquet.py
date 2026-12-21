@@ -198,7 +198,7 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
             ("step", I32),
             ("person_id", STR),  # le délibérant
             ("domain", CAT),
-            ("member", STR),  # membre concerné : le délibérant, ou le mineur soigné (J80)
+            ("member", STR),  # membre concerné : le délibérant, le soigné (J80) ou l'inscrit (J87)
             ("mind", CAT),
             ("label", STR),
             ("reason", CAT),

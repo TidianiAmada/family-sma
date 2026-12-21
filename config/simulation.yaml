@@ -1,5 +1,6 @@
 model:
   version: v1                    # v1 | v2 | v3 — active les blocs correspondants
+start_month: 1                   # mois civil du pas 0 (1 = janvier) : année simulée = année civile (J87)
 horizon_months: 240              # D12 : 120 | 240 | cycle de vie
 seed: 42
 demography:

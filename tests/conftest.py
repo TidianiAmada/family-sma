@@ -1,5 +1,6 @@
 """Fixtures partagées."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -7,16 +8,25 @@ import pytest
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, PersonId
-from family_abm.minds.mind import CareSituation, TimeUseSituation
+from family_abm.minds.mind import (
+    CareSituation,
+    EnrollmentSituation,
+    Mind,
+    Situation,
+    TimeUseSituation,
+)
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     CareAction,
     CareOption,
+    EnrollmentAction,
+    EnrollmentOption,
     ProrataStructure,
     TieredStructure,
     TimeUseAction,
 )
+from family_abm.protocol.plans import Plan
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 REFERENCE_STRUCTURES: dict[str, TieredStructure | ProrataStructure] = {
@@ -24,10 +34,6 @@ REFERENCE_STRUCTURES: dict[str, TieredStructure | ProrataStructure] = {
     for option in load_config(CONFIG_DIR).household.allocation.reference_options
 }
 """Options de référence de l'allocation par identifiant (``G1/younger_first``, …)."""
-# foyer stylisé, régime monthly : l'usage du temps du père, de la mère et de l'aîné (21 ans,
-# étudiant), six demandes et l'allocation du chef (J79) ; s'y ajoute, hors de ce compte, une
-# décision de soins par membre perçu malade (J80, ``without_care``)
-DELIBERATIONS_PER_STEP = 10
 
 
 def keep_time_use(situation: TimeUseSituation) -> TimeUseAction:
@@ -44,10 +50,29 @@ def seek_care(situation: CareSituation) -> CareAction:
     return CareAction(kind="care", member=situation.member, option=CareOption.SEEK)
 
 
-def without_care(traces: list[MindTrace]) -> list[MindTrace]:
-    """Les délibérations hors du domaine des soins, dont le nombre ne dépend pas des maladies
-    du run (``DELIBERATIONS_PER_STEP`` par pas en régime ``monthly``)."""
-    return [t for t in traces if t.domain is not DecisionDomain.CARE]
+def keep_enrollment(situation: EnrollmentSituation) -> EnrollmentAction:
+    """Inscription d'un esprit scripté : l'inscription actuelle du membre, reconduite (J87)."""
+    enrolled = situation.menu.entry.enrolled
+    option = EnrollmentOption.ENROLL if enrolled else EnrollmentOption.NOT_ENROLL
+    return EnrollmentAction(kind="enrollment", member=situation.member, option=option)
+
+
+class Enrolling(Mind):
+    """Décide les inscriptions par ``choose`` et délègue le reste à l'esprit d'origine ; garde
+    les situations d'inscription reçues."""
+
+    def __init__(
+        self, inner: Mind, choose: Callable[[EnrollmentSituation], EnrollmentAction]
+    ) -> None:
+        self._inner = inner
+        self.choose = choose  # peut être remplacé en cours de run
+        self.enrollments: list[EnrollmentSituation] = []
+
+    def deliberate(self, situation: Situation) -> Plan:
+        if isinstance(situation, EnrollmentSituation):
+            self.enrollments.append(situation)
+            return Plan(action=self.choose(situation))
+        return self._inner.deliberate(situation)
 
 
 def observed_model(config: SimulationConfig) -> tuple[FamilyModel, list[MindTrace]]:

@@ -6,7 +6,7 @@ et sa situation porte les déclencheurs et le plan en vigueur (SM6.3 ; J71)."""
 from collections.abc import Callable
 
 import pytest
-from tests.conftest import REFERENCE_STRUCTURES, keep_time_use, seek_care
+from tests.conftest import REFERENCE_STRUCTURES, keep_enrollment, keep_time_use, seek_care
 
 from family_abm.config.schemas import SCAFFOLD_PARAMETERS, SimulationConfig
 from family_abm.core.errors import AllocationError, DecisionError
@@ -14,6 +14,7 @@ from family_abm.minds.mind import (
     AllocationSituation,
     CareSituation,
     DemandSituation,
+    EnrollmentSituation,
     Mind,
     Situation,
     TimeUseSituation,
@@ -80,6 +81,8 @@ def _scripted(
             return _demand(demand)
         if isinstance(situation, CareSituation):
             return seek_care(situation)
+        if isinstance(situation, EnrollmentSituation):
+            return keep_enrollment(situation)
         return allocate(situation)
 
     return respond

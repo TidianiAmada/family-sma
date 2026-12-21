@@ -1,10 +1,10 @@
-"""``Cg`` dans le modèle (ODD v1.0 SM14, TEMPS 3.1 ; J78) : chaque membre reçoit la santé
-publique, chaque élève inscrit l'éducation publique de son niveau, et ces écritures ne changent
-aucune trajectoire."""
+"""``Cg`` dans le modèle (ODD v1.0 SM14, TEMPS 3.1 ; J78, J87) : chaque membre reçoit la santé
+publique, chaque élève inscrit l'éducation publique du niveau que donnent ses années validées,
+et ces écritures ne changent aucune trajectoire."""
 
 import dataclasses
 
-from tests.conftest import observed_model
+from tests.conftest import Enrolling, keep_enrollment, observed_model
 
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import NeedKind
@@ -14,7 +14,7 @@ from family_abm.world.accounts import FlowCategory
 from family_abm.world.ledger import LedgerEntry
 
 HORIZON = 36
-LEVEL_CHANGE = 48  # l'adolescent atteint 19 ans et l'enfant 12 ans au pas 47
+LEVEL_CHANGE = 48  # l'enfant valide sa sixième année d'études à la rentrée du pas 45
 
 
 def _short(config: SimulationConfig) -> SimulationConfig:
@@ -22,12 +22,13 @@ def _short(config: SimulationConfig) -> SimulationConfig:
 
 
 def test_each_member_receives_public_services_every_step(baseline_config: SimulationConfig) -> None:
-    """L'attendu est calculé après le pas, avec l'âge et l'inscription du TEMPS 3.1 (le
-    vieillissement a lieu à l'étape 0.1) et le prix du pas ; l'horizon couvre un changement de
-    niveau scolaire."""
+    """L'attendu est calculé après le pas, avec l'inscription et les années validées du TEMPS
+    3.1 (la rentrée a lieu à l'étape 0.1) et le prix du pas. Le chef reconduit les inscriptions,
+    et l'horizon couvre un changement de niveau scolaire."""
     config = baseline_config.model_copy(update={"horizon_months": LEVEL_CHANGE})
     model = FamilyModel(config)
     household = model.households[0]
+    household.head.mind = Enrolling(household.head.mind, keep_enrollment)
     params = config.economic_params
     levels: dict[str, set[object]] = {}
     for step in range(LEVEL_CHANGE):
@@ -36,8 +37,8 @@ def test_each_member_receives_public_services_every_step(baseline_config: Simula
             (person.person_id, need): amount
             for person in household.members
             for need, amount in environment.public_inkind(
-                person.age_years,
                 enrolled=person.econ.enrolled,
+                educ_years=person.econ.educ_years,
                 params=params.public_inkind,
                 price_index=environment.price_index(params),
             ).items()
@@ -71,7 +72,7 @@ def test_public_services_change_no_trajectory(baseline_config: SimulationConfig)
     config = _short(baseline_config)
     params = config.economic_params
     nothing = params.public_inkind.model_copy(
-        update={"education_by_age": ((0.0, 0.0),), "health_per_capita": 0.0}
+        update={"education_by_years": ((0.0, 0.0),), "health_per_capita": 0.0}
     )
     without = config.model_copy(
         update={"economic_params": params.model_copy(update={"public_inkind": nothing})}

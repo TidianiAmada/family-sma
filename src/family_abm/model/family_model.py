@@ -4,19 +4,21 @@ Toute l'aléa passe par ``RngStreams`` (règle 8) : le générateur propre de Me
 initialisé avec la seed mais aucune logique n'y tire. La population existe dès la V1
 (N ≥ 1, Annexe C) ; le foyer stylisé du §5.1 en est le cas N = 1.
 
-Lots L1–L4a et usage du temps du lot L4b : foyer stylisé et stocks initiaux (pas −1) ; étape
-0 (vieillissement et maturation, chocs d'emploi et de santé, encaissements, pensions,
-transferts reçus) ; TEMPS 1 (perception, santé, puis usage du temps et demande de
-consommation émis par l'esprit de chaque membre, T-106, J79) ;
-TEMPS 2 (action ``allocate`` émise par l'esprit du chef, contrôle et exécution par l'exécuteur
-du monde, T-112) ; TEMPS 3 (travail, consommation, consommation publique en nature ``Cg``,
-bourse, finance du foyer) ; invariants I1, I2, I6, I7 à la clôture ; mesure NTA (SM14, SM15)
-et identités I3–I5 (T-105, J78). Les soins (T-107, J80) sont décidés après la demande ;
-l'inscription vient au lot L4b.
+Foyer stylisé et stocks initiaux au pas −1, puis, à chaque pas (lots L1 à L4b) :
 
-Chaque sous-phase de décision (usage du temps, demande, soins, allocation) passe, tous foyers
-confondus, par le cycle de délibération (``model/deliberation.py`` : détection, résolution,
-adoption après acceptation ; T-128, J84) ; le résolveur se change à la construction
+- étape 0 : vieillissement et maturation, rentrée scolaire (T-108, J87), chocs d'emploi et de
+  santé, encaissements, pensions, transferts reçus ;
+- TEMPS 1 : perception, santé, puis usage du temps (T-106, J79), demande de consommation et
+  soins (T-107, J80), décidés par l'esprit de chaque membre ;
+- TEMPS 2 : action ``allocate`` de l'esprit du chef, contrôlée et exécutée par l'exécuteur du
+  monde (T-112) ; le mois qui précède la rentrée, inscriptions décidées par le chef (J87) ;
+- TEMPS 3 : travail, consommation, consommation publique en nature ``Cg``, mois d'inscription,
+  bourse, finance du foyer ; à la clôture, invariants I1, I2, I6, I7 ; puis mesure NTA (SM14,
+  SM15) et identités I3–I5 (T-105, J78).
+
+Chaque sous-phase de décision (usage du temps, demande, soins, allocation, inscription) passe,
+tous foyers confondus, par le cycle de délibération (``model/deliberation.py`` : détection,
+résolution, adoption après acceptation ; T-128, J84) ; le résolveur se change à la construction
 (``resolver``), et le cycle note chaque consultation pour la collecte (J83).
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
@@ -37,7 +39,7 @@ from typing import Any, Literal
 
 import mesa
 
-from family_abm.agents import budget
+from family_abm.agents import budget, schooling
 from family_abm.agents.household import DecisionPoint, HouseholdAgent, MemberEvent, PlanKey
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, PhysicalState
@@ -78,6 +80,7 @@ from family_abm.protocol.actions import DomainAction
 from family_abm.protocol.plans import Plan
 from family_abm.world import environment, executor, health, needs
 from family_abm.world.ledger import Ledger, LedgerEntry
+from family_abm.world.schooling import SchoolCalendar
 from family_abm.world.triggers import Consultation, TriggerSettings
 
 type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
@@ -125,6 +128,7 @@ class FamilyModel(mesa.Model):
             raise ConfigError(f"esprit de la version {config.model.version} non disponible")
         self._mind_settings = RuleMindSettings.from_config(config)
         self._trigger_settings = TriggerSettings.from_config(config)  # SM6.3, J71
+        self._school_calendar = SchoolCalendar.from_config(config)  # rentrée (J87)
         self.step_index: Step = 0
         self.events: list[ModelEvent] = []
         self._on_phase = on_phase
@@ -230,6 +234,7 @@ class FamilyModel(mesa.Model):
         aspiration = self.schedule_of_profiles.initial_aspiration(age_months / MONTHS_PER_YEAR)
         if aspiration is None:
             raise ConfigError(f"{household_id}, {member.key} : A₀ non défini à {member.age} ans")
+        enrolled = member.status in STUDYING
         return PersonAgent(
             self,
             person_id=person_id,
@@ -243,7 +248,8 @@ class FamilyModel(mesa.Model):
                 status=member.status,
                 sector=member.sector,
                 educ_years=member.educ_years,
-                enrolled=member.status in STUDYING,
+                enrolled=enrolled,
+                attended_months=self._school_calendar.months_already_attended if enrolled else 0,
                 hours=member.hours,
                 last_wage=self._initial_wage(member, age_months / MONTHS_PER_YEAR),
             ),
@@ -299,6 +305,8 @@ class FamilyModel(mesa.Model):
         for household in self.households:
             self._phase(Phase.ENVIRONMENT, household.household_id)
             scheduler.grow_older(household)  # 0.1
+            opening = self._school_calendar.opens(step)
+            self._log(household, schooling.update_schooling(household, params, opening=opening))
             self._log(household, household.draw_shocks(params))  # 0.2
             household.encash_receivables(step)  # 0.3
             self._log(household, household.receive_transfers(step, params))
@@ -316,11 +324,16 @@ class FamilyModel(mesa.Model):
         # dépense de référence du pas, aux prix de base : coussin du chef et de la clôture
         reference = {h.household_id: self.reference_spending(h) for h in self.households}
         self._allocate(step, price, reference)
+        if self._school_calendar.decides(step):  # après 2.5 : inscriptions (J87)
+            self._run_subphase(
+                lambda h: schooling.enrollment_points(h, step, params, config.needs, price)
+            )
         for household in self.households:
             self._phase(Phase.TIME3, household.household_id)
             household.work(step, params)  # 3.1–3.2
-            budget.consume(household, step, params)  # 3.1 ; recours aux soins : L4b
+            budget.consume(household, step, params)  # 3.1
             household.use_public_services(step, params, price)  # 3.1 : Cg (SM14)
+            schooling.attend(household)  # 3.1 : mois d'inscription (SM11)
             budget.close_finance(household, step, params, reference[household.household_id])
         for household in self.households:
             self._phase(Phase.CLOSE, household.household_id)  # 3.6

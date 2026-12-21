@@ -28,12 +28,15 @@ Situations de la phase 1, une par domaine de décision qui a une action (SM6.1) 
 - ``AllocationSituation`` (TEMPS 2) : la perception du chef, son profil d'échafaudage, ce
   qu'il perçoit pour allouer (``world.perception.AllocationView``), les conditions
   financières du monde (``world.allocation.FinancialConditions``) et la projection de chaque
-  option de référence sur son horizon (``world.perception.OptionOutlook`` ; J85).
+  option de référence sur son horizon (``world.perception.OptionOutlook`` ; J85) ;
+- ``EnrollmentSituation`` (fin du TEMPS 2, le mois qui précède la rentrée) : la perception du
+  chef, son profil d'échafaudage et le menu chiffré de l'inscription d'un membre
+  (``world.schooling.EnrollmentMenu`` ; J87).
 
 Toutes portent aussi les déclencheurs de la délibération, tels que le délibérant les
 perçoit (``world.triggers.delivered``), et le plan en vigueur du domaine (J71) ; chacune dit
 quel membre la décision concerne (``member``) : le délibérant, sauf pour les soins d'un
-mineur (J80). La persona
+mineur (J80) et pour l'inscription (J87). La persona
 s'ajoute en phase 2. Les faits du monde passent par la situation, projections comprises, pour
 que les deux esprits y aient le même accès ; seules les préférences du témoin restent dans sa
 configuration (J72 (4), J85).
@@ -51,6 +54,7 @@ from family_abm.world.environment import TimeUseMenu
 from family_abm.world.health import CareMenu
 from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import AllocationView, OptionOutlook, Percept
+from family_abm.world.schooling import EnrollmentMenu
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +137,28 @@ class AllocationSituation:
         return self.percept.person_id
 
 
-type Situation = TimeUseSituation | DemandSituation | CareSituation | AllocationSituation
+@dataclass(frozen=True, slots=True)
+class EnrollmentSituation:
+    """Inscription d'un membre à la rentrée suivante, décidée par le chef à la fin du TEMPS 2 du
+    mois qui la précède (domaine ``enrollment`` ; J87)."""
+
+    domain: ClassVar[DecisionDomain] = DecisionDomain.ENROLLMENT
+
+    percept: Percept  # perception du chef
+    scaffold: ProfileValues  # profil d'échafaudage du chef
+    menu: EnrollmentMenu  # le membre, les autres membres concernés, leurs frais et leur couverture
+    triggers: tuple[Trigger, ...]
+    plan: Plan | None  # toujours None : un plan d'inscription ne vaut que pour une rentrée
+
+    @property
+    def member(self) -> PersonId:
+        """Membre concerné par la décision : celui que le chef inscrit ou non (J87)."""
+        return self.menu.member
+
+
+type Situation = (
+    TimeUseSituation | DemandSituation | CareSituation | AllocationSituation | EnrollmentSituation
+)
 """Une situation de délibération, quel que soit son domaine."""
 
 
@@ -154,9 +179,9 @@ class Mind(ABC):
         -------
         Plan
             Un plan dont l'action est du domaine de la situation (``time_use``, ``demand``,
-            ``care`` ou ``allocate`` en phase 1), sans aucun montant (règle dure 4). Le monde
-            l'applique chaque mois jusqu'au déclencheur suivant (SM6.3) ; l'exécuteur contrôle et
-            écrit son action à chaque application (SM6.2).
+            ``care``, ``allocate`` ou ``enrollment`` en phase 1), sans aucun montant (règle
+            dure 4). Le monde l'applique chaque mois jusqu'au déclencheur suivant (SM6.3) ;
+            l'exécuteur contrôle et écrit son action à chaque application (SM6.2).
 
         Notes
         -----

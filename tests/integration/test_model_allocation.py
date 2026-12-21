@@ -7,10 +7,8 @@ from typing import Any
 import pytest
 from tests.conftest import (
     CONFIG_DIR,
-    DELIBERATIONS_PER_STEP,
     observed_model,
     traces_of,
-    without_care,
 )
 
 from family_abm.agents import budget
@@ -156,7 +154,7 @@ def test_same_seed_same_decisions(baseline_config: SimulationConfig) -> None:
         model, traces = observed_model(config)
         model.run()
         logs.append(traces)
-    assert len(without_care(logs[0])) == 24 * DELIBERATIONS_PER_STEP and logs[0] == logs[1]
+    assert logs[0] and logs[0] == logs[1]
 
 
 def test_cash_after_execution_is_the_planned_remainder(baseline_config: SimulationConfig) -> None:

@@ -445,6 +445,19 @@ class MonthAllocation:
     debt: Money  # dette après l'allocation, avant les intérêts du mois
 
 
+@dataclass(frozen=True, slots=True)
+class AllocatedMonth:
+    """Les entrées de l'allocation exécutée au pas : structure choisie par le chef, cibles des
+    niveaux accordés, finances et logement d'avant l'exécution. Elles permettent de rejouer le
+    mois avec d'autres frais d'éducation (``world.projection.education_coverage``, J87)."""
+
+    structure: TieredStructure | ProrataStructure
+    targets: tuple[MemberDemand, ...]
+    finances: HouseholdFinances
+    housing: Money
+    params: AllocationParams
+
+
 def allocate_month(
     structure: TieredStructure | ProrataStructure,
     demands: Sequence[MemberDemand] | Tiers,

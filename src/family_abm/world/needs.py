@@ -54,9 +54,17 @@ def requirements(
         NeedKind.HEALTH: step_lookup(needs.health_routine_by_age, age_years)
         + (care_cost * severity if sick else 0.0),
     }
+    amounts = {kind: q(Decimal(repr(value)) * price) for kind, value in values.items()}
     if enrolled:
-        values[NeedKind.EDUCATION] = step_lookup(needs.education_cost_by_years, educ_years)
-    return {kind: q(Decimal(repr(value)) * price) for kind, value in values.items()}
+        amounts[NeedKind.EDUCATION] = education_cost(educ_years, needs, price_index)
+    return amounts
+
+
+def education_cost(educ_years: float, needs: Needs, price_index: float) -> Money:
+    """``r_EDUC`` d'un inscrit (SM4) : coût mensuel de scolarité de son niveau, selon ses années
+    validées, aux prix du pas (FCFA)."""
+    cost = step_lookup(needs.education_cost_by_years, educ_years)
+    return q(Decimal(repr(cost)) * Decimal(repr(price_index)))
 
 
 def routine_health(age_years: float, needs: Needs, price_index: float) -> Money:

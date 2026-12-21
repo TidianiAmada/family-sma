@@ -2,7 +2,7 @@
 anticipations (ODD v1.0 SM6, SM10 ; v2 SM21).
 
 Usage du temps et demande de consommation (chaque membre), recours aux soins (le malade
-majeur, le chef pour un mineur), allocation du foyer (le chef). L'inscription suit au lot L4b.
+majeur, le chef pour un mineur), allocation du foyer (le chef), inscription scolaire (le chef).
 
 **Usage du temps** (J79). Le membre choisit une option parmi celles que le menu chiffré de sa
 situation lui ouvre (``world.environment.TimeUseMenu``). Critères, dans l'ordre : pour un
@@ -19,7 +19,7 @@ effort, sans travail ni recherche (``rest``, ``inactive``, ``study``).
 
 **Demande de consommation.** Le témoin choisit un seul niveau ℓ ∈ {sub = φ_sub ; norm = 1 ;
 asp = 1 + α_asp} et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; SANTÉ et EDUC sont
-demandées à hauteur de l'exigence (le recours aux soins devient une décision au lot L4b). Le
+demandées à hauteur de l'exigence (les soins sont décidés ensuite, J80). Le
 monde traduit les niveaux en montants (``world.needs``) ; le témoin lit la part de l'exigence
 et le montant de chaque niveau dans le menu chiffré de sa situation (``world.needs.LevelMenu``,
 J72 (4)). Critères, dans l'ordre :
@@ -50,6 +50,19 @@ C5 coussin (trésorerie résiduelle + actifs, J54) en mois de dépenses ≥ ``b_
 priorité configuré (Q-E). Seuls les seuils et l'ordre sont les siens (``HeadPreferences``) :
 il ne rejoue aucun calcul du monde (contrat C19). Statu quo : l'option retenue à la décision
 précédente. Option la plus gratifiante : celle qui emprunte pour l'éducation (G5, J55).
+
+**Inscription** (J87). Le mois qui précède la rentrée, le chef choisit, pour chaque membre
+concerné, ``enroll`` ou ``not_enroll``, dans le menu chiffré de sa situation
+(``world.schooling.EnrollmentMenu``). Critères, dans l'ordre :
+
+- ``C_coût`` : part des frais du membre que l'allocation du mois couvrirait ≥ ``A_ÉDUC``, le
+  seuil de C2 ; 1 sans inscription, puisqu'il n'y a pas de frais ;
+- ``C_études`` : le membre étudie (1) ou non (0), seuil 1.
+
+Si les frais passent, seul ``enroll`` satisfait les deux critères ; sinon chaque option en
+satisfait un, et le repli retient ``not_enroll`` par ``C_coût`` : c'est la règle de la v1.0 SM10,
+« inscription si le coût passe dans le palier éducation du gabarit ». Statu quo : l'inscription
+actuelle, fait du monde. Option la plus gratifiante : ``enroll``, la plus forte consommation.
 """
 
 import math
@@ -65,6 +78,7 @@ from family_abm.protocol.actions import (
     CareOption,
     DemandLevel,
     EducationOwnTier,
+    EnrollmentOption,
     ProrataStructure,
     TieredStructure,
     TimeUseOption,
@@ -74,6 +88,7 @@ from family_abm.world.environment import TimeUseMenu
 from family_abm.world.health import CareMenu
 from family_abm.world.needs import LevelMenu
 from family_abm.world.perception import MonthOutlook, OptionOutlook, Percept
+from family_abm.world.schooling import EnrollmentMenu
 
 ZERO = Decimal(0)
 LEAST_EFFORT = (TimeUseOption.REST, TimeUseOption.INACTIVE, TimeUseOption.STUDY)
@@ -370,4 +385,42 @@ def allocation_problem(
         # toutes les déclinaisons de G5 (J55), par leur structure et non par leur nom
         most_gratifying=tuple(o.option_id for o in outlooks if _borrows_for_education(o.structure)),
         status_quo=status_quo,
+    )
+
+
+# --- inscription scolaire (le chef, J87)
+
+
+def enrollment_problem(
+    menu: EnrollmentMenu, *, aspiration: Mapping[NeedKind, float]
+) -> DecisionProblem[EnrollmentOption]:
+    """Domaine « inscription » du chef pour un membre, le mois qui précède la rentrée (J87).
+
+    Parameters
+    ----------
+    menu
+        Menu chiffré de l'inscription : inscription actuelle du membre et part de ses frais que
+        l'allocation du mois couvrirait.
+    aspiration
+        Aspirations ``A_k`` du chef : ``A_ÉDUC`` pour C_coût, le seuil du critère C2.
+
+    Référence : ODD v2 SM21 ; v1.0 SM10.
+    """
+    values = {
+        EnrollmentOption.ENROLL: (menu.entry.coverage, 1.0),
+        EnrollmentOption.NOT_ENROLL: (1.0, 0.0),
+    }
+    current = EnrollmentOption.ENROLL if menu.entry.enrolled else EnrollmentOption.NOT_ENROLL
+
+    def evaluate(option: EnrollmentOption, months: int) -> list[Sequence[float]]:
+        return [values[option]] * months
+
+    return DecisionProblem(
+        domain=DecisionDomain.ENROLLMENT,
+        options=menu.options,
+        label=lambda option: option.value,
+        criteria=(Criterion("cost", aspiration[NeedKind.EDUCATION]), Criterion("studies", 1.0)),
+        evaluate=evaluate,
+        most_gratifying=(EnrollmentOption.ENROLL.value,),
+        status_quo=current.value,
     )

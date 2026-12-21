@@ -94,8 +94,8 @@ class MemberState:
 
 type PlanContext = tuple[MemberState, ...]
 """Membres concernés par un plan, dans l'ordre du foyer : le membre lui-même pour son usage du
-temps et sa demande, le malade pour les soins (J80), tous les membres pour l'allocation du
-chef."""
+temps et sa demande, le malade pour les soins (J80), le membre à inscrire (J87), tous les
+membres pour l'allocation du chef."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +120,7 @@ class Consultation:
 
     decider: PersonId
     domain: DecisionDomain
-    member: PersonId  # membre concerné : le décideur, ou le mineur soigné (J80)
+    member: PersonId  # membre concerné : le décideur, le mineur soigné (J80) ou à inscrire (J87)
     triggers: tuple[TriggerKind, ...]  # motifs détectés, avant la remise selon la vue
 
     @property
@@ -198,7 +198,7 @@ def delivered(found: tuple[Trigger, ...], in_view: PersonId) -> tuple[Trigger, .
     in_view
         Le membre dont la santé et le statut sont dans la vue du délibérant : le délibérant
         lui-même (pour son usage du temps, sa demande, ses soins, et pour le chef l'allocation),
-        ou le mineur dont le chef décide les soins (J80).
+        ou le membre dont le chef décide les soins (J80) ou l'inscription (J87).
 
     Returns
     -------

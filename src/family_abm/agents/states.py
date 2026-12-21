@@ -37,6 +37,9 @@ class EconomicState:
     personal_debt_cached: Money = Decimal(0)  # dette d'études, montant dû (cache du Ledger)
     last_wage: Money = Decimal(0)  # dernier salaire mensuel (w × heures), base de la pension
     pension: Money = Decimal(0)  # pension mensuelle d'un retraité du formel (SM2)
+    attended_months: int = 0  # mois d'inscription depuis la dernière rentrée (SM11, J87)
+    # décision du chef pour la rentrée suivante ; None hors de cet intervalle ou non concerné
+    next_enrollment: bool | None = None
 
 
 @dataclass(slots=True)

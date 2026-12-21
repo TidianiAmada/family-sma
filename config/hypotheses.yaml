@@ -14,7 +14,8 @@
 #                 ou verified
 #   nature        theoretical (littérature) ou observed (données)
 #   scope         domains : domaines de décision couverts ("*" : tous ; sinon demand,
-#                 allocation, time_use, care, negotiation, kinship : ODD v2 SM6.1, J67) ;
+#                 allocation, time_use, care, enrollment, negotiation, kinship : ODD v2
+#                 SM6.1, J67, J87) ;
 #                 min_age_years, max_age_years : bornes d'âge
 #                 de l'esprit, incluses (null : sans borne). Jamais un rôle (règle dure 1).
 #   patterns      patterns P1–P11 dont la grandeur mesurée porte directement sur le

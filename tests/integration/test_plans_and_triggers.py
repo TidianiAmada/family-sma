@@ -21,6 +21,7 @@ from itertools import cycle, pairwise
 import pytest
 from tests.conftest import (
     REFERENCE_STRUCTURES,
+    keep_enrollment,
     keep_time_use,
     observed_model,
     seek_care,
@@ -35,6 +36,7 @@ from family_abm.minds.mind import (
     AllocationSituation,
     CareSituation,
     DemandSituation,
+    EnrollmentSituation,
     Mind,
     Situation,
     TimeUseSituation,
@@ -98,6 +100,8 @@ def _changing() -> Callable[[Situation], AnyAction]:
             return DemandAction(kind="demand", food=level, other=level)
         if isinstance(situation, CareSituation):
             return seek_care(situation)
+        if isinstance(situation, EnrollmentSituation):
+            return keep_enrollment(situation)
         grants = tuple(
             MemberGrant(member=r.person_id, food=r.action.food, other=r.action.other)
             for r in situation.view.requests

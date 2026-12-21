@@ -3,6 +3,7 @@ d'actions en montants (ODD v2 SM6.1)."""
 
 from decimal import Decimal
 
+import pydantic
 import pytest
 
 from family_abm.config.schemas import Needs, SimulationConfig
@@ -63,6 +64,13 @@ def test_schooling_and_illness_add_requirements(config: Needs) -> None:
     required = _requirements(config, 9, enrolled=True, educ_years=2, sick=True, severity=0.5)
     assert required[NeedKind.EDUCATION] == Decimal("5045.00")
     assert required[NeedKind.HEALTH] == Decimal("22000.00")  # 2 000 + 40 000 × 0,5
+
+
+def test_the_schooling_costs_start_at_zero_years(config: Needs) -> None:
+    """Sans palier à 0, un élève d'un niveau plus bas ne coûterait rien, sans erreur (J87)."""
+    fields = config.model_dump() | {"education_cost_by_years": ((6.0, 5045.0),)}
+    with pytest.raises(pydantic.ValidationError, match="premier palier à 6.0, attendu à 0"):
+        Needs(**fields)
 
 
 def test_requirements_scale_with_prices(config: Needs) -> None:

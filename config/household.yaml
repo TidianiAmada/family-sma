@@ -22,23 +22,19 @@ stylized:
     debt: 0                      # idem
 
 allocation:                      # SM10 — allocation du foyer par le chef
-  # Remis aux deux esprits (ODD v2 SM13, J85) : le monde projette chaque option de référence sur
-  # l'horizon du chef. Identifiants stables, repris dans les traces ; l'ordre compte (mélange du
-  # témoin). La priorité scolaire est sans objet pour G2 et G3 : trois identifiants, une structure
-  # (⚑ J85 (6)).
+  # Le monde en présente K au plus au chef, statu quo en tête, et projette chacune sur son horizon,
+  # de la même façon pour les deux esprits (ODD v2 SM13 ; J85, J88). Identifiants stables, repris
+  # dans les traces ; l'ordre compte (il entre dans le mélange de la présentation). Une structure,
+  # une option : la priorité scolaire n'est déclinée que là où elle a un effet (G1, G4, G5, G6).
   reference_options:
     # G1 : paliers
     - { id: G1/younger_first, structure: { tiering: tiers, education: { placement: own_tier, priority: younger_first, borrow: false }, extra_repayment: false, savings_reserve: false } }
     - { id: G1/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: false }, extra_repayment: false, savings_reserve: false } }
     - { id: G1/proportional, structure: { tiering: tiers, education: { placement: own_tier, priority: proportional, borrow: false }, extra_repayment: false, savings_reserve: false } }
-    # G2 : vital puis prorata : l'éducation passe dans le reste
-    - { id: G2/younger_first, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
-    - { id: G2/eldest_first, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
-    - { id: G2/proportional, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
-    # G3 : prorata
-    - { id: G3/younger_first, structure: { tiering: prorata } }
-    - { id: G3/eldest_first, structure: { tiering: prorata } }
-    - { id: G3/proportional, structure: { tiering: prorata } }
+    # G2 : vital puis prorata : l'éducation passe dans le reste, sans priorité scolaire (J88)
+    - { id: G2, structure: { tiering: tiers, education: { placement: in_remainder }, extra_repayment: false, savings_reserve: false } }
+    # G3 : prorata, sans priorité scolaire (J88)
+    - { id: G3, structure: { tiering: prorata } }
     # G4 : désendettement : remboursement supplémentaire ρ_x
     - { id: G4/younger_first, structure: { tiering: tiers, education: { placement: own_tier, priority: younger_first, borrow: false }, extra_repayment: true, savings_reserve: false } }
     - { id: G4/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: false }, extra_repayment: true, savings_reserve: false } }
@@ -52,7 +48,7 @@ allocation:                      # SM10 — allocation du foyer par le chef
     - { id: G6/eldest_first, structure: { tiering: tiers, education: { placement: own_tier, priority: eldest_first, borrow: false }, extra_repayment: false, savings_reserve: true } }
     - { id: G6/proportional, structure: { tiering: tiers, education: { placement: own_tier, priority: proportional, borrow: false }, extra_repayment: false, savings_reserve: true } }
   debt_income_months: 12         # dette projetée / (12 × revenu mis en commun du pas) (ODD SM10, C3)
-  choice_set: free               # options ouvertes à LLMMind : reference | free (bras de M2, ODD v2 §1.4)
+  choice_set: free               # structures ouvertes au chef : reference | free (bras de M2, ODD v2 §1.4)
   # Préférences du témoin RuleMind (SM21)
   criteria_order: [vital, schooling, debt, own_needs, buffer]   # Q-E : ordre proposé par l'ODD
   debt_tolerance: 1.0            # D_tol (CALIBRÉ) — ⚑ provisoire : dette ≤ 12 mois de revenu mis en commun

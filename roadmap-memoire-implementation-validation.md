@@ -35,7 +35,7 @@ Restent ouvertes (rapport n° 2) : objet du mémoire (Q2), périmètre (Q3), rè
 | Invariants en échec dur | `nta/invariants.py` | Conservé ; nouveaux invariants pour les transferts entre foyers |
 | Couche NTA (comptes observés, imputation ONU, profils) | `nta/` | Conservé, toujours en lecture seule |
 | Environnement, santé, besoins, finance | `economy/environment.py`, `health.py`, `needs.py`, `finance.py` | Conservé → `world/` |
-| Calendrier de maturation | `cognition/maturation.py`, `config/profile_schedule.yaml` | Réutilisé comme **profil d'échafaudage** (K, H, M, R, impulsivité → température) |
+| Calendrier de maturation | `cognition/maturation.py`, `config/profile_schedule.yaml` | Réutilisé comme **profil d'échafaudage** (K, H, ι, M, R), que le monde applique aux deux esprits ; θ_ret, β, δ, ς : préférences du témoin ; température fixée par run, sans lien avec l'impulsivité (J82 (2), J88) |
 | Perception bornée par l'âge | `decision/perception.py` | Réutilisée → `world/perception.py` |
 | Moteur satisficing, domaines, gabarits G1–G6 | `decision/satisficing.py`, `domains.py`, `economy/allocation.py` | Déplacé dans `baseline/` : esprit à règles témoin |
 | Sorties Parquet, `run.json`, catalogue DuckDB | `io/` | Conservé ; nouvelles tables `mind_traces`, `llm_calls`, `messages`, `plans`, `memories` |
@@ -47,7 +47,7 @@ Restent ouvertes (rapport n° 2) : objet du mémoire (Q2), périmètre (Q3), rè
 
 ```
 src/family_abm/
-├── core/            # types, erreurs, RngStreams (inchangé)
+├── core/            # types, erreurs, RngStreams ; arrondi stochastique, générateurs par usage (J88)
 ├── config/          # chargeur et schémas Pydantic ; nta.py et base.py à part (C15, J85)
 ├── world/           # monde déterministe
 │   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2), Cg (SM14, J78) ; usage du temps : options, issues, w_sub, menu chiffré (SM6.1, J79)
@@ -61,6 +61,7 @@ src/family_abm/
 │   ├── allocation.py    # calcul de l'allocation, fonctions pures (SM6.2, J69)
 │   ├── projection.py    # options de référence projetées sur l'horizon du chef (SM13, J85) ; couverture des frais d'inscription (J87)
 │   ├── schooling.py     # calendrier scolaire, membres concernés, rentrée, menu chiffré (SM1, SM6.1, J87)
+│   ├── presentation.py  # liste d'options présentée aux deux esprits : statu quo, ι, K ; option la plus gratifiante par domaine (SM13, J88)
 │   ├── accounts.py      # plan de comptes du Ledger (J66)
 │   ├── ledger.py        # partie double (SM10)
 │   └── triggers.py      # détection et remise des déclencheurs de délibération
@@ -162,7 +163,7 @@ kaggle/
 - Points ouverts de J70 et J71 (J72) : `aspiration_init` hors des situations (T-117) ; faits du monde dans la situation (T-116) ; collecteur de traces et de plans (T-115) ; tests des règles dures 1 et 3 (T-119) ; commande `run` (T-118) ; personas et fiches de conception à jour (T-104).
 - Mesure NTA : SM14, SM15, identités I3–I5 et tables `nta_*` (T-105) ; lot L4b : usage du temps (T-106), recours aux soins (T-107), inscription et `educ_years` (T-108) (J73).
 
-**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées : Ledger `3cebcf23…` (5 686 écritures) et décisions `8bc0c796…` (3 049) depuis T-108 (J87, inscription ; avant : Ledger `e64c49a8…` et décisions `8f493358…` depuis T-107, J80 ; Ledger `85a92a8b…` et décisions `31d64c1d…` depuis T-106, J79 ; Ledger `c1970d7d…` depuis T-105, J78, et `8214d6a4…` avant T-105, décisions `504aa06a…`) ; ⚑ T-124 en fixera de nouvelles (J82) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
+**Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées : Ledger `497ef6d2…` (5 730 écritures) et décisions `f77bfae7…` (3 049) depuis T-124 (J88, liste présentée ; avant : Ledger `3cebcf23…` et décisions `8bc0c796…` depuis T-108, J87 ; Ledger `e64c49a8…` et décisions `8f493358…` depuis T-107, J80 ; Ledger `85a92a8b…` et décisions `31d64c1d…` depuis T-106, J79 ; Ledger `c1970d7d…` depuis T-105, J78, et `8214d6a4…` avant T-105, décisions `504aa06a…`) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
 
 ### Phase 2 — Esprit générique et inférence, sans GPU
 
@@ -307,14 +308,14 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-117 | 1 | `aspiration_init` hors du profil remis aux esprits (J72 (5)) : liste explicite des paramètres d'échafaudage ; A₀ lu par le modèle à l'initialisation ; test d'absence de la clé dans les situations ; empreintes inchangées — **fait** |
 | T-118 | 1 | Commande `python -m family_abm run --scenario --seed --mind rule --regime --out` (`__main__.py`) : sorties Parquet et `run.json` ; tables NTA par l'observateur `NTATables` et appel de son `finish()` en fin de run (J78) ; boucle sur plusieurs graines pour la porte de la phase 1 ; `CLAUDE.md` mis à jour (J72 (6a)) ; compte des délibérations par domaine et par régime, temps par run (revue du 2026-12-20, J81) (J83) — **fait** |
 | T-119 | 1 | Tests d'architecture des règles dures 1 et 3 (J72 (6c)) : aucune sous-classe de `PersonAgent`, aucune comparaison sur le rôle dans `src/` ; aucun nombre littéral hors d'une liste blanche documentée, aucune longue chaîne de caractères dans `minds/` et `inference/` (texte de prompt écrit en dur) — **fait** |
-| T-124 | 1 | *J81, décision D2 adoptée (J82)* — Présentation des options par le monde : K, ι, H, flux `attention` ; θ_ret, β, δ, ς préférences du témoin ; `GOLDEN:` (`docs/REVUE_2026-12-20.md`) |
+| T-124 | 1 | *J81, décision D2 adoptée (J82)* — Présentation des options par le monde : K, ι, H, flux `attention` ; θ_ret, β, δ, ς préférences du témoin ; quatorze options de référence ; choix obligatoire dans la liste présentée ; `GOLDEN:` (`docs/REVUE_2026-12-20.md` ; J88) — **fait** |
 | T-125 | 1 | *J81, décision D1 adoptée (J82)* — Projections des critères remises aux deux esprits ; options de référence en configuration ; bras A, B, C de M2 ; empreintes inchangées (J85) — **fait** |
 | T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie de tous les membres ; retrait du motif `member` ; empreintes inchangées |
 | T-127 | 1 | *Proposé (J81), adopté (J82)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces`, sur demande (`output.collect.situations`) ; empreintes inchangées (J86) — **fait** |
 | T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |
-| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant T-120 |
+| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
-| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; avant : classement de θ_ret, β, δ, ς (échafaudage ou préférence) et critère de la catégorie « échafaudage » (J74 (3), J75) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
+| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée, tranché avant T-129 (J88 ⚑ (a)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |

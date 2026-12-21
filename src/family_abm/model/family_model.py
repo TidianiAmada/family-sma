@@ -22,9 +22,10 @@ résolution, adoption après acceptation ; T-128, J84) ; le résolveur se change
 (``resolver``), et le cycle note chaque consultation pour la collecte (J83).
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
-(``baseline``, ODD v2 SM21 ; J70), qui tire dans le flux ``cognition`` de sa personne. Il
-délibère quand le monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du
-run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
+(``baseline``, ODD v2 SM21 ; J70). Il ne tire rien au hasard : le monde lui présente ses
+options, tirées dans le flux ``attention`` de sa personne (SM13 ; J88). Il délibère quand le
+monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du run de référence
+(``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
 esprit le collecteur de traces du run, et le vide à la collecte de chaque pas vers
 l'observateur ``on_traces``, avec les plans adoptés au pas (``model/traces.py`` ; J72 (2)) et, si
 la configuration le demande, la situation de chaque délibération, en JSON canonique (T-127, J86).
@@ -256,7 +257,6 @@ class FamilyModel(mesa.Model):
             phys=self._initial_health(age_months / MONTHS_PER_YEAR),  # personne malade
             needs=NeedsState(),
             mind=RuleMind(  # A_k = A₀(âge initial), fixes en V1 (J41) ; témoin (SM21)
-                rng=streams["cognition"],
                 aspiration=dict.fromkeys(NeedKind, aspiration),
                 settings=self._mind_settings,
                 trace_sink=self._trace_collector.record,
@@ -354,8 +354,7 @@ class FamilyModel(mesa.Model):
                     step,
                     self.config.economic_params,
                     self.config.needs,
-                    reference_options=allocation.reference_options,
-                    debt_income_months=allocation.debt_income_months,
+                    settings=allocation,
                     price_index=price,
                     reference_spending=reference[h.household_id],
                 ),

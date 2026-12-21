@@ -24,16 +24,14 @@ Critères d'acceptation :
 
 from decimal import Decimal
 
-import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tests.conftest import CONFIG_DIR
+from tests.conftest import CONFIG_DIR, shown
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
-from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
-from family_abm.cognition.maturation import ProfileSchedule
+from family_abm.baseline.satisficing import satisfice
 from family_abm.config.loader import load_config
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DecisionDomain, Money, NeedKind, PersonId, Sector, Status, q
@@ -170,10 +168,16 @@ def test_the_projection_is_the_sm3_update_without_recovery_nor_malnutrition(
 
 def test_the_care_menu_holds_the_executor_s_demand_and_the_projected_health() -> None:
     record = _record(CHILD, 8.0, severity=0.4)
-    menu = health.care_menu(record, health=0.6, severity=0.4, params=HEALTH, needs=NEEDS)
+    menu = health.care_menu(
+        record, (SEEK, POSTPONE), health=0.6, severity=0.4, params=HEALTH, needs=NEEDS
+    )
     assert (menu.patient, menu.health, menu.severity) == (CHILD, 0.6, 0.4)
     assert menu.reference_health == health.reference_health(8.0, HEALTH) == 1.0
-    assert menu.options == (SEEK, POSTPONE)
+    assert [entry.option for entry in menu.entries] == [SEEK, POSTPONE]
+    alone = health.care_menu(
+        record, (POSTPONE,), health=0.6, severity=0.4, params=HEALTH, needs=NEEDS
+    )
+    assert alone.entries == menu.entries[1:]  # les seules options présentées (J88)
     seek, postpone = menu.entries
     assert seek.demand == record.demand
     assert postpone.demand == with_care(record, POSTPONE, NEEDS).demand
@@ -283,23 +287,25 @@ def _percept(person: PersonId = HEAD, *, budget: Money | None = BUDGET) -> Perce
 
 def _menu(level: float, *, patient: PersonId = CHILD) -> health.CareMenu:
     record = _record(patient, 8.0, severity=0.5)
-    return health.care_menu(record, health=level, severity=0.5, params=HEALTH, needs=NEEDS)
+    return health.care_menu(
+        record, tuple(CareOption), health=level, severity=0.5, params=HEALTH, needs=NEEDS
+    )
 
 
 def _problem(
     menu: health.CareMenu,
     *,
     restraint: float | None = 1.5,
-    status_quo: str | None = None,
+    options: tuple[CareOption, ...] = (SEEK, POSTPONE),
     budget: Money = BUDGET,
 ) -> domains.DecisionProblem[CareOption]:
     return domains.care_problem(
         _percept(budget=budget),
+        options,
         aspiration=ASPIRATION,
         restraint=restraint,
         n_members=6,
         menu=menu,
-        status_quo=status_quo,
     )
 
 
@@ -321,17 +327,9 @@ def test_care_values_are_projected_relative_health_and_total_demand_over_the_cap
     assert problem.evaluate(SEEK, 3) == [problem.evaluate(SEEK, 1)[0]] * 3  # naïf, constant
 
 
-def test_seeking_care_is_the_most_gratifying_and_the_status_quo_is_given() -> None:
-    problem = _problem(_menu(0.6), status_quo=POSTPONE.value)
-    assert problem.most_gratifying == (SEEK.value,)
-    assert problem.status_quo == POSTPONE.value
-    assert problem.options == (SEEK, POSTPONE)
-
-
 # Seuil de santé 0,8 (ASPIRATION) ; avec γ_care = 0,3 et κ_U = 0,05, gravité 0,5, h* = 1 :
 # légère, les deux options passent C_santé ; moyenne, « se soigner » seulement ; grave, aucune.
 MILD, MEDIUM, GRAVE = 0.95, 0.81, 0.5
-WHOLE_CATALOGUE = EffectiveCognitiveProfile(max_alternatives=2, planning_horizon=1, impulsivity=0)
 
 
 def _between_the_totals(menu: health.CareMenu) -> Money:
@@ -365,9 +363,8 @@ def test_the_witness_s_care_choice_follows_the_satisficing_of_sm6(
         GRAVE: (False, False),
     }[level]
     perceived = _between_the_totals(menu) if budget == "between" else q(0)
-    problem = _problem(menu, budget=perceived)
-    for seed in range(4):
-        decision = satisfice(problem, WHOLE_CATALOGUE, np.random.default_rng(seed))
+    for order in ((SEEK, POSTPONE), (POSTPONE, SEEK)):
+        decision = satisfice(_problem(menu, budget=perceived, options=order), 1.0)
         assert (decision.choice, decision.reason) == (option, reason)
 
 
@@ -378,52 +375,34 @@ def test_a_null_reference_health_is_an_error() -> None:
         _problem(nought)
 
 
-def test_the_head_s_witness_keeps_a_status_quo_per_patient_and_names_it_in_its_trace() -> None:
+def test_the_head_s_witness_names_the_patient_and_reads_the_list_it_is_shown() -> None:
+    """Le chef décide pour chaque malade sur la liste présentée pour lui, statu quo en tête ; la
+    trace nomme le malade, et le témoin ne garde rien d'un malade à l'autre (J88)."""
     traces: list[MindTrace] = []
     mind = RuleMind(
-        rng=np.random.default_rng(0),
         aspiration=ASPIRATION,
         settings=RuleMindSettings.from_config(CONFIG),
         trace_sink=traces.append,
     )
-    scaffold = ProfileSchedule(CONFIG.profile_schedule, CONFIG.model.version).at(45.0)
-    actions = []
-    for patient in (CHILD, BABY):
-        situation = CareSituation(_percept(), scaffold, 6, _menu(0.6, patient=patient), (), None)
-        plan = mind.deliberate(situation)
-        assert isinstance(plan.action, CareAction)
-        actions.append(plan.action)
-    assert [a.member for a in actions] == [CHILD, BABY]
-    assert mind.care_status_quo == {CHILD: actions[0].option.value, BABY: actions[1].option.value}
+    lists = {
+        CHILD: shown(POSTPONE, SEEK, status_quo=(POSTPONE,)),
+        BABY: shown(SEEK, status_quo=(SEEK,)),
+    }
+    for patient, presented in lists.items():
+        menu = _menu(0.6, patient=patient)
+        action = mind.deliberate(
+            CareSituation(_percept(), 12.0, presented, 6, menu, (), None)
+        ).action
+        assert isinstance(action, CareAction) and action.member == patient
+        assert action.option in presented.options
     assert [(t.person_id, t.domain, t.member) for t in traces] == [
         (HEAD, DecisionDomain.CARE, CHILD),
         (HEAD, DecisionDomain.CARE, BABY),
     ]
-    assert [t.detail["status_quo"] for t in traces] == [None, None]
-    assert DecisionDomain.CARE not in mind.status_quo
-
-
-def test_the_witness_rereads_the_patient_s_status_quo_and_evaluates_it_first() -> None:
-    """Le statu quo d'un malade est l'option retenue à la décision précédente pour lui, dans
-    l'épisode comme d'un épisode à l'autre (J80 (7)) ; celui d'un autre malade n'y est pas lu."""
-    traces: list[MindTrace] = []
-    mind = RuleMind(
-        rng=np.random.default_rng(0),
-        aspiration=ASPIRATION,
-        settings=RuleMindSettings.from_config(CONFIG),
-        trace_sink=traces.append,
-    )
-    scaffold = ProfileSchedule(CONFIG.profile_schedule, CONFIG.model.version).at(45.0)
-    mind.care_status_quo.update({CHILD: POSTPONE.value, BABY: SEEK.value})
-    situation = CareSituation(_percept(), scaffold, 6, _menu(0.6), (), None)
-    plan = mind.deliberate(situation)
-    (trace,) = traces
-    assert trace.detail["status_quo"] == POSTPONE.value
-    evaluated = trace.detail["evaluated"]
-    assert isinstance(evaluated, tuple) and isinstance(evaluated[0], dict)
-    assert evaluated[0]["label"] == POSTPONE.value
-    assert isinstance(plan.action, CareAction)
-    assert mind.care_status_quo == {CHILD: plan.action.option.value, BABY: SEEK.value}
+    assert [t.detail["status_quo"] for t in traces] == [("postpone",), ("seek",)]
+    assert [t.detail["presented"] for t in traces] == [("postpone", "seek"), ("seek",)]
+    first = [t.detail["evaluated"][0]["label"] for t in traces]  # type: ignore[index,call-overload]
+    assert first == ["postpone", "seek"]
 
 
 # --- déclencheurs remis au chef pour les soins d'un mineur

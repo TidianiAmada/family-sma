@@ -151,6 +151,8 @@ def test_duplicate_member_keys_are_refused() -> None:
     [
         ("household.allocation.reference_options", [], "reference_options"),
         ("household.allocation.reference_options.1.id", "G1/younger_first", "doublons"),
+        # deux options de même structure compteraient deux fois dans la liste présentée (J88)
+        ("household.allocation.reference_options.0.structure", {"tiering": "prorata"}, "doublons"),
         ("household.allocation.reference_options.0.structure", {"tiering": "prorata", "x": 1}, "x"),
         ("household.allocation.choice_set", "libre", "choice_set"),
         ("situation.outlooks", "peut-être", "outlooks"),
@@ -385,6 +387,8 @@ def test_registry_path_resolving_to_nothing_is_refused(config_copy: Path) -> Non
         ("profile_schedule.max_alternatives.anchors", [[3, 1], [60, 5]], "0 an"),
         ("profile_schedule.aspiration_init.anchors", [[1, 1.0]], "0 an"),
         ("profile_schedule.aspiration_init.active_since", "v2", "dès la v1"),
+        ("profile_schedule.max_alternatives.active_since", "v2", "max_alternatives.*dès la v1"),
+        ("profile_schedule.restraint.active_since", "v2", "restraint.*dès la v1"),
     ],
 )
 def test_schedule_properties_fixed_by_the_odd(path: str, value: object, fragment: str) -> None:

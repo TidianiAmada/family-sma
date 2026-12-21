@@ -134,6 +134,7 @@ def option_outlooks(
                 MonthOutlook(
                     vital=_vital_coverage(vital, outcome.plan),
                     schooling=_schooling(prepared, outcome.plan),
+                    schooling_by_member=_schooling_by_member(prepared, outcome.plan),
                     debt_to_income=_ratio(outcome.debt, income),
                     head_needs=_head_coverage(head, outcome.plan),
                     reserve_months=_ratio(outcome.reserves, view.reference_spending),
@@ -215,6 +216,20 @@ def _schooling(prepared: Tiers, plan: AllocationPlan) -> float:
         ZERO,
     )
     return float(granted / required)
+
+
+def _schooling_by_member(prepared: Tiers, plan: AllocationPlan) -> Mapping[PersonId, float]:
+    """Part des coûts ÉDUC de chaque élève couverte, dans l'ordre du foyer ; sans coût, un
+    membre n'y figure pas. ``schooling`` en est le total, qui ne dit pas quel élève est servi."""
+    return MappingProxyType(
+        {
+            person_id: float(
+                plan.grants.get(person_id, {}).get(NeedKind.EDUCATION, ZERO)
+                / part[NeedKind.EDUCATION]
+            )
+            for person_id, part in prepared.education.parts.items()
+        }
+    )
 
 
 def _head_coverage(head: Percept, plan: AllocationPlan) -> Mapping[NeedKind, float]:

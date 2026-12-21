@@ -13,9 +13,10 @@ par an, inscription au TEMPS 2 ; J87) se déroule en trois temps, tous foyers co
    sous-phase, tous foyers confondus ; il n'est pas appelé s'il n'y a rien à délibérer.
    ``resolve_inline``, celui de la phase 1, fait délibérer chaque décideur, requête par requête,
    dans l'ordre ; l'envoi groupé à l'inférence viendra avec T-123 (question ouverte, J84 (5)) ;
-3. **Adoption** : dans l'ordre de la détection, le plan est vérifié (domaine attendu), son
-   action remise à l'exécuteur par le point de décision, et le plan délibéré adopté **après**
-   l'acceptation de son action. Un refus est une erreur dure en phase 1 (SM6.2).
+3. **Adoption** : dans l'ordre de la détection, le plan est vérifié (domaine attendu, option
+   de la liste présentée ; J88), son action remise à l'exécuteur par le point de décision, et
+   le plan délibéré adopté **après** l'acceptation de son action. Un refus est une erreur dure
+   en phase 1 (SM6.2).
 
 Ce module est le seul, hors des esprits, qui appelle ``Mind.deliberate`` (règle dure 2,
 ``tests/architecture/test_minds.py``) ; le résolveur ne reçoit que des requêtes, sans la
@@ -28,8 +29,22 @@ from dataclasses import dataclass
 from family_abm.agents.household import DecisionPoint, HouseholdAgent, PlanKey
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import HouseholdId
-from family_abm.minds.mind import Situation
-from family_abm.protocol.actions import DomainAction
+from family_abm.minds.mind import (
+    AllocationSituation,
+    CareSituation,
+    DemandSituation,
+    EnrollmentSituation,
+    Situation,
+    TimeUseSituation,
+)
+from family_abm.protocol.actions import (
+    AllocationAction,
+    CareAction,
+    DemandAction,
+    DomainAction,
+    EnrollmentAction,
+    TimeUseAction,
+)
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world.triggers import Consultation, StandingPlan, delivered, detect
 
@@ -54,8 +69,9 @@ vide."""
 
 def resolve_inline(requests: Sequence[DeliberationRequest]) -> list[Plan]:
     """Résolveur de la phase 1 : chaque décideur délibère sur sa situation, requête par
-    requête, dans l'ordre des requêtes (foyers, puis points de décision du foyer). Chaque esprit
-    tire dans son propre flux : l'ordre des foyers ne change aucun tirage."""
+    requête, dans l'ordre des requêtes (foyers, puis points de décision du foyer). Les esprits
+    ne tirent rien ici : la liste présentée est tirée à la détection, dans un générateur propre
+    à chaque délibération ; l'ordre des foyers ne change aucun tirage."""
     return [request.deliberate(request.situation) for request in requests]
 
 
@@ -105,8 +121,9 @@ def run_subphase[A: DomainAction](
     Raises
     ------
     DecisionError
-        Le résolveur ne rend pas un plan par requête, ou un plan n'est pas du domaine attendu
-        (SM13) ; ou ce que lève l'exécution d'une action refusée (SM6.2).
+        Le résolveur ne rend pas un plan par requête, un plan n'est pas du domaine attendu, ou
+        son action n'est pas dans la liste présentée (SM13) ; ou ce que lève l'exécution d'une
+        action refusée (SM6.2).
 
     Référence : ODD v2 SM6.3, §3.2 ; J84.
     """
@@ -123,9 +140,13 @@ def run_subphase[A: DomainAction](
             f"domaine {requests[0].key.domain.value} au pas {detected[0].point.step} :"
             f" le résolveur rend {len(plans)} plans pour {len(requests)} requêtes"
         )
-    resolved = iter(plans)
+    resolved = iter(zip(requests, plans, strict=True))
     for item in detected:
-        _apply(item, next(resolved) if item.deliberates else item.current)
+        if item.deliberates:
+            request, plan = next(resolved)
+            _apply(item, plan, request.situation)
+        else:
+            _apply(item, item.current, None)
 
 
 def _detect[A: DomainAction](household: HouseholdAgent, point: DecisionPoint[A]) -> _Detected[A]:
@@ -145,10 +166,46 @@ def _request[A: DomainAction](item: _Detected[A]) -> DeliberationRequest:
     )
 
 
-def _apply[A: DomainAction](item: _Detected[A], plan: Plan | None) -> None:
-    """Action du plan (délibéré, ou en vigueur si le point ne délibère pas), vérifiée et remise
-    à l'exécuteur ; un plan délibéré est adopté après l'acceptation de son action. Une requête
-    restée sans plan est une erreur : l'ancien plan ne s'applique jamais à sa place."""
+def is_presented(situation: Situation, action: DomainAction) -> bool:
+    """Vrai si l'action est choisie dans la liste présentée au délibérant (SM13 ; J88).
+
+    Sont vérifiés : l'option d'un usage du temps, de soins ou d'une inscription ; les deux
+    niveaux d'une demande ; la structure d'une allocation, sauf si elle est libre (bras B et C
+    de M2). Une option que le monde autorise mais qui n'a pas été présentée est refusée :
+    l'attention limitée s'impose ainsi de la même façon aux deux esprits, sauf la structure de
+    l'allocation dans les bras B et C.
+
+    Raises
+    ------
+    DecisionError
+        Situation et action de deux domaines différents.
+    """
+    match situation, action:
+        case TimeUseSituation(), TimeUseAction():
+            return action.option in situation.presented.options
+        case DemandSituation(), DemandAction():
+            return {action.food, action.other} <= set(situation.presented.options)
+        case CareSituation(), CareAction():
+            return action.option in situation.presented.options
+        case EnrollmentSituation(), EnrollmentAction():
+            return action.option in situation.presented.options
+        case AllocationSituation(), AllocationAction():
+            offered = [outlook.structure for outlook in situation.outlooks]
+            return situation.free_structure or action.structure in offered
+        case _:
+            raise DecisionError(
+                f"situation du domaine {situation.domain.value} et action du domaine"
+                f" {action.domain.value}"
+            )
+
+
+def _apply[A: DomainAction](
+    item: _Detected[A], plan: Plan | None, situation: Situation | None
+) -> None:
+    """Action du plan (délibéré sur ``situation``, ou en vigueur si le point ne délibère pas),
+    vérifiée et remise à l'exécuteur ; un plan délibéré est adopté après l'acceptation de son
+    action. Une requête restée sans plan est une erreur : l'ancien plan ne s'applique jamais à
+    sa place."""
     point, household = item.point, item.household
     if plan is None:
         raise DecisionError(
@@ -162,7 +219,14 @@ def _apply[A: DomainAction](item: _Detected[A], plan: Plan | None) -> None:
             f" plan du domaine {plan.domain.value} au lieu du domaine"
             f" {point.expected.domain.value}"
         )
+    if situation is not None and not is_presented(situation, action):
+        raise DecisionError(
+            f"{household.household_id} au pas {point.step} : {point.decider.person_id} choisit"
+            f" hors de la liste présentée ({', '.join(situation.presented.options)}) :"
+            f" {action.model_dump_json()}"
+        )
     point.execute(action)
+    household.executed(point.key, action)
     if item.deliberates:
         household.adopt(point.key, plan, point.step, point.context, item.found)
 

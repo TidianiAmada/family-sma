@@ -14,13 +14,12 @@ import math
 from collections.abc import Sequence
 from dataclasses import replace
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
-import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES
+from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES, reference_structure, shown
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
@@ -31,7 +30,12 @@ from family_abm.core.errors import DecisionError
 from family_abm.core.types import NeedKind, Sector, Status, q
 from family_abm.minds.mind import AllocationSituation
 from family_abm.minds.traces import MindTrace
-from family_abm.protocol.actions import DemandAction, DemandLevel, ProrataStructure
+from family_abm.protocol.actions import (
+    DemandAction,
+    DemandLevel,
+    EducationPriority,
+    ProrataStructure,
+)
 from family_abm.protocol.plans import Trigger, TriggerKind
 from family_abm.world import allocation, projection
 from family_abm.world.allocation import (
@@ -195,7 +199,7 @@ def test_projection_keeps_stocks_signed_and_borrowing_within_limit(
 ) -> None:
     view = _view(cash=cash, assets=assets, debt=debt, credit_limit=limit, income=income)
     opening = q(debt)
-    for month in _project(REFERENCE_STRUCTURES[f"{kind}/younger_first"], view, 6):
+    for month in _project(reference_structure(kind, "younger_first"), view, 6):
         plan = month.plan
         assert min(plan.cash_left, plan.withdrawal, plan.borrowing, plan.service_paid) >= 0
         assert month.debt >= 0 and 0 <= month.arrears <= month.debt
@@ -243,9 +247,7 @@ def test_vital_coverage_adds_up_the_vital_needs_of_a_sick_member() -> None:
     600 vitaux, et 70 de SANTÉ sur 100 : l'excédent d'ALIM ne compense pas la SANTÉ."""
     health = NeedKind.HEALTH
     sick = MemberDemand(HEAD, 40, {F: q(1000), health: q(100)}, {F: q(600), health: q(100)})
-    month = _outlooks(_view([sick], cash=770, credit_limit=0), months=1)["G3/proportional"].months[
-        0
-    ]
+    month = _outlooks(_view([sick], cash=770, credit_limit=0), months=1)["G3"].months[0]
     assert dict(month.vital) == {HEAD: float(Decimal(670) / Decimal(700))}
 
 
@@ -264,21 +266,32 @@ def test_the_head_need_is_at_most_fully_covered() -> None:
     assert dict(month.head_needs) == {F: 1.0, OTHER: 1.0}
 
 
-def test_school_priorities_are_not_told_apart_by_the_criteria() -> None:
-    """C2 lit la part totale des coûts d'éducation couverte : 250 pour 500 demandés, quel que
-    soit l'élève servi. ⚑ J85 : rien, dans les grandeurs remises, ne distingue ces options."""
+def test_school_priorities_are_told_apart_pupil_by_pupil() -> None:
+    """C2 lit la part totale des coûts d'éducation couverte : 250 pour 500 demandés (300 pour
+    l'adolescent, 200 pour l'enfant), quel que soit l'élève servi. La part de chaque élève,
+    remise aux deux esprits, dit ce que change la priorité scolaire (choix de l'auteur, J88)."""
     outlooks = _outlooks(_view(cash=1690, credit_limit=0), months=1)
-    youngest, eldest = (outlooks[f"G1/{p}"] for p in ("younger_first", "eldest_first"))
-    assert youngest.structure != eldest.structure and youngest.months == eldest.months
+    months = {p: outlooks[f"G1/{p}"].months[0] for p in get_args(EducationPriority)}
+    assert {month.schooling for month in months.values()} == {0.5}
+    shares = {p: dict(month.schooling_by_member) for p, month in months.items()}
+    assert shares == {
+        "younger_first": {TEEN: pytest.approx(50 / 300), CHILD: 1.0},
+        "eldest_first": {TEEN: pytest.approx(250 / 300), CHILD: 0.0},
+        "proportional": {TEEN: pytest.approx(0.5), CHILD: pytest.approx(0.5)},
+    }
+    others = [replace(month, schooling_by_member={}) for month in months.values()]
+    assert others[0] == others[1]  # le reste ne les distingue pas
 
 
-def test_every_option_covers_the_horizon_and_same_structures_share_a_projection() -> None:
+def test_a_household_without_pupil_has_no_share_by_pupil() -> None:
+    demands = [_demand(HEAD, 40, food=1000, vital=600)]
+    for outlook in _outlooks(_view(demands, cash=0)).values():
+        assert dict(outlook.months[0].schooling_by_member) == {}
+
+
+def test_every_option_covers_the_horizon() -> None:
     outlooks = _outlooks(_view(), months=4)
     assert {len(o.months) for o in outlooks.values()} == {4}
-    # la priorité scolaire est sans objet pour G2 et G3 : une seule projection pour trois options
-    for kind in ("G2", "G3"):
-        same = [outlooks[f"{kind}/{p}"].months for p in ("younger_first", "eldest_first")]
-        assert same[0] is same[1]
 
 
 def test_outlooks_are_read_only() -> None:
@@ -287,15 +300,20 @@ def test_outlooks_are_read_only() -> None:
         month.vital[HEAD] = 0.0  # type: ignore[index]
     with pytest.raises(TypeError):
         month.head_needs[F] = 0.0  # type: ignore[index]
+    with pytest.raises(TypeError):
+        month.schooling_by_member[CHILD] = 0.0  # type: ignore[index]
 
 
 # --- le témoin suit la mécanique du monde
 
 
-def _choices(view: AllocationView, seeds: int = 30) -> list[MindTrace]:
-    """Première allocation du témoin pour chaque graine, sur les projections du monde."""
+def _choices(view: AllocationView) -> list[MindTrace]:
+    """Allocation du témoin pour chaque liste de quatre options consécutives, sur les projections
+    du monde."""
     traces: list[MindTrace] = []
     scaffold = ProfileSchedule(CONFIG.profile_schedule, CONFIG.model.version).at(48.0)
+    horizon = scaffold["planning_horizon"]
+    assert horizon is not None
     outlooks = projection.option_outlooks(
         OPTIONS,
         _head(),
@@ -304,9 +322,9 @@ def _choices(view: AllocationView, seeds: int = 30) -> list[MindTrace]:
         months=scaffold.projected_months,
         debt_income_months=CONFIG.household.allocation.debt_income_months,
     )
-    for seed in range(seeds):
+    for start in range(len(outlooks)):
+        examined = tuple((outlooks * 2)[start : start + 4])
         mind = RuleMind(
-            rng=np.random.default_rng(seed),
             aspiration=dict.fromkeys(NeedKind, 0.8),
             settings=RuleMindSettings.from_config(CONFIG),
             trace_sink=traces.append,
@@ -314,10 +332,12 @@ def _choices(view: AllocationView, seeds: int = 30) -> list[MindTrace]:
         mind.deliberate(
             AllocationSituation(
                 percept=_head(),
-                scaffold=scaffold,
+                horizon=horizon,
+                presented=shown(*(outlook.option_id for outlook in examined)),
+                free_structure=False,
                 view=view,
                 conditions=CONDITIONS,
-                outlooks=outlooks,
+                outlooks=examined,
                 triggers=(Trigger(kind=TriggerKind.NO_PLAN),),
                 plan=None,
             )
@@ -329,7 +349,7 @@ def test_a_change_in_the_world_mechanics_reaches_the_witness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Un monde qui exécuterait toute structure au prorata : l'exécuteur et les projections
-    changent ensemble, et le témoin choisit autrement, aux mêmes tirages."""
+    changent ensemble, et le témoin choisit autrement, sur les mêmes listes."""
     view = _view(cash=2500, income=2500)
     before, choices = _outlooks(view), _choices(view)
     execute = allocation.allocate
@@ -339,10 +359,10 @@ def test_a_change_in_the_world_mechanics_reaches_the_witness(
 
     monkeypatch.setattr(allocation, "allocate", always_prorata)
     after, changed = _outlooks(view), _choices(view)
-    assert after["G3/proportional"] == before["G3/proportional"]
-    assert after["G1/younger_first"].months == before["G3/proportional"].months
+    assert after["G3"] == before["G3"]
+    assert after["G1/younger_first"].months == before["G3"].months
     assert after["G1/younger_first"].months != before["G1/younger_first"].months
-    assert [t.detail["k"] for t in changed] == [t.detail["k"] for t in choices]
+    assert [t.detail["presented"] for t in changed] == [t.detail["presented"] for t in choices]
     assert [t.label for t in changed] != [t.label for t in choices]
 
 
@@ -352,7 +372,6 @@ def test_the_witness_refuses_outlooks_that_miss_its_horizon() -> None:
         where="h0000-p0 au pas 7",
         head_aspiration=dict.fromkeys(NeedKind, 0.8),
         preferences=RuleMindSettings.from_config(CONFIG).allocation,
-        status_quo=None,
     )
     assert len(problem.evaluate(problem.options[0], 3)) == 3
     with pytest.raises(DecisionError, match="h0000-p0 au pas 7 .* projetée sur 3 mois"):

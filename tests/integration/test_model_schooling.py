@@ -202,14 +202,14 @@ def test_the_menu_follows_the_level_and_the_means_of_the_household(
     baseline_config: SimulationConfig,
 ) -> None:
     """L'enfant aura trois années validées à la rentrée : ses frais sont ceux de ce niveau, et
-    non de celui du mois. Les frais de tous sont couverts, et le profil remis est celui du chef."""
+    non de celui du mois. Les frais de tous sont couverts, et l'horizon remis est celui du chef."""
     model, household, mind = _model(_able_to_pay(baseline_config))
     _advance(model, DECISION + 1)
     child = next(s for s in mind.enrollments if s.member == household.members[CHILD].person_id)
     assert child.menu.entry.educ_years == 3.0
     assert (child.menu.entry.cost, child.menu.entry.coverage) == (9000, 1.0)
     assert all(entry.coverage == 1.0 for entry in child.menu.entries)
-    assert child.scaffold == household.head.profile != household.members[CHILD].profile
+    assert child.horizon == household.head.horizon != household.members[CHILD].horizon
 
 
 def test_the_witness_enrols_the_members_whose_costs_are_covered(
@@ -367,7 +367,7 @@ def _drop_out_at(at: int) -> Callable[[TimeUseSituation], TimeUseAction]:
     """Continue d'étudier, abandonne au pas ``at``, puis garde l'option courante."""
 
     def choose(situation: TimeUseSituation) -> TimeUseAction:
-        options = situation.menu.options
+        options = situation.presented.options
         if TimeUseOption.STUDY not in options:
             return keep_time_use(situation)
         dropping = situation.percept.step >= at
@@ -475,7 +475,7 @@ def test_an_earlier_drop_out_plan_does_not_undo_a_new_enrolment(
     eldest = household.members[ELDEST]
 
     def drop_out_once(situation: TimeUseSituation) -> TimeUseAction:
-        if TimeUseOption.STUDY not in situation.menu.options:
+        if TimeUseOption.STUDY not in situation.presented.options:
             return keep_time_use(situation)
         dropping = situation.percept.step == DECISION
         option = TimeUseOption.DROP_OUT if dropping else TimeUseOption.STUDY

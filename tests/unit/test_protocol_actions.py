@@ -22,7 +22,7 @@ import pydantic
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tests.conftest import REFERENCE_STRUCTURES
+from tests.conftest import REFERENCE_STRUCTURES, reference_structure
 
 from family_abm.core.errors import ProtocolError
 from family_abm.core.types import (
@@ -458,9 +458,15 @@ def _summary(
     return ("tiers", in_remainder, borrow, structure.extra_repayment, structure.savings_reserve)
 
 
-def test_reference_options_are_the_eighteen_templates_in_order() -> None:
-    """L'ordre compte : le témoin mélange le catalogue, et les empreintes en dépendent (J85)."""
-    assert list(REFERENCE_STRUCTURES) == [f"{k}/{p}" for k in COMPILED for p in PRIORITIES]
+def test_reference_options_are_fourteen_distinct_structures_in_order() -> None:
+    """Une structure, une option : la priorité scolaire n'est déclinée que là où elle a un effet
+    (choix de l'auteur, J88). L'ordre compte : le monde mélange le catalogue, et les empreintes en
+    dépendent (J85)."""
+    expected: list[str] = []
+    for kind in COMPILED:
+        expected += [kind] if kind in ("G2", "G3") else [f"{kind}/{p}" for p in PRIORITIES]
+    assert list(REFERENCE_STRUCTURES) == expected
+    assert len(expected) == len(set(REFERENCE_STRUCTURES.values())) == 14
 
 
 @pytest.mark.parametrize("kind", list(COMPILED))
@@ -468,7 +474,7 @@ def test_reference_options_are_the_eighteen_templates_in_order() -> None:
 def test_reference_options_follow_the_table_of_the_odd(
     kind: str, priority: EducationPriority
 ) -> None:
-    structure = REFERENCE_STRUCTURES[f"{kind}/{priority}"]
+    structure = reference_structure(kind, priority)
     assert _summary(structure) == COMPILED[kind]
     if isinstance(structure, TieredStructure) and isinstance(structure.education, EducationOwnTier):
         assert structure.education.priority == priority

@@ -350,7 +350,9 @@ def test_situations_are_written_when_asked(
         assert situation["domain"] == row["domain"]
         assert situation["percept"]["person_id"] == row["person_id"]
         assert situation["percept"]["step"] == row["step"]
-        assert situation["scaffold"].keys() >= {"age_years", "values"}
+        presented = situation["presented"]
+        assert presented["options"] and set(presented["status_quo"]) <= set(presented["options"])
+        assert situation["horizon"] >= 0
     path = (kept.run_dir / "mind_traces.parquet").as_posix()
     with duckdb.connect() as connection:
         read = connection.execute(

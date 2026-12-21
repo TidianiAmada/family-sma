@@ -157,7 +157,7 @@ def test_the_income_earned_at_time_3_is_the_income_the_menu_announced(
 
     def recorder(position: int) -> Callable[[TimeUseSituation], TimeUseOption]:
         def choose(situation: TimeUseSituation) -> TimeUseOption:
-            options = situation.menu.options
+            options = situation.presented.options
             option = options[(situation.percept.step + position) % len(options)]
             plans[position].append(option)
             return option
@@ -202,7 +202,7 @@ def test_a_closed_option_makes_the_member_deliberate_again(
     params: EconomicParams = config.economic_params
 
     def choose(situation: TimeUseSituation) -> TimeUseOption:
-        open_ = situation.menu.options
+        open_ = situation.presented.options
         return TimeUseOption.STUDY_WORK if TimeUseOption.STUDY_WORK in open_ else open_[0]
 
     mind = _choosing(model, ELDEST, choose)
@@ -213,5 +213,5 @@ def test_a_closed_option_makes_the_member_deliberate_again(
     last = mind.uses[-1]
     assert last.percept.step == weak_at
     assert TriggerKind.OPTIONS in {t.kind for t in last.triggers}
-    assert last.menu.options == (TimeUseOption.STUDY,)
+    assert last.presented.options == (TimeUseOption.STUDY,)
     assert (eldest.econ.status, eldest.econ.hours) == (Status.STUDENT, 0.0)

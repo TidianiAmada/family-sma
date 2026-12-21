@@ -34,7 +34,7 @@ patrimoine (I2), ni dans aucune décision. La mesure NTA le lit au Ledger (SM14)
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from types import MappingProxyType
@@ -246,21 +246,17 @@ class TimeUseEntry:
 
 @dataclass(frozen=True, slots=True)
 class TimeUseMenu:
-    """Menu chiffré de l'usage du temps d'une personne au pas (J72 (4), J79) : ses options
-    ouvertes dans l'ordre du catalogue, son option courante (``None`` si son occupation n'en
-    est pas une option ouverte), le revenu anticipé de son occupation courante (FCFA/mois) et
-    la capacité de travail wc qui a servi à le calculer, celle d'après la mise à jour de la
-    santé (1.2), et non celle de la perception du TEMPS 1.1."""
+    """Menu chiffré de l'usage du temps d'une personne au pas (J72 (4), J79) : les options
+    qui lui sont présentées, dans l'ordre de la présentation (``world.presentation``), son
+    option courante (``None`` si son occupation n'est pas une option présentée), le revenu
+    anticipé de son occupation courante (FCFA/mois) et la capacité de travail wc qui a servi à
+    le calculer, celle d'après la mise à jour de la santé (1.2), et non celle de la perception
+    du TEMPS 1.1."""
 
     entries: tuple[TimeUseEntry, ...]
     current: TimeUseOption | None
     current_income: Money
     work_capacity: float
-
-    @property
-    def options(self) -> tuple[TimeUseOption, ...]:
-        """Options ouvertes, dans l'ordre du catalogue."""
-        return tuple(entry.option for entry in self.entries)
 
 
 CATALOGUE: Mapping[Status, tuple[TimeUseOption, ...]] = MappingProxyType(
@@ -453,6 +449,7 @@ def earnings(
 
 def time_use_menu(
     occupation: Occupation,
+    options: Sequence[TimeUseOption],
     *,
     age_years: float,
     educ_years: float,
@@ -466,6 +463,8 @@ def time_use_menu(
     ----------
     occupation
         Occupation courante.
+    options
+        Options présentées à la personne, parmi ses options ouvertes (``time_use_options``).
     age_years, educ_years, sex
         Profil de la personne pour l'équation de gains (années, années d'études).
     work_capacity
@@ -476,9 +475,9 @@ def time_use_menu(
     Returns
     -------
     TimeUseMenu
-        Pour chaque option ouverte (``time_use_options``), le revenu du travail que le TEMPS
-        3.1 acquerra si elle est choisie (``earnings`` de son issue) ; l'option courante si
-        elle est ouverte, et le revenu de l'occupation courante.
+        Pour chaque option présentée, dans l'ordre, le revenu du travail que le TEMPS 3.1
+        acquerra si elle est choisie (``earnings`` de son issue) ; l'option courante si elle
+        est présentée, et le revenu de l'occupation courante.
 
     Référence : ODD v2 SM13 ; J72 (4), J79.
     """
@@ -493,9 +492,6 @@ def time_use_menu(
             params=params,
         )
 
-    options = time_use_options(
-        occupation, age_years=age_years, work_capacity=work_capacity, params=params
-    )
     entries = tuple(
         TimeUseEntry(
             option,

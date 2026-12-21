@@ -27,21 +27,32 @@ from family_abm.protocol.actions import (
     TimeUseAction,
 )
 from family_abm.protocol.plans import Plan
+from family_abm.world.presentation import Presentation
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 REFERENCE_STRUCTURES: dict[str, TieredStructure | ProrataStructure] = {
     option.id: option.structure
     for option in load_config(CONFIG_DIR).household.allocation.reference_options
 }
-"""Options de référence de l'allocation par identifiant (``G1/younger_first``, …)."""
+"""Options de référence de l'allocation par identifiant (``G1/younger_first``, ``G3``, …)."""
+
+
+def reference_structure(kind: str, priority: str) -> TieredStructure | ProrataStructure:
+    """Structure d'un gabarit de la v1.0 pour une priorité scolaire ; G2 et G3, où elle est sans
+    effet, n'en ont qu'une (J88)."""
+    unique = REFERENCE_STRUCTURES.get(kind)
+    return REFERENCE_STRUCTURES[f"{kind}/{priority}"] if unique is None else unique
+
+
+def shown[T](*options: T, status_quo: tuple[T, ...] = ()) -> Presentation[T]:
+    """Liste présentée écrite à la main, dans l'ordre donné."""
+    return Presentation(options, status_quo)
 
 
 def keep_time_use(situation: TimeUseSituation) -> TimeUseAction:
-    """Usage du temps d'un esprit scripté : l'option courante, ou la première option ouverte
-    si l'occupation n'en réalise aucune."""
-    menu = situation.menu
-    option = menu.options[0] if menu.current is None else menu.current
-    return TimeUseAction(kind="time_use", option=option)
+    """Usage du temps d'un esprit scripté : le statu quo, premier de la liste présentée, ou la
+    première option présentée si l'occupation n'en réalise aucune."""
+    return TimeUseAction(kind="time_use", option=situation.presented.options[0])
 
 
 def seek_care(situation: CareSituation) -> CareAction:

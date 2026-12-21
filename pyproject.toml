@@ -263,6 +263,20 @@ ignore_imports = [
 # l'allocation : tout autre relais rompt le contrat.
 
 [[tool.importlinter.contracts]]
+id = "C22"
+name = "C22: Le témoin ne tire rien : ni flux, ni présentation, ni calendrier de maturation"
+type = "forbidden"
+source_modules = ["family_abm.baseline"]
+forbidden_modules = [
+    "family_abm.core.rng",
+    "family_abm.world.presentation",
+    "family_abm.cognition",
+]
+ignore_imports = ["family_abm.minds.mind -> family_abm.world.presentation"]
+# J88 : il parcourt la liste que le monde lui présente (type Presentation de sa situation),
+# sans la tirer ; numpy et random, externes, sont tenus par tests/architecture/test_minds.py.
+
+[[tool.importlinter.contracts]]
 id = "C20"
 name = "C20: La configuration ne dépend que du noyau et du langage d'actions"
 type = "forbidden"
@@ -319,6 +333,7 @@ forbidden_modules = [
     "family_abm.world.needs",
     "family_abm.world.health",
     "family_abm.world.perception",
+    "family_abm.world.presentation",
     "family_abm.world.projection",
     "family_abm.world.schooling",
     "family_abm.world.triggers",

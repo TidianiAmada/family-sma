@@ -1,9 +1,12 @@
 """Tests de RngStreams (01 §7, S4) : sous-flux nommés, stables et reproductibles."""
 
+import zlib
+
 import numpy as np
 import pytest
 
 from family_abm.core.rng import RngStreams
+from family_abm.core.types import DecisionDomain
 
 N_DRAWS = 50
 
@@ -68,6 +71,64 @@ def test_household_streams_differ_between_households_and_from_root() -> None:
     h1 = _draws(root.for_household(1), "health")
     assert not np.array_equal(h0, h1)
     assert not np.array_equal(h0, _draws(RngStreams(42), "health"))
+
+
+def test_a_use_has_its_own_generator_whatever_was_drawn_before() -> None:
+    """J88 : le générateur d'un usage ne dépend que du flux et de la clé, ni des usages
+    précédents, ni des tirages déjà faits dans le flux."""
+    alone = RngStreams(42).for_use("attention", 7, "care", "h0000-p4").random(N_DRAWS)
+    busy = RngStreams(42)
+    busy["attention"].random(1_000)
+    for step in range(7):
+        busy.for_use("attention", step, "care", "h0000-p4").random(3)
+    again = busy.for_use("attention", 7, "care", "h0000-p4").random(N_DRAWS)
+    assert np.array_equal(again, alone)
+
+
+def test_uses_of_a_stream_are_distinct() -> None:
+    """Le pas, le domaine, le membre, la graine et la personne changent chacun le générateur ;
+    et un usage ne redonne pas les tirages du flux lui-même."""
+    root = RngStreams(42)
+    uses = [
+        root.for_use("attention", 7, "care", "h0000-p4"),
+        root.for_use("attention", 8, "care", "h0000-p4"),
+        root.for_use("attention", 7, "demand", "h0000-p4"),
+        root.for_use("attention", 7, "care", "h0000-p5"),
+        RngStreams(43).for_use("attention", 7, "care", "h0000-p4"),
+        root.for_household(0).for_use("attention", 7, "care", "h0000-p4"),
+        root["attention"],
+    ]
+    assert len({tuple(rng.random(N_DRAWS)) for rng in uses}) == len(uses)
+
+
+def test_a_use_of_an_unknown_stream_is_refused() -> None:
+    with pytest.raises(KeyError, match="unknown_stream"):
+        RngStreams(42).for_use("unknown_stream", 0)
+
+
+@pytest.mark.parametrize(
+    ("step", "labels", "error"),
+    [
+        (-1, ("care",), ValueError),  # pas négatif
+        (2**32, ("care",), ValueError),  # deux mots : se confondrait avec (0, 1)
+        (True, ("care",), TypeError),
+        (7.0, ("care",), TypeError),
+        (7, (5,), TypeError),  # un entier à la place d'un texte : se confondrait avec un CRC
+    ],
+)
+def test_an_ambiguous_use_key_is_refused(
+    step: object, labels: tuple[object, ...], error: type
+) -> None:
+    """Une clé d'usage n'a qu'une lecture : un pas d'un seul mot, puis des textes."""
+    with pytest.raises(error, match="attention"):
+        RngStreams(42).for_use("attention", step, *labels)  # type: ignore[arg-type]
+
+
+def test_the_domains_have_distinct_use_keys() -> None:
+    """Le domaine entre dans la clé par son CRC-32 : deux domaines ne partagent pas un
+    générateur au même pas pour le même membre."""
+    words = {zlib.crc32(domain.value.encode()) for domain in DecisionDomain}
+    assert len(words) == len(DecisionDomain)
 
 
 @pytest.mark.parametrize("seed", [-1, True])

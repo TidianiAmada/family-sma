@@ -3,12 +3,13 @@ plan hors du domaine de la situation, ou une action refusée par l'exécuteur, e
 (ODD v2 SM13, SM6.2 ; J69 (3), J70). En régime ``monthly``, chaque esprit délibère chaque mois,
 et sa situation porte les déclencheurs et le plan en vigueur (SM6.3 ; J71)."""
 
+import json
 from collections.abc import Callable
 
 import pytest
 from tests.conftest import REFERENCE_STRUCTURES, keep_enrollment, keep_time_use, seek_care
 
-from family_abm.config.schemas import SCAFFOLD_PARAMETERS, SimulationConfig
+from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import AllocationError, DecisionError
 from family_abm.minds.mind import (
     AllocationSituation,
@@ -19,6 +20,7 @@ from family_abm.minds.mind import (
     Situation,
     TimeUseSituation,
 )
+from family_abm.minds.situation_json import to_canonical_json
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     AllocationAction,
@@ -141,18 +143,23 @@ def test_monthly_situations_carry_the_triggers_and_the_plan_in_force(
     assert {s.expires_at - s.adopted_at for s in household.standing_plans.values()} == {1}
 
 
-def test_situations_never_carry_the_initial_aspiration(baseline_config: SimulationConfig) -> None:
-    """J72 (5) : le profil remis dans une situation ne porte que les paramètres d'échafaudage,
-    par leur liste explicite ; A₀ (``aspiration_init``), qui ne sert qu'à l'initialisation,
-    n'est jamais remis aux esprits (ODD v2 SM13)."""
+def test_situations_carry_the_horizon_and_no_other_calendar_parameter(
+    baseline_config: SimulationConfig,
+) -> None:
+    """J72 (5), J88 : du calendrier, une situation ne porte que H, à l'âge du délibérant ; K et ι
+    sont déjà appliqués à la liste présentée, R l'est à l'échéance, et ni A₀ ni les préférences du
+    témoin ne sont remis aux esprits (ODD v2 SM13)."""
     model, minds = _model(baseline_config, _scripted(NORM, _granting(None)))
     for _ in range(2):
         model.step()
     seen = [situation for mind in minds.values() for situation in mind.seen]
     kinds = {TimeUseSituation, DemandSituation, AllocationSituation}
     assert kinds <= {type(s) for s in seen} <= kinds | {CareSituation}
-    assert all(set(s.scaffold.values) == SCAFFOLD_PARAMETERS for s in seen)
-    assert all("aspiration_init" not in s.scaffold.values for s in seen)
+    names = set(baseline_config.profile_schedule.parameters())
+    assert all(not names & set(json.loads(to_canonical_json(s))) for s in seen)
+    for person in model.households[0].members:
+        horizons = {s.horizon for s in minds[person.person_id].seen}
+        assert person.horizon in horizons and max(horizons) == person.horizon
 
 
 def test_situations_carry_the_world_facts_the_executor_applies(
@@ -208,21 +215,21 @@ def test_a_time_use_from_another_domain_is_a_hard_error(
 
 
 def test_a_closed_time_use_option_is_a_hard_error(baseline_config: SimulationConfig) -> None:
-    """Le père, occupé, choisit d'étudier : option fermée à son statut, refus
-    ``option_unavailable`` (SM6.2 ; J79) ; son occupation ne change pas."""
+    """Le père, occupé, choisit d'étudier : option fermée à son statut, donc jamais présentée
+    (J79, J88) ; son occupation ne change pas."""
     model, _ = _model(baseline_config, _scripted(NORM, _granting(None)))
     father = model.households[0].members[0]
     study = TimeUseAction(kind="time_use", option=TimeUseOption.STUDY)
     father.mind = ScriptedMind(lambda _situation: study)
     before = (father.econ.status, father.econ.sector, father.econ.hours)
-    with pytest.raises(DecisionError, match="refusé.*option_unavailable"):
+    with pytest.raises(DecisionError, match="hors de la liste présentée .*study"):
         model.step()
     assert (father.econ.status, father.econ.sector, father.econ.hours) == before
 
 
 def test_a_refused_allocation_is_a_hard_error(baseline_config: SimulationConfig) -> None:
-    """Chacun demande « sub », le chef accorde « asp » : refus ``above_demand`` (SM6.2)."""
-    model, _ = _model(baseline_config, _scripted(SUB, _granting(ASP)))
+    """Chacun demande « norm », le chef accorde « asp » : refus ``above_demand`` (SM6.2)."""
+    model, _ = _model(baseline_config, _scripted(NORM, _granting(ASP)))
     with pytest.raises(AllocationError, match="refusée.*above_demand"):
         model.step()
     # rien n'est écrit au TEMPS 2 : ni F_house ni plan

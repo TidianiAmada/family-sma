@@ -31,6 +31,7 @@ from family_abm.config.schemas import (
     ScheduledParameter,
 )
 from family_abm.core.curves import piecewise_linear
+from family_abm.core.rng import stochastic_round
 from family_abm.core.types import MONTHS_PER_YEAR
 
 
@@ -39,25 +40,14 @@ def interpolate(parameter: ScheduledParameter, age_years: float) -> float | None
     return piecewise_linear(parameter.anchors, age_years)
 
 
-def stochastic_round(value: float, rng: np.random.Generator) -> int:
-    """``⌊p̃⌋ + Bernoulli(p̃ − ⌊p̃⌋)`` : un tirage par appel, dans le flux ``cognition``.
-
-    Un tirage est fait même quand la partie fractionnaire est nulle : le nombre de tirages
-    ne dépend pas des valeurs du calendrier, si bien que faire varier une ancre (criblage de
-    Morris) ne décale pas le flux des autres usages (J39 c).
-    """
-    whole = math.floor(value)
-    return whole + int(rng.random() < value - whole)
-
-
 @dataclass(frozen=True, slots=True, eq=False)
 class ProfileValues:
     """Profil d'échafaudage à un âge : valeur réelle de chaque paramètre de
     ``SCAFFOLD_PARAMETERS`` ; ``None`` : non défini à cet âge, ou couche inactive dans la
     version simulée (``inactive`` dit lequel des deux).
 
-    C'est le profil remis aux esprits dans leurs situations (ODD v2 SM13), et celui où le monde
-    lit R pour l'échéance d'un plan (SM6.3). A₀
+    Le monde y lit K et ι pour la liste présentée, H pour la situation (seul remis aux esprits)
+    et R pour l'échéance d'un plan (SM6.3, SM13 ; J88). A₀
     (``aspiration_init``) n'y figure pas : il ne sert qu'à l'initialisation, et l'aspiration est
     ensuite un contenu de l'esprit, pas une capacité (J41, J70, J72 (5)).
     """

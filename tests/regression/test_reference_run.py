@@ -10,7 +10,7 @@ l'explique.
 - Ledger : SHA-256 de ``repr(entrée)`` pour chaque écriture, dans l'ordre du Ledger (J66).
 - Décisions : SHA-256, membre par membre, de chaque décision du témoin (pas, domaine, membre
   concerné, option retenue, raison, candidats évalués avec leurs valeurs et critères passés,
-  K). Le Ledger réagit
+  liste présentée et statu quo ; K jusqu'à T-124). Le Ledger réagit
   peu aux décisions en fin de run, quand le foyer garde le même gabarit : cette seconde empreinte
   voit un changement de choix que la première laisserait passer. Elle a été fixée après la
   vérification, décision par décision, que les décisions de ce run sont celles du code d'avant
@@ -58,6 +58,20 @@ décisions au lieu de 2 551. Au Ledger, 5 686 écritures au lieu de 5 262 : reve
 remboursements 35 → 229, ``Cg`` 2 160 → 1 467 (trois élèves de moins pendant 231 mois). Sans
 rentrée ni entrée sur le marché du travail, les décisions et le Ledger hors ``Cg`` sont ceux
 d'avant T-108 au bit près, dans les deux régimes : le reste du ticket ne change rien.
+
+T-124 (J88, ``GOLDEN:``) : le monde présente à chaque délibération la liste des options à
+examiner, statu quo en tête, sous les bornes K et ι du délibérant, la même pour les deux
+esprits ; le témoin ne tire plus rien et parcourt cette liste. Les tirages de la présentation
+viennent d'un générateur propre à chaque délibération, dérivé du flux ``attention`` de la
+personne (et non plus du flux ``cognition``, tiré à la suite), et le chef n'a plus que quatorze
+options de référence (G2 et G3 une fois chacun) : les listes examinées ne sont donc plus les
+mêmes, et les décisions changent sans que leur répartition change de forme (allocation : G6 par
+repli aux 240 pas, comme avant ; usage du temps : 599 « full » au lieu de 566, 188
+« subsistence » au lieu de 213). Le nombre de décisions est inchangé en régime ``monthly``
+(3 049) ; au Ledger, 5 730 écritures au lieu de 5 686 (revenu du travail 774 → 782,
+encaissements 1 120 → 1 136, consommation privée 984 → 991, allocations 318 → 324, charges de
+logement 232 → 238, remboursements 229 → 230). L'empreinte des décisions compte désormais la
+liste présentée et le statu quo de chaque décision, à la place de K.
 """
 
 import hashlib
@@ -79,34 +93,34 @@ from family_abm.model.runner import DeliberationCounter, run_one
 from family_abm.model.traces import StepTraces
 from family_abm.world.ledger import LedgerEntry
 
-REFERENCE_ENTRIES = 5686
-REFERENCE_SHA256 = "3cebcf2344c99038bb882c8eca7b4bc35e96dc3ad028e6a806558bf54b81e695"
+REFERENCE_ENTRIES = 5730
+REFERENCE_SHA256 = "497ef6d2f6335907b55b197c71322d4917b0d0f7096cc9134bcf9048c1913857"
 # 240 pas × (6 demandes + 1 allocation), 1 181 usages du temps, 151 soins et 37 inscriptions
 REFERENCE_DECISIONS = 3049
-DECISIONS_SHA256 = "8bc0c796132680c19dd3ab34bbee50c94b12cc025c5c65bfd4607299e42bc87b"
+DECISIONS_SHA256 = "f77bfae71eca37c244ac5c36884f5b62522a89796d85c379ba161c6c262b7d6b"
 
 # même run en régime on_trigger (T-118, J83)
-ON_TRIGGER_ENTRIES = 5687
-ON_TRIGGER_SHA256 = "a98cf4f2b0abfd58e3356f9355c5d2e8ea3c0b3af8d2a5e43569c23f511a81e5"
-ON_TRIGGER_DECISIONS = 1442
-ON_TRIGGER_DECISIONS_SHA256 = "a73d3333b62576ba4ff3b1d92c8ea4eb3a1f9cd4adc5e93008a5b632729d0d49"
+ON_TRIGGER_ENTRIES = 5733
+ON_TRIGGER_SHA256 = "740e01208ba896cc673adba4879cdc6910b18e1b2193299f5229c93bc90f416b"
+ON_TRIGGER_DECISIONS = 1446
+ON_TRIGGER_DECISIONS_SHA256 = "8a0dce687ac31e9fdbdea1701a86f7c04995cadc244963295f7e75c96f158e3c"
 ON_TRIGGER_COUNTS = {  # domaine : consultations, délibérations, déclencheurs détectés
     "demand": (
         1440,
-        734,
-        {"coverage": 6, "expired": 676, "health": 77, "no_plan": 6, "status": 20},
+        735,
+        {"coverage": 6, "expired": 676, "health": 77, "no_plan": 6, "status": 22},
     ),
     "allocation": (
         240,
-        124,
-        {"coverage": 6, "demand": 60, "expired": 40, "health": 77, "no_plan": 1, "status": 20},
+        127,
+        {"coverage": 6, "demand": 62, "expired": 39, "health": 77, "no_plan": 1, "status": 22},
     ),
     "time_use": (
         1181,
-        478,
-        {"coverage": 3, "expired": 412, "health": 61, "no_plan": 6, "options": 27, "status": 16},
+        477,
+        {"coverage": 3, "expired": 413, "health": 61, "no_plan": 6, "options": 27, "status": 18},
     ),
-    "care": (151, 69, {"demand": 2, "expired": 26, "health": 3, "no_plan": 37, "status": 3}),
+    "care": (151, 70, {"demand": 2, "expired": 26, "health": 3, "no_plan": 37, "status": 4}),
     "enrollment": (37, 37, {"no_plan": 37}),
 }
 
@@ -143,7 +157,8 @@ def _decisions_fingerprint(model: FamilyModel, traces: list[MindTrace]) -> tuple
                     trace.label,
                     trace.reason,
                     evaluated,
-                    detail["k"],
+                    detail["presented"],
+                    detail["status_quo"],
                 )
                 digest.update(repr(record).encode("utf-8"))
                 count += 1

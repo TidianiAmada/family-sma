@@ -134,6 +134,7 @@ def test_the_head_decides_for_a_sick_minor_on_the_minor_s_menu(
     record = household.requests[CHILD]
     menu = health.care_menu(
         record,
+        situation.presented.options,
         health=patient.health,
         severity=0.6,
         params=baseline_config.economic_params.health,

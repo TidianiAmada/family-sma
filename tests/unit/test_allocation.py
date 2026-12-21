@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tests.conftest import REFERENCE_STRUCTURES
+from tests.conftest import REFERENCE_STRUCTURES, reference_structure
 
 from family_abm.core.types import EducationPriority, NeedKind, q
 from family_abm.protocol.actions import (
@@ -50,7 +50,7 @@ def _funding(cash: int, assets: int = 0, room: int = 0, debt: int = 0, due: int 
 def _apply(
     kind: str, funding: Funding, priority: EducationPriority = "younger_first"
 ) -> AllocationPlan:
-    return world.allocate(REFERENCE_STRUCTURES[f"{kind}/{priority}"], DEMANDS, funding, PARAMS)
+    return world.allocate(reference_structure(kind, priority), DEMANDS, funding, PARAMS)
 
 
 def _total(plan: AllocationPlan) -> Decimal:
@@ -172,7 +172,7 @@ def test_every_template_is_executable_and_conserves_money(
         for i, (food, vital, educ, other) in enumerate(raw)
     ]
     funding = _funding(cash, assets, room, debt=due * 4, due=due)
-    plan = world.allocate(REFERENCE_STRUCTURES[f"{kind}/{priority}"], demands, funding, PARAMS)
+    plan = world.allocate(reference_structure(kind, priority), demands, funding, PARAMS)
     granted = _total(plan)
     outflows = granted + plan.service_paid + plan.extra_repayment + plan.savings + plan.cash_left
     assert outflows == funding.cash + plan.withdrawal + plan.borrowing  # rien ne se crée

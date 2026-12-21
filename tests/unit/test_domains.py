@@ -4,14 +4,14 @@ SM6, SM10 ; v2 SM21 ; J53)."""
 from dataclasses import replace
 from decimal import Decimal
 
-import numpy as np
 import pytest
 from tests.conftest import REFERENCE_STRUCTURES
 
 from family_abm.baseline import domains
-from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
+from family_abm.baseline.satisficing import satisfice
 from family_abm.config.schemas import HeadCriterion, Needs, SimulationConfig
 from family_abm.core.types import NeedKind, Sector, Status, q
+from family_abm.protocol.actions import DemandLevel
 from family_abm.world.needs import level_menu
 from family_abm.world.perception import MonthOutlook, OptionOutlook, Percept
 
@@ -65,47 +65,51 @@ def test_restraint_cap_by_perception() -> None:
     assert domains.restraint_cap(_percept(age=8), None, 6) is None
 
 
+SUB, NORM, ASP = DemandLevel
+
+
 def _decide(
     needs: Needs,
     percept: Percept,
     restraint: float | None,
-    k: float = 3.0,
-    status_quo: str = "norm",
-) -> str:
+    levels: tuple[DemandLevel, ...] = (NORM, ASP, SUB),
+) -> DemandLevel:
+    """Niveau choisi dans la liste présentée ``levels``, statu quo en tête."""
     problem = domains.demand_problem(
         percept,
+        levels,
         aspiration=ASPIRATION,
         restraint=restraint,
         n_members=6,
-        menu=level_menu(percept.requirements, needs),
-        status_quo=status_quo,
+        menu=level_menu(percept.requirements, needs, levels),
     )
-    profile = EffectiveCognitiveProfile(max_alternatives=k, planning_horizon=0.0, impulsivity=0.0)
-    return satisfice(problem, profile, np.random.default_rng(0)).label
+    return satisfice(problem, 0.0).choice
 
 
 def test_baby_demands_its_requirement(needs: Needs) -> None:
     """Le bébé (K = 1, statu quo « norm ») émet une demande égale à son exigence (SM6)."""
-    assert _decide(needs, _percept(age=1.0), None, k=1.0) == "norm"
+    assert _decide(needs, _percept(age=1.0, ratio=0.5), None, (NORM,)) is NORM
 
 
 def test_anticipated_rationing_leads_to_over_demand(needs: Needs) -> None:
     """ρ̂ = 0,7 : « norm » donne 0,7 < A = 0,8 ; « asp » donne min(1, 0,84) ≥ 0,8 (SM6)."""
-    assert _decide(needs, _percept(ratio=0.7), None, k=3.0) == "asp"
+    assert _decide(needs, _percept(ratio=0.7), None) is ASP
+    # hors de la liste présentée, le niveau qui satisferait n'est pas examiné (J88)
+    assert _decide(needs, _percept(ratio=0.7), None, (NORM, SUB)) is NORM
 
 
 def test_restraint_holds_back_over_demand(needs: Needs) -> None:
     """ρ̂ = 0,9 : « asp » et « norm » passent les besoins ; plafond 1,7 × 6 000 / 6 = 1 700 :
     « asp » (1 900) échoue à la retenue, « norm » (1 600) passe."""
     rationed = _percept(ratio=0.9, budget=q(6000))
-    assert _decide(needs, rationed, 1.7, k=3.0, status_quo="asp") == "norm"
-    assert _decide(needs, rationed, None, k=3.0, status_quo="asp") == "asp"
+    assert _decide(needs, rationed, 1.7, (ASP, NORM, SUB)) is NORM
+    assert _decide(needs, rationed, None, (ASP, NORM, SUB)) is ASP
 
 
 def test_fallback_favours_needs_over_restraint(needs: Needs) -> None:
     """Aucun niveau ne passe tout : le repli retient le plus de critères passés (SM6, 5.)."""
     rationed = _percept(ratio=0.7, budget=q(6000))
-    assert _decide(needs, rationed, 1.0, k=3.0) == "asp"
+    assert _decide(needs, rationed, 1.0) is ASP
 
 
 def _option(option_id: str, *months: MonthOutlook) -> OptionOutlook:
@@ -115,6 +119,7 @@ def _option(option_id: str, *months: MonthOutlook) -> OptionOutlook:
 MONTH = MonthOutlook(
     vital={"head": 1.0, "child": 0.9},
     schooling=0.5,
+    schooling_by_member={"child": 0.5},
     debt_to_income=0.25,
     head_needs={F: 0.6, OTHER: 1.0},
     reserve_months=1.5,
@@ -138,11 +143,9 @@ def test_allocation_criteria_follow_the_configured_order(
         where="h0000-p0 au pas 0",
         head_aspiration=ASPIRATION,
         preferences=preferences,
-        status_quo=None,
     )
     assert [c.name for c in problem.criteria] == list(preferences.criteria_order)
     assert [problem.label(o) for o in problem.options] == list(REFERENCE_STRUCTURES)
-    assert problem.most_gratifying == ("G5/younger_first", "G5/eldest_first", "G5/proportional")
     values = problem.evaluate(problem.options[0], 1)[0]
     assert values == [0.9, 0.5, 0.25, pytest.approx(0.6 - 0.8), 1.5]
     order: tuple[HeadCriterion, ...] = ("debt", "vital", "schooling", "own_needs", "buffer")
@@ -151,7 +154,6 @@ def test_allocation_criteria_follow_the_configured_order(
         where="h0000-p0 au pas 0",
         head_aspiration=ASPIRATION,
         preferences=_preferences(baseline_config, *order),
-        status_quo=None,
     )
     assert [c.name for c in problem.criteria] == list(order)
     assert problem.evaluate(problem.options[0], 1)[0][:2] == [0.25, 0.9]
@@ -167,7 +169,6 @@ def test_criteria_without_object_are_satisfied(baseline_config: SimulationConfig
         preferences=_preferences(
             baseline_config, "vital", "own_needs", "schooling", "debt", "buffer"
         ),
-        status_quo=None,
     )
     vital, own, *_ = zip(problem.criteria, problem.evaluate(problem.options[0], 1)[0], strict=True)
     assert vital[0].passes(vital[1]) and own[0].passes(own[1])

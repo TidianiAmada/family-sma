@@ -14,6 +14,7 @@ from family_abm.config.schemas import (
     INITIALIZATION_PARAMETERS,
     MODEL_VERSIONS,
     SCAFFOLD_PARAMETERS,
+    WITNESS_PREFERENCES,
     ModelVersion,
     ScheduledParameter,
     SimulationConfig,
@@ -90,9 +91,8 @@ def test_layers_above_the_simulated_version_are_inactive(
 ) -> None:
     v1 = ProfileSchedule(baseline_config.profile_schedule, "v1").at(30)
     v2 = ProfileSchedule(baseline_config.profile_schedule, "v2").at(30)
-    assert v1["present_bias"] is None and v1["memory_capacity"] is None
-    assert v2["present_bias"] == pytest.approx(0.9) and v2["memory_capacity"] == 20
-    assert v2["stress_sensitivity"] is None  # V3
+    assert v1["memory_capacity"] is None and v1.inactive == {"memory_capacity"}
+    assert v2["memory_capacity"] == 20 and v2.inactive == frozenset()
 
 
 def test_draw_requires_an_integer_parameter_defined_at_that_age(
@@ -124,8 +124,14 @@ ODD_TABLE = {
 ODD_AGES = [0, 3, 6, 12, 15, 18, 25, 60]
 
 
-@pytest.mark.parametrize("name", sorted(set(ODD_TABLE) - INITIALIZATION_PARAMETERS))
+@pytest.mark.parametrize("name", sorted(ODD_TABLE))
 def test_anchors_match_the_odd_table(baseline_config: SimulationConfig, name: str) -> None:
+    parameter = baseline_config.profile_schedule.parameters()[name]
+    assert [interpolate(parameter, age) for age in ODD_AGES] == ODD_TABLE[name]
+
+
+@pytest.mark.parametrize("name", sorted(set(ODD_TABLE) & SCAFFOLD_PARAMETERS))
+def test_the_profile_follows_the_odd_table(baseline_config: SimulationConfig, name: str) -> None:
     schedule = ProfileSchedule(baseline_config.profile_schedule, "v3")
     assert [schedule.at(age)[name] for age in ODD_AGES] == ODD_TABLE[name]
 
@@ -153,26 +159,32 @@ def test_initial_aspiration_follows_the_activation_of_its_layer(
     assert schedule.initial_aspiration(30) is None
 
 
-def test_every_calendar_parameter_is_scaffold_or_initialization(
-    baseline_config: SimulationConfig,
-) -> None:
-    """Liste explicite (J72 (5)) : un paramètre ajouté au calendrier doit être classé, et
-    seuls les paramètres d'échafaudage sont remis aux esprits."""
-    names = set(baseline_config.profile_schedule.parameters())
-    assert not SCAFFOLD_PARAMETERS & INITIALIZATION_PARAMETERS
-    assert names == SCAFFOLD_PARAMETERS | INITIALIZATION_PARAMETERS
+def test_every_calendar_parameter_has_one_class(baseline_config: SimulationConfig) -> None:
+    """Listes explicites (J72 (5), J88) : un paramètre ajouté au calendrier doit être classé, une
+    seule fois : échafaudage des deux esprits, préférence du témoin ou initialisation."""
+    names = sorted(baseline_config.profile_schedule.parameters())
+    classes = (SCAFFOLD_PARAMETERS, WITNESS_PREFERENCES, INITIALIZATION_PARAMETERS)
+    assert sorted(name for names_of in classes for name in names_of) == names
+    assert {
+        "restraint",
+        "present_bias",
+        "discount_factor",
+        "stress_sensitivity",
+    } == WITNESS_PREFERENCES
 
 
 @pytest.mark.parametrize("version", MODEL_VERSIONS)
 def test_the_profile_holds_only_the_scaffold_parameters(
     baseline_config: SimulationConfig, version: ModelVersion
 ) -> None:
-    """Les couches inactives y figurent, à ``None`` ; A₀ n'y figure jamais (ODD v2 SM13)."""
+    """Les couches inactives y figurent, à ``None`` ; ni A₀ ni les préférences du témoin (θ_ret)
+    n'y figurent jamais (ODD v2 SM13, J88)."""
     profile = ProfileSchedule(baseline_config.profile_schedule, version).at(30)
     assert set(profile.values) == SCAFFOLD_PARAMETERS
     assert all(profile[name] is None for name in profile.inactive)
-    with pytest.raises(KeyError):
-        profile["aspiration_init"]
+    for name in ("aspiration_init", "restraint"):
+        with pytest.raises(KeyError):
+            profile[name]
 
 
 def test_equal_anchor_ages_are_refused() -> None:

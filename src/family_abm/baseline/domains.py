@@ -3,9 +3,12 @@ anticipations (ODD v1.0 SM6, SM10 ; v2 SM21).
 
 Usage du temps et demande de consommation (chaque membre), recours aux soins (le malade
 majeur, le chef pour un mineur), allocation du foyer (le chef), inscription scolaire (le chef).
+Les options de chaque domaine sont celles que le monde a présentées au décideur, dans l'ordre où
+elles s'examinent (``world.presentation`` ; J88) : le statu quo et l'option la plus gratifiante y
+sont déjà placés.
 
-**Usage du temps** (J79). Le membre choisit une option parmi celles que le menu chiffré de sa
-situation lui ouvre (``world.environment.TimeUseMenu``). Critères, dans l'ordre : pour un
+**Usage du temps** (J79). Le membre lit ce que rapporte chaque option dans le menu chiffré de sa
+situation (``world.environment.TimeUseMenu``). Critères, dans l'ordre : pour un
 étudiant ``C_études``, ``C_ration``, ``C_santé`` ; pour les autres ``C_ration``, ``C_santé`` :
 
 - ``C_ration`` : ``ρ̂(o) = min(1, max(0, ρ_last + π_i·Δyl(o)/D̄_foyer)) ≥ A_ALIM``, part
@@ -13,9 +16,6 @@ situation lui ouvre (``world.environment.TimeUseMenu``). Critères, dans l'ordre
 - ``C_santé`` : ``h / h*(a) ≥ A_h``, identique pour toutes les options (la santé ne dépend
   pas des heures, SM3) ;
 - ``C_études`` : l'option poursuit les études (1) ou non (0), seuil 1.
-
-Statu quo : l'option courante, fait du monde. Option la plus gratifiante : celle de moindre
-effort, sans travail ni recherche (``rest``, ``inactive``, ``study``).
 
 **Demande de consommation.** Le témoin choisit un seul niveau ℓ ∈ {sub = φ_sub ; norm = 1 ;
 asp = 1 + α_asp} et l'émet pour ALIM et AUTRES (action ``demand``, J67) ; SANTÉ et EDUC sont
@@ -38,18 +38,14 @@ dans le menu chiffré de sa situation (``world.health.CareMenu``). Critères, da
 - ``C_retenue`` (à partir de l'âge où ``θ_ret`` est défini) : demande totale du malade avec
   l'option ≤ plafond de la retenue du décideur, celui de la demande.
 
-Statu quo : l'option retenue à la décision précédente des soins de ce malade (donné par
-l'esprit). Option la plus gratifiante : ``seek``, la plus forte consommation au pas.
-
-**Allocation (chef).** Options : les options de référence de la situation (gabarits G1–G6 ×
-``education_priority``), que le monde a projetées sur l'horizon du chef
+**Allocation (chef).** Options : les options de référence présentées (gabarits G1–G6, déclinés
+selon la priorité scolaire quand elle a un effet), que le monde a projetées sur l'horizon du chef
 (``world.perception.OptionOutlook`` ; J85). Le témoin y lit, chaque mois projeté :
 C1 couverture vitale ``min_i``, C2 part des coûts EDUC couverte, C3 dette /
 (12 × revenu mis en commun anticipé) ≤ ``D_tol``, C4 ``min_k (s_k − A_k)`` du chef ≥ 0,
 C5 coussin (trésorerie résiduelle + actifs, J54) en mois de dépenses ≥ ``b_buf`` ; ordre de
 priorité configuré (Q-E). Seuls les seuils et l'ordre sont les siens (``HeadPreferences``) :
-il ne rejoue aucun calcul du monde (contrat C19). Statu quo : l'option retenue à la décision
-précédente. Option la plus gratifiante : celle qui emprunte pour l'éducation (G5, J55).
+il ne rejoue aucun calcul du monde (contrat C19).
 
 **Inscription** (J87). Le mois qui précède la rentrée, le chef choisit, pour chaque membre
 concerné, ``enroll`` ou ``not_enroll``, dans le menu chiffré de sa situation
@@ -61,8 +57,7 @@ concerné, ``enroll`` ou ``not_enroll``, dans le menu chiffré de sa situation
 
 Si les frais passent, seul ``enroll`` satisfait les deux critères ; sinon chaque option en
 satisfait un, et le repli retient ``not_enroll`` par ``C_coût`` : c'est la règle de la v1.0 SM10,
-« inscription si le coût passe dans le palier éducation du gabarit ». Statu quo : l'inscription
-actuelle, fait du monde. Option la plus gratifiante : ``enroll``, la plus forte consommation.
+« inscription si le coût passe dans le palier éducation du gabarit ».
 """
 
 import math
@@ -77,10 +72,7 @@ from family_abm.core.types import DecisionDomain, Money, NeedKind, Status, q
 from family_abm.protocol.actions import (
     CareOption,
     DemandLevel,
-    EducationOwnTier,
     EnrollmentOption,
-    ProrataStructure,
-    TieredStructure,
     TimeUseOption,
 )
 from family_abm.world import needs as needs_model
@@ -91,14 +83,13 @@ from family_abm.world.perception import MonthOutlook, OptionOutlook, Percept
 from family_abm.world.schooling import EnrollmentMenu
 
 ZERO = Decimal(0)
-LEAST_EFFORT = (TimeUseOption.REST, TimeUseOption.INACTIVE, TimeUseOption.STUDY)
-"""Options sans travail ni recherche : les plus gratifiantes immédiatement (v1.0 SM6, 1.)."""
 
 # --- usage du temps
 
 
 def time_use_problem(
     percept: Percept,
+    options: Sequence[TimeUseOption],
     *,
     aspiration: Mapping[NeedKind, float],
     menu: TimeUseMenu,
@@ -112,10 +103,12 @@ def time_use_problem(
     ----------
     percept
         Perception du TEMPS 1.1 : part servie du pas précédent ``ρ_last``, santé ``h``, statut.
+    options
+        Options présentées, dans l'ordre.
     aspiration
         Aspirations ``A_k`` du témoin : ``A_ALIM`` pour C_ration, ``A_h`` (SANTÉ) pour C_santé.
     menu
-        Options ouvertes, revenu anticipé de chacune et de l'option courante (FCFA/mois).
+        Revenu anticipé de chaque option présentée et de l'occupation courante (FCFA/mois).
     pooling
         ``π_i``, part de son revenu que le membre met en commun.
     household_requirements
@@ -126,14 +119,12 @@ def time_use_problem(
     Raises
     ------
     DecisionError
-        Menu sans option, ``D̄_foyer`` ou ``h*(a)`` non positif : C_ration ou C_santé ne sont
-        pas définis (⚑ J79 (e) pour h*(a) = 0).
+        ``D̄_foyer`` ou ``h*(a)`` non positif : C_ration ou C_santé ne sont pas définis
+        (⚑ J79 (e) pour h*(a) = 0).
 
     Référence : ODD v2 SM21 ; v1.0 SM6.
     """
     where = f"{percept.person_id} au pas {percept.step}"
-    if not menu.entries:
-        raise DecisionError(f"{where} : usage du temps sans option ouverte")
     if household_requirements <= 0 or reference_health <= 0:
         raise DecisionError(
             f"{where} : exigences du foyer {household_requirements} ou santé de référence"
@@ -156,15 +147,12 @@ def time_use_problem(
             values.insert(0, 1.0 if entry.studying else 0.0)
         return [values] * months
 
-    current = menu.current
     return DecisionProblem(
         domain=DecisionDomain.TIME_USE,
-        options=menu.options,
+        options=options,
         label=lambda option: option.value,
         criteria=tuple(criteria),
         evaluate=evaluate,
-        most_gratifying=tuple(o.value for o in menu.options if o in LEAST_EFFORT),
-        status_quo=None if current is None else current.value,
     )
 
 
@@ -185,15 +173,16 @@ def restraint_cap(percept: Percept, restraint: float | None, n_members: int) -> 
 
 def demand_problem(
     percept: Percept,
+    options: Sequence[DemandLevel],
     *,
     aspiration: Mapping[NeedKind, float],
     restraint: float | None,
     n_members: int,
     menu: LevelMenu,
-    status_quo: str | None,
 ) -> DecisionProblem[DemandLevel]:
-    """Domaine « demande de consommation » d'une personne au TEMPS 1.5 ; ``menu`` : part de
-    l'exigence et montants de chaque niveau, calculés par le monde (J72 (4))."""
+    """Domaine « demande de consommation » d'une personne au TEMPS 1.5 ; ``options`` : niveaux
+    présentés, dans l'ordre ; ``menu`` : part de l'exigence et montants de chacun, calculés par
+    le monde (J72 (4))."""
     expected_ratio = percept.ration_ratio
     cap = restraint_cap(percept, restraint, n_members)
     criteria = [Criterion(f"need_{k.value}", aspiration[k]) for k in needs_model.SCALED_NEEDS]
@@ -211,12 +200,10 @@ def demand_problem(
 
     return DecisionProblem(
         domain=DecisionDomain.DEMAND,
-        options=tuple(DemandLevel),
+        options=options,
         label=lambda level: level.value,
         criteria=tuple(criteria),
         evaluate=evaluate,
-        most_gratifying=(DemandLevel.ASP.value,),
-        status_quo=status_quo,
     )
 
 
@@ -225,12 +212,12 @@ def demand_problem(
 
 def care_problem(
     percept: Percept,
+    options: Sequence[CareOption],
     *,
     aspiration: Mapping[NeedKind, float],
     restraint: float | None,
     n_members: int,
     menu: CareMenu,
-    status_quo: str | None,
 ) -> DecisionProblem[CareOption]:
     """Domaine « recours aux soins » au TEMPS 1.5, après la demande (J80).
 
@@ -238,6 +225,8 @@ def care_problem(
     ----------
     percept
         Perception du TEMPS 1.1 du décideur : le malade majeur, ou le chef pour un mineur.
+    options
+        Options présentées, dans l'ordre.
     aspiration
         Aspirations ``A_k`` du décideur : ``A_h`` (SANTÉ) pour C_santé.
     restraint
@@ -246,8 +235,6 @@ def care_problem(
         Taille du foyer, dénominateur de la part équitable du budget perçu.
     menu
         Menu chiffré des soins du malade : demande et santé projetée de chaque option.
-    status_quo
-        Option retenue à la décision précédente des soins de ce malade ; None avant.
 
     Raises
     ------
@@ -277,12 +264,10 @@ def care_problem(
 
     return DecisionProblem(
         domain=DecisionDomain.CARE,
-        options=menu.options,
+        options=options,
         label=lambda option: option.value,
         criteria=tuple(criteria),
         evaluate=evaluate,
-        most_gratifying=(CareOption.SEEK.value,),
-        status_quo=status_quo,
     )
 
 
@@ -327,26 +312,16 @@ def _criterion(
     return Criterion("buffer", preferences.buffer_months)
 
 
-def _borrows_for_education(structure: TieredStructure | ProrataStructure) -> bool:
-    """Toute structure qui emprunte pour l'éducation, tenue pour la plus gratifiante
-    immédiatement (J55) ; dans la configuration de référence, celles de G5."""
-    return (
-        isinstance(structure, TieredStructure)
-        and isinstance(structure.education, EducationOwnTier)
-        and structure.education.borrow
-    )
-
-
 def allocation_problem(
     outlooks: Sequence[OptionOutlook],
     *,
     where: str,
     head_aspiration: Mapping[NeedKind, float],
     preferences: HeadPreferences,
-    status_quo: str | None,
 ) -> DecisionProblem[OptionOutlook]:
-    """Domaine « allocation » du chef au TEMPS 2 (SM10), sur les projections que le monde a
-    mises dans sa situation (J85). ``where`` nomme le chef et le pas dans les erreurs.
+    """Domaine « allocation » du chef au TEMPS 2 (SM10), sur les projections des options
+    présentées, dans l'ordre, que le monde a mises dans sa situation (J85, J88). ``where`` nomme
+    le chef et le pas dans les erreurs.
 
     Raises
     ------
@@ -378,13 +353,10 @@ def allocation_problem(
 
     return DecisionProblem(
         domain=DecisionDomain.ALLOCATION,
-        options=tuple(outlooks),
+        options=outlooks,
         label=lambda option: option.option_id,
         criteria=tuple(_criterion(n, head_aspiration, preferences) for n in names),
         evaluate=evaluate,
-        # toutes les déclinaisons de G5 (J55), par leur structure et non par leur nom
-        most_gratifying=tuple(o.option_id for o in outlooks if _borrows_for_education(o.structure)),
-        status_quo=status_quo,
     )
 
 
@@ -392,7 +364,10 @@ def allocation_problem(
 
 
 def enrollment_problem(
-    menu: EnrollmentMenu, *, aspiration: Mapping[NeedKind, float]
+    menu: EnrollmentMenu,
+    options: Sequence[EnrollmentOption],
+    *,
+    aspiration: Mapping[NeedKind, float],
 ) -> DecisionProblem[EnrollmentOption]:
     """Domaine « inscription » du chef pour un membre, le mois qui précède la rentrée (J87).
 
@@ -401,6 +376,8 @@ def enrollment_problem(
     menu
         Menu chiffré de l'inscription : inscription actuelle du membre et part de ses frais que
         l'allocation du mois couvrirait.
+    options
+        Options présentées, dans l'ordre.
     aspiration
         Aspirations ``A_k`` du chef : ``A_ÉDUC`` pour C_coût, le seuil du critère C2.
 
@@ -410,17 +387,14 @@ def enrollment_problem(
         EnrollmentOption.ENROLL: (menu.entry.coverage, 1.0),
         EnrollmentOption.NOT_ENROLL: (1.0, 0.0),
     }
-    current = EnrollmentOption.ENROLL if menu.entry.enrolled else EnrollmentOption.NOT_ENROLL
 
     def evaluate(option: EnrollmentOption, months: int) -> list[Sequence[float]]:
         return [values[option]] * months
 
     return DecisionProblem(
         domain=DecisionDomain.ENROLLMENT,
-        options=menu.options,
+        options=options,
         label=lambda option: option.value,
         criteria=(Criterion("cost", aspiration[NeedKind.EDUCATION]), Criterion("studies", 1.0)),
         evaluate=evaluate,
-        most_gratifying=(EnrollmentOption.ENROLL.value,),
-        status_quo=current.value,
     )

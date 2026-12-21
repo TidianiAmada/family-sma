@@ -12,8 +12,6 @@ from tests.conftest import (
 )
 
 from family_abm.agents import budget
-from family_abm.agents.person import PersonAgent
-from family_abm.baseline.rule_mind import RuleMind
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.types import DecisionDomain, DeliberationRegime, NeedKind, q
@@ -30,12 +28,6 @@ from family_abm.world.executor import accrue_labor_income
 from family_abm.world.perception import OptionOutlook
 
 LEVELS = {"sub", "norm", "asp"}
-
-
-def _witness(person: PersonAgent) -> RuleMind:
-    """L'esprit témoin de la personne : le test l'observe, le monde ne le lit pas."""
-    assert isinstance(person.mind, RuleMind)
-    return person.mind
 
 
 @pytest.fixture(scope="module")
@@ -58,17 +50,14 @@ def traces(observed: tuple[FamilyModel, list[MindTrace]]) -> list[MindTrace]:
 def test_one_head_decision_per_step(run: FamilyModel, traces: list[MindTrace]) -> None:
     decisions = traces_of(traces, run.households[0].state.head_id, DecisionDomain.ALLOCATION)
     assert [d.step for d in decisions] == list(range(36))
-    head = _witness(run.households[0].head)
-    assert head.status_quo[DecisionDomain.ALLOCATION] == decisions[-1].label
     assert {d.reason for d in decisions} <= {"threshold", "fallback"}
 
 
 def test_every_member_chose_a_demand_level(run: FamilyModel, traces: list[MindTrace]) -> None:
     for person in run.households[0].members:
-        mind = _witness(person)
         demands = traces_of(traces, person.person_id, DecisionDomain.DEMAND)
         assert [d.step for d in demands] == list(range(36))
-        assert mind.status_quo[DecisionDomain.DEMAND] in LEVELS
+        assert {d.label for d in demands} <= LEVELS
         assert 0.0 <= person.needs.ration_ratio <= 1.0
 
 
@@ -241,15 +230,16 @@ def test_the_projection_of_the_chosen_option_is_what_the_month_executes(
 
     model = FamilyModel(baseline_config, resolver=resolver)
     household = model.households[0]
-    options = [o.id for o in baseline_config.household.allocation.reference_options]
+    options = {o.id for o in baseline_config.household.allocation.reference_options}
     indebted = 0
     for _ in range(36):
         model.step()
         situation, plan = decided.pop()
-        assert [o.option_id for o in situation.outlooks] == options
+        presented = tuple(o.option_id for o in situation.outlooks)
+        assert presented == situation.presented.options and set(presented) <= options
         assert isinstance(plan.action, AllocationAction) and household.allocation is not None
         chosen = next(o for o in situation.outlooks if o.structure == plan.action.structure)
-        assert len(chosen.months) == situation.scaffold.projected_months
+        assert len(chosen.months) == household.head.profile.projected_months
         head, view = situation.percept, situation.view
         granted = household.allocation.grants.get(head.person_id, {})
         assert dict(chosen.months[0].head_needs) == {

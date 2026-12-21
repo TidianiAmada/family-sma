@@ -217,23 +217,33 @@ SCAFFOLD_PARAMETERS = frozenset(
         "max_alternatives",
         "planning_horizon",
         "impulsivity",
-        "restraint",
         "memory_capacity",
         "reconsideration_period",
-        "present_bias",
-        "discount_factor",
-        "stress_sensitivity",
     }
 )
-"""Paramètres d'échafaudage : les seuls que le profil remis à un esprit porte (ODD v2 SM13 ;
-J72 (5)). Liste explicite : un paramètre ajouté au calendrier n'est remis aux esprits que s'il y
-figure, et un test exige que chaque paramètre soit classé ici ou dans
-``INITIALIZATION_PARAMETERS``. Classement de la phase 1 : le calendrier de la v1.0 sans A₀ ;
-⚑ θ_ret, β, δ et ς, que seul le témoin lit, restent à classer (échafaudage ou préférence du
-témoin) avant T-121 (J74)."""
+"""Paramètres d'échafaudage, les mêmes pour les deux esprits : le monde applique K et ι à la
+liste présentée et R à l'échéance des plans, et remet H dans les situations (ODD v2 SM13 ; J72
+(5), J88) ; M bornera la mémoire de l'esprit, par une voie à définir en phase 5 (⚑ J88 (j)).
+Liste explicite : un test exige que chaque paramètre du
+calendrier soit classé ici, dans ``WITNESS_PREFERENCES`` ou dans
+``INITIALIZATION_PARAMETERS``."""
+WITNESS_PREFERENCES = frozenset(
+    {"restraint", "present_bias", "discount_factor", "stress_sensitivity"}
+)
+"""Paramètres du calendrier qui sont des préférences du seul témoin (θ_ret, β, δ, ς ; J82 (2),
+J88) : ni remis aux esprits, ni appliqués par le monde ; ``LLMMind`` n'en reçoit aucun
+équivalent explicite (ODD v2 §2.4, SM13). En V1, seul θ_ret est actif."""
 INITIALIZATION_PARAMETERS = frozenset({"aspiration_init"})
 """Paramètres du calendrier qui ne servent qu'à l'initialisation : A₀ (§5.1, J41), lu par le
 modèle et passé au constructeur du témoin, jamais remis aux esprits (J72 (5))."""
+ACTIVE_FROM_THE_START = INITIALIZATION_PARAMETERS | {
+    "max_alternatives",
+    "planning_horizon",
+    "impulsivity",
+    "restraint",
+}
+"""Paramètres actifs dès la v1 : A₀ (A_k = A₀ dès la v1, J41) ; K, H et ι, que le monde
+applique dès la v1 ; θ_ret, que lit le satisficing de la v1 (SM6, SM20 ; J88)."""
 
 
 class ProfileScheduleSettings(ConfigModel):
@@ -268,16 +278,16 @@ class ProfileScheduleSettings(ConfigModel):
 
     @model_validator(mode="after")
     def _model_properties(self) -> Self:
-        """Propriétés fixées par l'ODD, pas des paramètres : entiers, définition dès 0 an, et
-        paramètres d'initialisation actifs dès la V1 (A_k = A₀ dès la V1, J41)."""
+        """Propriétés fixées par l'ODD, pas des paramètres : entiers, définition dès 0 an,
+        activité dès la v1."""
         for name, parameter in self.parameters().items():
             if parameter.integer != (name in INTEGER_PARAMETERS):
                 expected = "entier" if name in INTEGER_PARAMETERS else "réel"
                 raise ValueError(f"{name} : paramètre {expected} (ODD SM1), integer mal déclaré")
             if name in DEFINED_FROM_BIRTH and parameter.anchors[0][0] != 0:
                 raise ValueError(f"{name} : première ancre attendue à 0 an (ODD §2.3)")
-            if name in INITIALIZATION_PARAMETERS and parameter.active_since != MODEL_VERSIONS[0]:
-                raise ValueError(f"{name} : paramètre d'initialisation, actif dès la v1 (J41)")
+            if name in ACTIVE_FROM_THE_START and parameter.active_since != MODEL_VERSIONS[0]:
+                raise ValueError(f"{name} : paramètre actif dès la v1 (SM6, SM20 ; J41)")
         return self
 
     def parameters(self) -> dict[str, ScheduledParameter]:
@@ -355,8 +365,9 @@ class AllocationSettings(ConfigModel):
 
     - ``reference_options`` et ``debt_income_months`` : ce que le monde projette et remet aux deux
       esprits (J85) ;
-    - ``choice_set`` : options ouvertes à ``LLMMind`` (bras de M2, §1.4) ; lu par ``LLMMind``
-      (phase 2), sans effet sur le témoin, qui choisit toujours parmi les options de référence ;
+    - ``choice_set`` : structures que le chef peut choisir (bras de M2, §1.4) : ``reference``,
+      les seules options de référence présentées ; ``free``, toute structure de l'action
+      ``allocate``. Sans effet sur le témoin, qui choisit toujours dans la liste présentée ;
     - ``criteria_order``, ``debt_tolerance`` et ``buffer_months`` : préférences du témoin.
 
     ρ_x et s_res, lus à l'exécution d'une structure, sont dans ``Finance`` (J69).
@@ -374,6 +385,9 @@ class AllocationSettings(ConfigModel):
         if sorted(self.criteria_order) != sorted(get_args(HeadCriterion)):
             raise ValueError(f"criteria_order : C1 à C5, une fois chacun ({self.criteria_order})")
         _unique(tuple(option.id for option in self.reference_options))
+        # deux options de même structure auraient les mêmes projections : elles compteraient
+        # deux fois dans la liste présentée, bornée à K options (J88)
+        _unique(tuple(option.structure for option in self.reference_options))
         return self
 
 

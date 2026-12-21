@@ -18,20 +18,18 @@ Le revenu mis en commun est relu dans le Ledger à chaque pas. Toute écriture p
 ``RuleMind`` choisit parmi les options de référence (``baseline``, J70, J85).
 """
 
-from collections.abc import Sequence
 from decimal import Decimal
 from functools import partial
 
 from family_abm.agents.household import DecisionPoint, HouseholdAgent
 from family_abm.agents.person import PersonAgent
-from family_abm.cognition.maturation import ProfileValues
-from family_abm.config.schemas import EconomicParams, Needs, ReferenceOption
+from family_abm.config.schemas import AllocationSettings, EconomicParams, Needs
 from family_abm.core.errors import AllocationError
-from family_abm.core.types import Money, Step, q
+from family_abm.core.types import DecisionDomain, Money, Step, q
 from family_abm.minds.mind import AllocationSituation
 from family_abm.protocol.actions import AllocationAction
 from family_abm.protocol.plans import Plan, Trigger
-from family_abm.world import executor, finance, needs, projection
+from family_abm.world import executor, finance, needs, presentation, projection
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.allocation import AllocatedMonth, FinancialConditions, HouseholdFinances
 from family_abm.world.perception import AllocationView, Percept, RequestView
@@ -72,15 +70,14 @@ def allocation_point(
     params: EconomicParams,
     needs_config: Needs,
     *,
-    reference_options: Sequence[ReferenceOption],
-    debt_income_months: int,
+    settings: AllocationSettings,
     price_index: float,
     reference_spending: Money,
 ) -> DecisionPoint[AllocationAction]:
     """Point de décision de l'allocation du chef (2.2–2.3) : plafond de crédit du pas, finances
     relues dans le Ledger, vue de l'allocation et conditions financières du monde (J72 (4)),
     sur lesquelles le chef délibère si un déclencheur est présent (SM6.3). Les options de
-    référence ne sont projetées que s'il délibère (J85). À l'exécution,
+    référence ne lui sont présentées et projetées que s'il délibère (J85, J88). À l'exécution,
     l'exécuteur contrôle l'action avec les paramètres mêmes remis au chef, puis écrit
     ``F_house`` et le plan de la structure (2.4–2.5, SM6.2).
 
@@ -125,15 +122,7 @@ def allocation_point(
         head,
         AllocationAction,
         household.allocation_context(),
-        partial(
-            _allocation_situation,
-            percept,
-            head.profile,
-            view,
-            conditions,
-            reference_options,
-            debt_income_months,
-        ),
+        partial(_allocation_situation, household, percept, view, conditions, settings),
         step,
         head.person_id,
         partial(
@@ -143,27 +132,56 @@ def allocation_point(
 
 
 def _allocation_situation(
+    household: HouseholdAgent,
     percept: Percept,
-    scaffold: ProfileValues,
     view: AllocationView,
     conditions: FinancialConditions,
-    reference_options: Sequence[ReferenceOption],
-    debt_income_months: int,
+    settings: AllocationSettings,
     triggers: tuple[Trigger, ...],
     plan: Plan | None,
 ) -> AllocationSituation:
-    """Situation d'allocation du chef qui délibère : les options de référence ne sont projetées
-    que dans ce cas, jamais quand le plan en vigueur s'applique (J85)."""
+    """Situation d'allocation du chef qui délibère : les options de référence ne lui sont
+    présentées, et les options présentées projetées, que dans ce cas, jamais quand le plan en
+    vigueur s'applique (J85, J88). Statu quo : l'option de référence dont la structure est celle
+    de la dernière allocation exécutée ; aucun avant la première, ou si cette structure n'est
+    pas une option de référence (structure libre)."""
+    head = household.head
+    options = {option.id: option for option in settings.reference_options}
+    last = household.last_action(AllocationAction, head.person_id)
+    presented = head.present(
+        tuple(options),
+        status_quo=[
+            option.id
+            for option in options.values()
+            if last is not None and option.structure == last.structure
+        ],
+        most_gratifying=[
+            option.id
+            for option in options.values()
+            if presentation.borrows_for_education(option.structure)
+        ],
+        step=percept.step,
+        domain=DecisionDomain.ALLOCATION,
+        member=head.person_id,
+    )
     outlooks = projection.option_outlooks(
-        reference_options,
+        [options[option_id] for option_id in presented.options],
         percept,
         view,
         conditions,
-        months=scaffold.projected_months,
-        debt_income_months=debt_income_months,
+        months=head.profile.projected_months,
+        debt_income_months=settings.debt_income_months,
     )
     return AllocationSituation(
-        percept, scaffold, view, conditions, outlooks, triggers=triggers, plan=plan
+        percept,
+        head.horizon,
+        presented,
+        free_structure=settings.choice_set == "free",
+        view=view,
+        conditions=conditions,
+        outlooks=outlooks,
+        triggers=triggers,
+        plan=plan,
     )
 
 

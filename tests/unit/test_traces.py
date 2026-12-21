@@ -45,7 +45,7 @@ def _trace(person: str = P0, step: int = 0, label: str = "norm") -> MindTrace:
         mind_kind=MindKind.RULE,
         label=label,
         reason="threshold",
-        detail={"k": 2, "evaluated": ({"label": label, "values": (0.9, math.inf)},)},
+        detail={"horizon": 12.0, "evaluated": ({"label": label, "values": (0.9, math.inf)},)},
     )
 
 
@@ -77,7 +77,7 @@ def test_a_trace_becomes_a_row_of_mind_traces() -> None:
         "threshold",
     )
     assert json.loads(str(row["detail"])) == {
-        "k": 2,
+        "horizon": 12.0,
         "evaluated": [{"label": "norm", "values": [0.9, "inf"]}],
     }
     assert row["member"] == P0

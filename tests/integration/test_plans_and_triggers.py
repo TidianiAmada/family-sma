@@ -87,16 +87,21 @@ class ScriptedMind(Mind):
 
 
 def _changing() -> Callable[[Situation], AnyAction]:
-    """Un autre niveau de demande à chaque délibération (norm, sub, asp, norm…) : l'action
-    exécutée dit de quelle délibération vient le plan appliqué. Allocation G1 accordant à
-    chacun le niveau qu'il demande."""
+    """Un autre niveau de demande à chaque délibération (norm, sub, asp, norm…), le suivant du
+    cycle parmi les niveaux présentés autres que le statu quo (J88) : l'action exécutée dit de
+    quelle délibération vient le plan appliqué ; un bébé, à qui seul son statu quo est présenté,
+    le garde. Allocation G1 accordant à chacun le niveau qu'il demande."""
     levels = cycle([NORM, SUB, ASP])
 
     def respond(situation: Situation) -> AnyAction:
         if isinstance(situation, TimeUseSituation):
             return keep_time_use(situation)
         if isinstance(situation, DemandSituation):
-            level = next(levels)
+            shown = situation.presented
+            others = [o for o in shown.options if o not in shown.status_quo]
+            level = next(levels) if others else shown.options[0]
+            while others and level not in others:
+                level = next(levels)
             return DemandAction(kind="demand", food=level, other=level)
         if isinstance(situation, CareSituation):
             return seek_care(situation)
@@ -149,13 +154,16 @@ def test_between_triggers_the_world_applies_the_last_plan(
         assert all(s.triggers for s in situations)  # jamais appelé sans motif
         called = [s.percept.step for s in situations]
         # chaque délibération change le niveau : l'action exécutée change exactement aux pas
-        # où l'esprit a été appelé, et reste celle du dernier plan entre deux appels
+        # où l'esprit a été appelé, et reste celle du dernier plan entre deux appels ; un bébé,
+        # qui n'examine que son statu quo, le garde (J88)
         changed = [0] + [
             step
             for step in range(1, STEPS)
             if executed[step][position] != executed[step - 1][position]
         ]
-        assert changed == called
+        reactive = all(len(s.presented.options) == 1 for s in situations)
+        assert changed == ([0] if reactive else called)
+        assert reactive is (position == BABY)
     for position in ADULTS:  # délibérations espacées : le régime n'est pas mensuel
         assert len(_demands(minds[position])) < STEPS
 
@@ -302,9 +310,7 @@ def test_the_witness_runs_the_full_horizon_on_trigger(on_trigger: SimulationConf
     for _ in range(on_trigger.horizon_months):
         model.step()
         for person in household.members:
-            mind = person.mind
-            assert isinstance(mind, RuleMind)
-            action = household.standing_plans[_own(person.person_id, DecisionDomain.DEMAND)]
-            assert isinstance(action.plan.action, DemandAction)
-            assert mind.status_quo[DecisionDomain.DEMAND] == action.plan.action.food.value
+            standing = household.standing_plans[_own(person.person_id, DecisionDomain.DEMAND)]
+            last = household.last_actions[DecisionDomain.DEMAND, person.person_id]
+            assert isinstance(last, DemandAction) and last == standing.plan.action
     assert model.step_index == on_trigger.horizon_months

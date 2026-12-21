@@ -15,6 +15,7 @@ Recours aux soins (TEMPS 1.5, J80) : santé projetée au mois suivant pour chaqu
 chiffré des soins d'un malade (``care_menu``), remis au décideur dans sa situation.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -154,16 +155,17 @@ class CareMenu:
     health: float  # santé perçue au TEMPS 1.1
     severity: float  # gravité de l'épisode en cours
     reference_health: float  # h*(a) à l'âge du malade
-    entries: tuple[CareEntry, ...]  # dans l'ordre de ``CareOption``
-
-    @property
-    def options(self) -> tuple[CareOption, ...]:
-        """Options du menu, dans l'ordre des entrées."""
-        return tuple(entry.option for entry in self.entries)
+    entries: tuple[CareEntry, ...]  # options présentées, dans l'ordre (world.presentation)
 
 
 def care_menu(
-    record: DemandRecord, *, health: float, severity: float, params: HealthParams, needs: Needs
+    record: DemandRecord,
+    options: Sequence[CareOption],
+    *,
+    health: float,
+    severity: float,
+    params: HealthParams,
+    needs: Needs,
 ) -> CareMenu:
     """Menu chiffré des soins d'un malade.
 
@@ -171,6 +173,8 @@ def care_menu(
     ----------
     record
         Demande du malade au TEMPS 1.5 (``execute_demand``), avant la décision de soins.
+    options
+        Options présentées au décideur.
     health, severity
         Santé du malade et gravité de son épisode, perçues au TEMPS 1.1 (SM5).
     params
@@ -181,8 +185,9 @@ def care_menu(
     Returns
     -------
     CareMenu
-        Pour ``seek`` et ``postpone`` : la demande du malade (``allocation.with_care``) et sa
-        santé projetée au mois suivant, soignée pour ``seek``, non soignée pour ``postpone``.
+        Pour chaque option présentée, dans l'ordre : la demande du malade
+        (``allocation.with_care``) et sa santé projetée au mois suivant, soignée pour ``seek``,
+        non soignée pour ``postpone``.
 
     Référence : ODD v2 SM6.1, SM13 ; v1.0 SM3, SM6 ; J80.
     """
@@ -199,6 +204,6 @@ def care_menu(
                 params=params,
             ),
         )
-        for option in CareOption
+        for option in options
     )
     return CareMenu(record.person_id, health, severity, reference_health(age, params), entries)

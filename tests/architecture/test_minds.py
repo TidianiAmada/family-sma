@@ -13,7 +13,9 @@ Analyse statique du paquet :
 - hors des esprits, seul le cycle de délibération (``model/deliberation.py``) fait délibérer un
   esprit : ni le foyer, ni le reste du modèle (T-128, J84) ;
 - nulle part, ``__self__`` n'est lu : la méthode ``deliberate`` que porte une requête ne sert
-  pas à remonter à l'esprit, y compris dans ``inference``, où sera un résolveur par lots.
+  pas à remonter à l'esprit, y compris dans ``inference``, où sera un résolveur par lots ;
+- le témoin ne tire rien au hasard : ``baseline/`` n'importe ni ``numpy``, ni ``random``, ni les
+  flux de tirage, ni la présentation des options, que le monde lui remet déjà faite (J88).
 """
 
 import ast
@@ -180,6 +182,38 @@ def test_the_deliberate_detector_sees_calls_aliases_and_reflection() -> None:
         "deliberate(situation)\n"
     )
     assert sorted(_deliberate_reads(ast.parse(source))) == [1, 2, 3]
+
+
+WITNESS = "baseline"
+DRAWING = ("numpy", "random", "family_abm.core.rng", "family_abm.world.presentation")
+
+
+def _imports(tree: ast.Module) -> Iterator[str]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            yield node.module
+            yield from (f"{node.module}.{alias.name}" for alias in node.names)
+
+
+def test_the_witness_draws_nothing() -> None:
+    """J88 : l'ordre et la longueur de la liste examinée viennent du monde ; le témoin ne tire
+    rien et ne lit pas le calendrier d'échafaudage (``cognition``)."""
+    forbidden = (*DRAWING, "family_abm.cognition")
+    found = [
+        (module, name)
+        for module, tree in _modules()
+        if module.split("/")[0] == WITNESS
+        for name in _imports(tree)
+        if any(name == f or name.startswith(f + ".") for f in forbidden)
+    ]
+    assert found == []
+    assert list(_imports(ast.parse("import numpy as np\nfrom family_abm.core import rng\n"))) == [
+        "numpy",
+        "family_abm.core",
+        "family_abm.core.rng",
+    ]
 
 
 def test_the_detector_sees_aliases_and_reflection() -> None:

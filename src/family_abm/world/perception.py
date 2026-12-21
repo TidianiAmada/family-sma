@@ -119,6 +119,8 @@ class MonthOutlook:
 
     vital: Mapping[PersonId, float]  # C1 : part de sa demande vitale accordée à chaque membre
     schooling: float  # C2 : part des coûts ÉDUC demandés couverte (1 si aucun)
+    # la même, élève par élève : ce que change la priorité scolaire (J88) ; vide si aucun
+    schooling_by_member: Mapping[PersonId, float]
     # C3 : dette en fin de mois / (``debt_income_months`` × revenu mis en commun du pas) ;
     # l'infini pour une dette sans revenu
     debt_to_income: float

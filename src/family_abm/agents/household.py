@@ -47,13 +47,15 @@ from family_abm.core.types import (
 from family_abm.minds.mind import CareSituation, DemandSituation, Situation, TimeUseSituation
 from family_abm.protocol.actions import (
     CareAction,
+    CareOption,
     DemandAction,
+    DemandLevel,
     DomainAction,
     TimeUseAction,
     TimeUseOption,
 )
 from family_abm.protocol.plans import Plan, Trigger
-from family_abm.world import environment, executor, finance, health, needs
+from family_abm.world import environment, executor, finance, health, needs, presentation
 from family_abm.world.accounts import AccountKind
 from family_abm.world.allocation import (
     AllocatedMonth,
@@ -133,17 +135,28 @@ class DecisionPoint[A: DomainAction]:
 
 
 def _demand_situation(
+    household: "HouseholdAgent",
     person: PersonAgent,
     percept: Percept,
-    size: int,
     needs_config: Needs,
     triggers: tuple[Trigger, ...],
     plan: Plan | None,
 ) -> DemandSituation:
-    """Situation de demande d'un membre qui délibère : le menu chiffré des niveaux n'est calculé
-    que dans ce cas, jamais quand le plan en vigueur s'applique (J72 (4))."""
-    menu = needs.level_menu(percept.requirements, needs_config)
-    return DemandSituation(percept, person.profile, size, menu, triggers, plan)
+    """Situation de demande d'un membre qui délibère : la liste présentée et le menu chiffré de
+    ses niveaux ne sont établis que dans ce cas, jamais quand le plan en vigueur s'applique
+    (J72 (4)). Statu quo : les niveaux de sa dernière demande, ``norm`` avant la première."""
+    last = household.last_action(DemandAction, person.person_id)
+    presented = person.present(
+        tuple(DemandLevel),
+        status_quo=presentation.INITIAL_DEMAND if last is None else (last.food, last.other),
+        most_gratifying=presentation.HIGHEST_DEMAND,
+        step=percept.step,
+        domain=DecisionDomain.DEMAND,
+        member=person.person_id,
+    )
+    menu = needs.level_menu(percept.requirements, needs_config, presented.options)
+    size = len(household.members)
+    return DemandSituation(percept, person.horizon, presented, size, menu, triggers, plan)
 
 
 def _time_use_situation(
@@ -152,16 +165,29 @@ def _time_use_situation(
     *,
     person: PersonAgent,
     percept: Percept,
+    options: tuple[TimeUseOption, ...],
     params: EconomicParams,
     pooling: float,
     household_requirements: Money,
 ) -> TimeUseSituation:
-    """Situation d'usage du temps d'un membre qui délibère : le menu chiffré de ses options
-    et sa santé de référence h*(a) ne sont calculés que dans ce cas, jamais quand le plan en
-    vigueur s'applique (J72 (4), J79). Options et revenus à la capacité de travail du pas,
-    après la mise à jour de la santé (1.2)."""
+    """Situation d'usage du temps d'un membre qui délibère : la liste présentée parmi ses
+    ``options`` ouvertes, leur menu chiffré et sa santé de référence h*(a) ne sont établis que
+    dans ce cas, jamais quand le plan en vigueur s'applique (J72 (4), J79). Options et revenus
+    à la capacité de travail du pas, après la mise à jour de la santé (1.2). Statu quo :
+    l'option que réalise l'occupation courante, un fait du monde (J79)."""
+    occupation = occupation_of(person)
+    current = environment.current_time_use(occupation, params.time_use)
+    presented = person.present(
+        options,
+        status_quo=() if current is None else (current,),
+        most_gratifying=presentation.LEAST_EFFORT,
+        step=percept.step,
+        domain=DecisionDomain.TIME_USE,
+        member=person.person_id,
+    )
     menu = environment.time_use_menu(
-        occupation_of(person),
+        occupation,
+        presented.options,
         age_years=person.age_years,
         educ_years=person.econ.educ_years,
         sex=person.sex,
@@ -171,7 +197,8 @@ def _time_use_situation(
     reference = health.reference_health(person.age_years, params.health)
     return TimeUseSituation(
         percept,
-        person.profile,
+        person.horizon,
+        presented,
         menu,
         pooling,
         household_requirements,
@@ -185,25 +212,38 @@ def _care_situation(
     triggers: tuple[Trigger, ...],
     plan: Plan | None,
     *,
+    household: "HouseholdAgent",
     decider: PersonAgent,
     percept: Percept,
     patient: Percept,
     record: DemandRecord,
     params: EconomicParams,
     needs_config: Needs,
-    size: int,
 ) -> CareSituation:
-    """Situation de soins d'un décideur pour un malade : le menu chiffré des soins, calculé
-    sur la demande du malade au pas et sur sa santé perçue au TEMPS 1.1, ne l'est que dans ce
-    cas, jamais quand le plan en vigueur s'applique (J72 (4), J80)."""
+    """Situation de soins d'un décideur pour un malade : la liste présentée et le menu chiffré
+    des soins, calculé sur la demande du malade au pas et sur sa santé perçue au TEMPS 1.1, ne
+    sont établis que dans ce cas, jamais quand le plan en vigueur s'applique (J72 (4), J80).
+    Statu quo : la dernière décision de soins exécutée pour ce malade, quel que soit l'épisode
+    ou le décideur (J88) ; aucun avant la première."""
+    last = household.last_action(CareAction, patient.person_id)
+    presented = decider.present(
+        tuple(CareOption),
+        status_quo=() if last is None else (last.option,),
+        most_gratifying=presentation.TREATED,
+        step=patient.step,
+        domain=DecisionDomain.CARE,
+        member=patient.person_id,
+    )
     menu = health.care_menu(
         record,
+        presented.options,
         health=patient.health,
         severity=patient.severity,
         params=params.health,
         needs=needs_config,
     )
-    return CareSituation(percept, decider.profile, size, menu, triggers, plan)
+    size = len(household.members)
+    return CareSituation(percept, decider.horizon, presented, size, menu, triggers, plan)
 
 
 def occupation_of(person: PersonAgent) -> Occupation:
@@ -264,6 +304,10 @@ class HouseholdAgent(mesa.Agent):
         self.allocated: AllocatedMonth | None = None  # ses entrées, rejouées pour l'inscription
         # plans compilés en vigueur, par décideur, domaine et membre concerné (§2.5, SM6.3)
         self.standing_plans: dict[PlanKey, StandingPlan] = {}
+        # dernière action exécutée de chaque domaine pour chaque membre concerné, qui survit au
+        # plan qui la portait : le statu quo de la demande, des soins et de l'allocation (SM13,
+        # J88) ; celui de l'usage du temps et de l'inscription est l'état du membre
+        self.last_actions: dict[tuple[DecisionDomain, PersonId], DomainAction] = {}
         ledger.subscribe(household_id, self._sync_caches)
 
     @property
@@ -529,15 +573,26 @@ class HouseholdAgent(mesa.Agent):
         expires_at = self._expires_at(self.member(key.decider), step)
         self.standing_plans[key] = StandingPlan(plan, step, expires_at, context, found)
 
+    def executed(self, key: PlanKey, action: DomainAction) -> None:
+        """Retient l'action que l'exécuteur vient d'accepter, délibérée ou tirée du plan en
+        vigueur, comme dernière action du domaine pour le membre concerné (SM13, J88)."""
+        self.last_actions[key.domain, key.member] = action
+
+    def last_action[A: DomainAction](self, kind: type[A], member: PersonId) -> A | None:
+        """Dernière action exécutée du domaine de ``kind`` pour ``member`` ; None avant la
+        première."""
+        action = self.last_actions.get((kind.domain, member))
+        return action if isinstance(action, kind) else None
+
     def _expires_at(self, person: PersonAgent, step: Step) -> Step:
         """Échéance d'un plan adopté au pas ``step`` : premier pas où il ne vaut plus.
 
         Pas suivant en régime ``monthly``, et en régime ``on_trigger`` si R n'est pas défini à
         l'âge de la personne (moins de 6 ans : réactif, ⚑ J71) ; rien n'est alors tiré. Sinon
         ``step + R``, R étant arrondi stochastiquement à l'adoption (D-03) dans le flux
-        ``plans`` de la personne, et non dans son flux ``cognition``, réservé à son esprit. La
-        configuration garantit que R est actif en régime ``on_trigger`` et vaut au moins un
-        mois.
+        ``plans`` de la personne, et non dans son flux ``attention``, propre à la présentation
+        des options. La configuration garantit que R est actif en régime ``on_trigger`` et vaut au
+        moins un mois.
 
         Référence : ODD v2 SM6.3.
         """
@@ -584,10 +639,10 @@ class HouseholdAgent(mesa.Agent):
     def time_use_points(self, params: EconomicParams) -> list[DecisionPoint[TimeUseAction]]:
         """Points de décision de l'usage du temps : un par membre à qui son statut, son âge et
         sa capacité de travail ouvrent au moins une option. S'il délibère, le membre le fait sur
-        sa perception, son profil d'échafaudage et le menu chiffré de ses options
-        (``TimeUseSituation``). L'exécuteur contrôle l'option (refus : erreur dure en phase 1)
-        et rend son issue, appliquée à l'état du membre : statut, secteur, heures, travail de
-        subsistance et, pour un abandon, fin de l'inscription (SM6.1, SM6.2).
+        sa perception, son horizon, la liste de ses options présentée par le monde et leur
+        menu chiffré (``TimeUseSituation``). L'exécuteur contrôle l'option (refus : erreur dure
+        en phase 1) et rend son issue, appliquée à l'état du membre : statut, secteur, heures,
+        travail de subsistance et, pour un abandon, fin de l'inscription (SM6.1, SM6.2).
 
         Les options et le menu sont calculés sur la capacité de travail du pas, après la mise
         à jour de la santé (1.2), celle qui produit le revenu du TEMPS 3.1.
@@ -613,6 +668,7 @@ class HouseholdAgent(mesa.Agent):
                 _time_use_situation,
                 person=person,
                 percept=percept,
+                options=options,
                 params=params,
                 pooling=self.state.pooling[person.person_id],
                 household_requirements=household_requirements,
@@ -670,8 +726,8 @@ class HouseholdAgent(mesa.Agent):
 
     def demand_points(self, needs_config: Needs) -> list[DecisionPoint[DemandAction]]:
         """Points de décision de la demande : un par membre. S'il délibère, le membre le fait
-        sur sa perception du TEMPS 1.1, son profil d'échafaudage et le menu chiffré des niveaux
-        (``DemandSituation`` ; menu calculé seulement s'il délibère, J72 (4)) ; l'exécuteur
+        sur sa perception du TEMPS 1.1, son horizon, la liste présentée et le menu chiffré des
+        niveaux (``DemandSituation`` ; menu calculé seulement s'il délibère, J72 (4)) ; l'exécuteur
         traduit l'action en montants (SM6.1, ``execute_demand``), et les demandes du pas sont
         rangées dans l'ordre des membres.
 
@@ -687,7 +743,6 @@ class HouseholdAgent(mesa.Agent):
         """
         self.requests = []
         self.allocation = self.allocated = None  # l'allocation du pas précédent ne vaut plus
-        size = len(self.members)
         points: list[DecisionPoint[DemandAction]] = []
         for person in self.members:
             percept = self.perceived(person)
@@ -696,7 +751,7 @@ class HouseholdAgent(mesa.Agent):
                     person,
                     DemandAction,
                     self.member_context(percept),
-                    partial(_demand_situation, person, percept, size, needs_config),
+                    partial(_demand_situation, self, person, percept, needs_config),
                     percept.step,
                     person.person_id,
                     partial(self._execute_demand, person, percept, needs_config),
@@ -725,7 +780,7 @@ class HouseholdAgent(mesa.Agent):
         """Points de décision des soins : un par membre perçu malade au TEMPS 1.1, dans l'ordre
         du foyer, pour son décideur (le malade s'il a au moins ``health.care_decision_age`` ans,
         le chef sinon, ``executor.care_decider``). S'il délibère, le décideur le fait sur sa
-        perception, son profil d'échafaudage et le menu chiffré des soins du malade
+        perception, son horizon, la liste présentée et le menu chiffré des soins du malade
         (``CareSituation``). L'exécuteur contrôle l'action et rend la demande du malade selon
         la décision (refus : erreur dure en phase 1), qui remplace sa demande du pas (SM6.1,
         SM6.2). Les plans de soins d'un membre qui n'est plus perçu malade sont retirés : un
@@ -767,13 +822,13 @@ class HouseholdAgent(mesa.Agent):
             self.end_plans(DecisionDomain.CARE, person.person_id, keep=decider.person_id)
             situation_of = partial(
                 _care_situation,
+                household=self,
                 decider=decider,
                 percept=self.perceived(decider),
                 patient=patient,
                 record=record,
                 params=params,
                 needs_config=needs_config,
-                size=len(self.members),
             )
             execute = partial(
                 self._execute_care, index, decider, patient, records, decision_age, needs_config

@@ -34,9 +34,9 @@ from family_abm.core.types import (
     Step,
 )
 from family_abm.minds.mind import EnrollmentSituation
-from family_abm.protocol.actions import EnrollmentAction
+from family_abm.protocol.actions import EnrollmentAction, EnrollmentOption
 from family_abm.protocol.plans import Plan, Trigger
-from family_abm.world import executor, needs, projection, schooling
+from family_abm.world import executor, needs, presentation, projection, schooling
 from family_abm.world.allocation import AllocatedMonth
 from family_abm.world.perception import Percept
 from family_abm.world.schooling import EnrollmentEntry, EnrollmentMenu, SchoolRecord
@@ -129,7 +129,7 @@ def enrollment_points(
 ) -> list[DecisionPoint[EnrollmentAction]]:
     """Points de décision de l'inscription : un par membre concerné par la rentrée suivante
     (``schooling.is_eligible``), dans l'ordre du foyer, tous pour le chef. Il délibère sur sa
-    perception, son profil d'échafaudage et le menu chiffré du membre
+    perception, son horizon, la liste présentée et le menu chiffré du membre
     (``EnrollmentSituation``) ; les frais et leur couverture, communs à la fratrie, sont
     calculés une seule fois. Le chef délibère toujours, puisque les plans d'inscription sont
     retirés à chaque rentrée : rien n'est à gagner à différer ce calcul. L'exécuteur contrôle
@@ -230,7 +230,17 @@ def _situation(
     triggers: tuple[Trigger, ...],
     plan: Plan | None,
 ) -> EnrollmentSituation:
-    return EnrollmentSituation(percept, head.profile, menu, triggers, plan)
+    """Situation d'inscription du membre : statu quo, son inscription actuelle (J87)."""
+    enrolled = menu.entry.enrolled
+    presented = head.present(
+        tuple(EnrollmentOption),
+        status_quo=(EnrollmentOption.ENROLL if enrolled else EnrollmentOption.NOT_ENROLL,),
+        most_gratifying=presentation.AT_SCHOOL,
+        step=percept.step,
+        domain=DecisionDomain.ENROLLMENT,
+        member=menu.member,
+    )
+    return EnrollmentSituation(percept, head.horizon, presented, menu, triggers, plan)
 
 
 def _execute_enrollment(

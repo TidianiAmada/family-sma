@@ -25,7 +25,6 @@ from dataclasses import dataclass
 
 from family_abm.config.schemas import EconomicParams, Schooling, SimulationConfig
 from family_abm.core.types import MONTHS_PER_YEAR, Money, PersonId, Sector, Status, Step
-from family_abm.protocol.actions import EnrollmentOption
 from family_abm.world.environment import Occupation, holds_job
 
 
@@ -94,11 +93,6 @@ class EnrollmentMenu:
 
     member: PersonId
     entries: tuple[EnrollmentEntry, ...]
-
-    @property
-    def options(self) -> tuple[EnrollmentOption, ...]:
-        """Options, dans l'ordre de ``EnrollmentOption`` : les deux sont toujours ouvertes."""
-        return tuple(EnrollmentOption)
 
     @property
     def entry(self) -> EnrollmentEntry:

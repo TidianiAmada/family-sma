@@ -138,7 +138,7 @@ def test_the_level_menu_prices_each_level_as_the_world_does(config: Needs) -> No
     """J72 (4) : le menu chiffré de la situation de demande porte, pour chaque niveau, sa part de
     l'exigence (φ_sub, 1, 1 + α_asp) et son montant par besoin, calculés comme l'exécuteur les
     traduit ; il est en lecture seule."""
-    menu = needs.level_menu(REQUIRED, config)
+    menu = needs.level_menu(REQUIRED, config, tuple(DemandLevel))
     assert set(menu.factors) == set(menu.amounts) == set(DemandLevel)
     for level in DemandLevel:
         assert menu.factors[level] == needs.level_factor(level, config)
@@ -149,13 +149,15 @@ def test_the_level_menu_prices_each_level_as_the_world_does(config: Needs) -> No
         menu.amounts[DemandLevel.NORM][F] = q(1)  # type: ignore[index]
     with pytest.raises(TypeError):
         menu.factors[DemandLevel.NORM] = 2.0  # type: ignore[index]
+    alone = needs.level_menu(REQUIRED, config, (NORM,))  # les seuls niveaux présentés (J88)
+    assert (dict(alone.factors), dict(alone.amounts)) == ({NORM: 1.0}, {NORM: menu.amounts[NORM]})
 
 
 def test_the_level_menu_keeps_unscaled_and_zero_requirements(config: Needs) -> None:
     """ÉDUC et SANTÉ valent leur exigence à tout niveau ; une exigence nulle reste nulle ; le
     niveau ``norm`` vaut l'exigence (facteur 1)."""
     enrolled = {F: q(1000), OTHER: q(0), HEALTH: q(100), NeedKind.EDUCATION: q(2500)}
-    menu = needs.level_menu(enrolled, config)
+    menu = needs.level_menu(enrolled, config, tuple(DemandLevel))
     assert menu.factors[DemandLevel.NORM] == 1.0
     assert menu.amounts[DemandLevel.NORM] == enrolled
     for level in DemandLevel:

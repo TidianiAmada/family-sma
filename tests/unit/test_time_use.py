@@ -16,16 +16,14 @@ Critères d'acceptation :
 from decimal import Decimal
 from functools import partial
 
-import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tests.conftest import CONFIG_DIR
+from tests.conftest import CONFIG_DIR, shown
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
-from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
-from family_abm.cognition.maturation import ProfileSchedule
+from family_abm.baseline.satisficing import satisfice
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import EconomicParams
 from family_abm.core.errors import DecisionError
@@ -56,10 +54,30 @@ def _options(occupation: Occupation, *, age: float = 30.0, wc: float = ABLE) -> 
     return environment.time_use_options(occupation, age_years=age, work_capacity=wc, params=PARAMS)
 
 
-def _menu(occupation: Occupation, *, age: float = 30.0, wc: float = ABLE) -> TimeUseMenu:
+def _menu(
+    occupation: Occupation,
+    *,
+    age: float = 30.0,
+    wc: float = ABLE,
+    options: tuple[Opt, ...] | None = None,
+) -> TimeUseMenu:
+    """Menu des ``options`` présentées, par défaut toutes les options ouvertes, dans l'ordre du
+    catalogue."""
     return environment.time_use_menu(
-        occupation, age_years=age, educ_years=6.0, sex=Sex.FEMALE, work_capacity=wc, params=PARAMS
+        occupation,
+        _options(occupation, age=age, wc=wc) if options is None else options,
+        age_years=age,
+        educ_years=6.0,
+        sex=Sex.FEMALE,
+        work_capacity=wc,
+        params=PARAMS,
     )
+
+
+def _shown(menu: TimeUseMenu) -> tuple[Opt, ...]:
+    """Options du menu dans l'ordre où elles s'examinent : l'option courante d'abord."""
+    options = [entry.option for entry in menu.entries]
+    return tuple(sorted(options, key=lambda option: option != menu.current))
 
 
 # --- options ouvertes
@@ -221,8 +239,9 @@ def test_the_menu_prices_each_option_by_the_earnings_of_its_outcome(
     ``tests/integration/test_model_time_use.py``) ; l'option courante est ouverte ou rien."""
     status = occupation
     menu = _menu(status, age=age, wc=wc)
-    assert menu.options == _options(status, age=age, wc=wc)
-    assert menu.current is None or menu.current in menu.options
+    options = _options(status, age=age, wc=wc)
+    assert tuple(entry.option for entry in menu.entries) == options
+    assert menu.current is None or menu.current in options
     for entry in menu.entries:
         after = environment.time_use_outcome(entry.option, status, SETTINGS).occupation
         expected = environment.earnings(
@@ -317,6 +336,7 @@ def _problem(
 ) -> domains.DecisionProblem[Opt]:
     return domains.time_use_problem(
         _percept(ratio=ratio, health=health, status=status),
+        _shown(menu),
         aspiration=ASPIRATION,
         menu=menu,
         pooling=pooling,
@@ -351,31 +371,31 @@ def test_health_is_relative_and_the_same_for_every_option() -> None:
     menu = _menu(UNEMPLOYED)
     problem = domains.time_use_problem(
         _percept(ratio=0.5, health=0.6),
+        _shown(menu),
         aspiration=ASPIRATION,
         menu=menu,
         pooling=1.0,
         household_requirements=REQUIREMENTS,
         reference_health=0.75,
     )
-    values = [problem.evaluate(o, 1)[0][1] for o in menu.options]
-    assert values == [pytest.approx(0.8)] * len(menu.options)
+    values = [problem.evaluate(o, 1)[0][1] for o in problem.options]
+    assert values == [pytest.approx(0.8)] * len(menu.entries)
 
 
-def test_status_quo_is_the_current_option_and_least_effort_is_most_gratifying() -> None:
-    problem = _problem(_menu(Occupation(Status.UNEMPLOYED, NONE, 1.0, True)), ratio=0.5)
-    assert problem.status_quo == Opt.SUBSISTENCE.value
-    assert problem.most_gratifying == (Opt.INACTIVE.value,)
-    assert _problem(_menu(EMPLOYED), ratio=0.5).most_gratifying == (Opt.REST.value,)
-    assert _problem(_menu(STUDENT), ratio=0.5).most_gratifying == (Opt.STUDY.value,)
+def test_the_menu_is_restricted_to_the_presented_options_in_their_order() -> None:
+    """J88 : une option non présentée n'est pas chiffrée ; les revenus restent les mêmes."""
+    whole = {entry.option: entry for entry in _menu(EMPLOYED).entries}
+    menu = _menu(EMPLOYED, options=(Opt.FULL, Opt.REST))
+    assert menu.entries == (whole[Opt.FULL], whole[Opt.REST])
+    assert menu.current is Opt.FULL
+    assert _menu(EMPLOYED, options=(Opt.REST,)).current is None
 
 
-def test_a_problem_without_option_or_with_null_requirements_is_an_error() -> None:
-    empty = TimeUseMenu((), None, q(0), ABLE)
-    with pytest.raises(DecisionError, match="au pas 5 : usage du temps sans option"):
-        _problem(empty, ratio=0.5)
+def test_a_problem_with_null_requirements_is_an_error() -> None:
     with pytest.raises(DecisionError, match="non positives"):
         domains.time_use_problem(
             _percept(ratio=0.5),
+            _options(UNEMPLOYED),
             aspiration=ASPIRATION,
             menu=_menu(UNEMPLOYED),
             pooling=1.0,
@@ -388,16 +408,15 @@ def test_the_witness_keeps_its_satisfying_current_option() -> None:
     """Statu quo satisfaisant (couverture et santé au-dessus des aspirations) : retenu."""
     traces: list[MindTrace] = []
     mind = RuleMind(
-        rng=np.random.default_rng(0),
         aspiration=ASPIRATION,
         settings=RuleMindSettings.from_config(CONFIG),
         trace_sink=traces.append,
     )
-    schedule = ProfileSchedule(CONFIG.profile_schedule, CONFIG.model.version)
     situation = TimeUseSituation(
         _percept(ratio=1.0, status=Status.EMPLOYED),
-        schedule.at(40.0),
-        _menu(EMPLOYED, age=40.0),
+        12.0,
+        shown(Opt.FULL, Opt.REST, status_quo=(Opt.FULL,)),
+        _menu(EMPLOYED, age=40.0, options=(Opt.FULL, Opt.REST)),
         1.0,
         REQUIREMENTS,
         1.0,
@@ -412,14 +431,12 @@ def test_the_witness_keeps_its_satisfying_current_option() -> None:
         "full",
         "threshold",
     )
-    assert trace.detail["status_quo"] == "full"
+    assert trace.detail["presented"] == ("full", "rest")
+    assert trace.detail["status_quo"] == ("full",)
 
 
 # --- repli du témoin quand aucune option ne passe tous les critères (revue T-106)
 
-EVERYONE = EffectiveCognitiveProfile(max_alternatives=10.0, planning_horizon=1.0, impulsivity=0.0)
-"""Profil qui évalue toutes les options, sans impulsivité : le résultat ne dépend d'aucun
-tirage."""
 PART_TIME = Occupation(Status.EMPLOYED, INFORMAL, 0.5, False)
 
 
@@ -429,9 +446,9 @@ def test_c_health_ranks_no_option_but_switches_the_witness_to_its_fallback() -> 
     suffisant (``reduced``) et prend, parmi les options évaluées, la plus rémunératrice
     (``full``), par le repli lexicographique de la v1.0 SM6 (⚑ J79, à confirmer par l'auteur)."""
     menu = _menu(PART_TIME, age=40.0)
-    healthy = satisfice(_problem(menu, ratio=0.9, health=1.0), EVERYONE, np.random.default_rng(0))
+    healthy = satisfice(_problem(menu, ratio=0.9, health=1.0), 1.0)
     assert (healthy.choice, healthy.reason) == (Opt.REDUCED, "threshold")
-    weak = satisfice(_problem(menu, ratio=0.9, health=0.5), EVERYONE, np.random.default_rng(0))
+    weak = satisfice(_problem(menu, ratio=0.9, health=0.5), 1.0)
     assert (weak.choice, weak.reason) == (Opt.FULL, "fallback")
 
 
@@ -439,31 +456,8 @@ def test_in_the_fallback_the_status_quo_wins_ties() -> None:
     """Toutes les options échouent et ont la même part servie anticipée (plafonnée à 1, ou
     nulle) : le statu quo, évalué en premier, l'emporte."""
     menu = _menu(PART_TIME, age=40.0)
-    capped = satisfice(_problem(menu, ratio=1.0, health=0.5), EVERYONE, np.random.default_rng(0))
+    capped = satisfice(_problem(menu, ratio=1.0, health=0.5), 1.0)
     assert (capped.choice, capped.reason) == (Opt.REDUCED, "fallback")
     searching = _menu(UNEMPLOYED, wc=WEAK)  # search ou inactive, sans revenu
-    none = satisfice(_problem(searching, ratio=0.0), EVERYONE, np.random.default_rng(0))
+    none = satisfice(_problem(searching, ratio=0.0), 1.0)
     assert (none.choice, none.reason) == (Opt.SEARCH, "fallback")
-
-
-def test_the_status_quo_is_the_current_option_not_the_previous_choice() -> None:
-    """Le témoin choisit ``full`` au premier mois ; perdant cet emploi puis travaillant à mi-temps,
-    son statu quo du mois suivant est ``reduced``, l'option courante de la situation (J79)."""
-    traces: list[MindTrace] = []
-    mind = RuleMind(
-        rng=np.random.default_rng(0),
-        aspiration=ASPIRATION,
-        settings=RuleMindSettings.from_config(CONFIG),
-        trace_sink=traces.append,
-    )
-    scaffold = ProfileSchedule(CONFIG.profile_schedule, CONFIG.model.version).at(40.0)
-
-    def situation(occupation: Occupation) -> TimeUseSituation:
-        percept = _percept(ratio=1.0, status=occupation.status)
-        menu = _menu(occupation, age=40.0)
-        return TimeUseSituation(percept, scaffold, menu, 1.0, REQUIREMENTS, 1.0, (), None)
-
-    mind.deliberate(situation(EMPLOYED))
-    mind.deliberate(situation(PART_TIME))
-    assert [t.detail["status_quo"] for t in traces] == ["full", "reduced"]
-    assert DecisionDomain.TIME_USE not in mind.status_quo

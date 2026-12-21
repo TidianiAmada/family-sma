@@ -20,19 +20,16 @@ Critères d'acceptation :
 """
 
 import math
-from dataclasses import replace
 
-import numpy as np
 import pydantic
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
-from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES
+from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES, shown
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
-from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
-from family_abm.cognition.maturation import ProfileSchedule
+from family_abm.baseline.satisficing import satisfice
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import EconomicParams, Schooling
 from family_abm.core.types import (
@@ -482,7 +479,7 @@ def test_the_first_refusal_that_applies_names_the_member(
 # --- témoin
 
 ASPIRATION = {k: 0.8 for k in NeedKind}
-WHOLE_CATALOGUE = EffectiveCognitiveProfile(max_alternatives=2, planning_horizon=1, impulsivity=0)
+ORDERS = ((ENROLL, NOT_ENROLL), (NOT_ENROLL, ENROLL))
 
 
 def _menu(coverage: float, *, enrolled: bool = True, member: PersonId = CHILD) -> EnrollmentMenu:
@@ -493,50 +490,43 @@ def _menu(coverage: float, *, enrolled: bool = True, member: PersonId = CHILD) -
     return EnrollmentMenu(member, entries)
 
 
-def test_the_menu_gives_both_options_and_the_entry_of_the_member() -> None:
+def test_the_menu_gives_the_entry_of_the_member() -> None:
     menu = _menu(0.9)
-    assert menu.options == (ENROLL, NOT_ENROLL)
     assert menu.entry is menu.entries[1]
 
 
 @given(
     coverage=st.floats(0.0, 1.0),
     aspiration=st.floats(0.01, 1.0),
-    enrolled=st.booleans(),
-    impulsivity=st.floats(0.0, 1.0),
+    order=st.sampled_from(ORDERS),
     horizon=st.floats(0.0, 12.0),
-    seed=st.integers(0, 2**32 - 1),
 )
 def test_the_witness_enrols_when_the_coverage_reaches_its_aspiration(
     coverage: float,
     aspiration: float,
-    enrolled: bool,
-    impulsivity: float,
+    order: tuple[EnrollmentOption, ...],
     horizon: float,
-    seed: int,
 ) -> None:
-    """« Inscription si le coût passe dans le palier éducation du gabarit » (v1.0 SM10), quels
-    que soient l'inscription actuelle et les tirages, dès que les deux options sont évaluées.
+    """« Inscription si le coût passe dans le palier éducation du gabarit » (v1.0 SM10), quel que
+    soit l'ordre de la liste, dès que les deux options sont présentées.
     L'égalité au dernier chiffre près est écartée : le satisficing prend la moyenne pondérée des
     mois projetés, qui arrondit une valeur constante."""
     assume(not math.isclose(coverage, aspiration, rel_tol=1e-12))
     problem = domains.enrollment_problem(
-        _menu(coverage, enrolled=enrolled), aspiration=ASPIRATION | {E: aspiration}
+        _menu(coverage), order, aspiration=ASPIRATION | {E: aspiration}
     )
-    profile = replace(WHOLE_CATALOGUE, planning_horizon=horizon, impulsivity=impulsivity)
-    decision = satisfice(problem, profile, np.random.default_rng(seed))
+    decision = satisfice(problem, horizon)
     if coverage >= aspiration:
         assert (decision.choice, decision.reason) == (ENROLL, "threshold")
     else:
         assert (decision.choice, decision.reason) == (NOT_ENROLL, "fallback")
 
 
-def test_the_witness_criteria_and_its_most_gratifying_option() -> None:
-    problem = domains.enrollment_problem(_menu(0.4), aspiration=ASPIRATION)
+def test_the_witness_criteria_of_the_enrolment() -> None:
+    problem = domains.enrollment_problem(_menu(0.4), ORDERS[0], aspiration=ASPIRATION)
     assert [(c.name, c.threshold) for c in problem.criteria] == [("cost", 0.8), ("studies", 1.0)]
     assert problem.evaluate(ENROLL, 2) == [(0.4, 1.0), (0.4, 1.0)]
     assert problem.evaluate(NOT_ENROLL, 1) == [(1.0, 0.0)]
-    assert problem.most_gratifying == (ENROLL.value,)
 
 
 def _percept() -> Percept:
@@ -565,25 +555,23 @@ def _percept() -> Percept:
 
 
 @pytest.mark.parametrize("enrolled", [True, False])
-def test_the_status_quo_of_the_witness_is_the_enrolment_of_the_member(enrolled: bool) -> None:
-    """Le statu quo est lu dans la situation et évalué en premier ; le témoin n'en garde rien, et
-    sa trace nomme le membre concerné."""
+def test_the_witness_examines_the_list_of_the_situation_in_its_order(enrolled: bool) -> None:
+    """La liste présentée est lue dans la situation, statu quo en tête ; la trace nomme le membre
+    concerné."""
     traces: list[MindTrace] = []
     mind = RuleMind(
-        rng=np.random.default_rng(0),
         aspiration=ASPIRATION,
         settings=RuleMindSettings.from_config(CONFIG),
         trace_sink=traces.append,
     )
-    before = dict(mind.status_quo)
-    scaffold = ProfileSchedule(CONFIG.profile_schedule, CONFIG.model.version).at(48.0)
-    situation = EnrollmentSituation(_percept(), scaffold, _menu(0.0, enrolled=enrolled), (), None)
-    plan = mind.deliberate(situation)
+    order = ORDERS[0] if enrolled else ORDERS[1]
+    presented = shown(*order, status_quo=order[:1])
+    menu = _menu(0.0, enrolled=enrolled)
+    plan = mind.deliberate(EnrollmentSituation(_percept(), 12.0, presented, menu, (), None))
     assert plan.action == EnrollmentAction(kind="enrollment", member=CHILD, option=NOT_ENROLL)
     (trace,) = traces
     assert (trace.person_id, trace.domain, trace.member) == (HEAD, DecisionDomain.ENROLLMENT, CHILD)
-    current = ENROLL if enrolled else NOT_ENROLL
-    assert trace.detail["status_quo"] == current.value
+    current = order[0].value
+    assert trace.detail["status_quo"] == (current,)
     evaluated = trace.detail["evaluated"]
-    assert isinstance(evaluated, tuple) and evaluated[0]["label"] == current.value
-    assert mind.status_quo == before
+    assert isinstance(evaluated, tuple) and evaluated[0]["label"] == current

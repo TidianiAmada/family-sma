@@ -5,6 +5,8 @@
 # seuls K, M et R sont entiers (SM1) ; H est réel, son dernier mois pondéré (SM6, J40).
 # Points d'ancrage proposés par l'ODD : choix de conception, pas des données (criblage de
 # Morris). Provenance déclarée paramètre par paramètre.
+# Échafaudage, le même pour les deux esprits : K, H, ι, M, R. Préférences du seul témoin
+# RuleMind : θ_ret, β, δ, ς. Initialisation : A₀ (ODD v2 SM21 ; J82 (2), J88).
 source: "ODD §2.3, tableau des points d'ancrage (15/11/2026)"
 
 max_alternatives:          # K — EXPLORÉ

@@ -71,6 +71,8 @@ ALLOWED_NUMBERS: Mapping[tuple[str, str], tuple[int, str]] = {
     ("core/types.py", "5"): (1, "format ULID : bits par caractère"),
     ("core/types.py", "8"): (1, "bits par octet"),
     ("core/types.py", "1000000"): (1, "conversion des nanosecondes en millisecondes"),
+    ("core/rng.py", "2"): (1, "borne des mots de la clé de dérivation de SeedSequence : 2³²"),
+    ("core/rng.py", "32"): (1, "borne des mots de la clé de dérivation de SeedSequence : 2³²"),
     ("io/parquet.py", "2"): (1, "indentation du JSON de run.json"),
     ("model/runner.py", "10"): (
         1,

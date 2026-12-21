@@ -12,16 +12,14 @@ from dataclasses import fields, replace
 from decimal import Decimal
 from types import MappingProxyType
 
-import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES
+from tests.conftest import CONFIG_DIR, REFERENCE_STRUCTURES, shown
 
 from family_abm.baseline import domains
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
-from family_abm.baseline.satisficing import EffectiveCognitiveProfile, satisfice
-from family_abm.cognition.maturation import ProfileSchedule
+from family_abm.baseline.satisficing import satisfice
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DecisionDomain, MindKind, NeedKind, Sector, Status, q
@@ -48,7 +46,11 @@ ASPIRATION = dict.fromkeys(NeedKind, 0.8)
 FIRST = (Trigger(kind=TriggerKind.NO_PLAN),)  # déclencheurs de la première délibération
 # faits du monde remis dans les situations de test (J72 (4)), calculés comme par le monde
 WORLD = load_config(CONFIG_DIR)
-MENU = level_menu(REQUIRED, WORLD.needs)
+SUB, NORM, ASP = DemandLevel
+LEVELS_SHOWN = (NORM, ASP, SUB)  # liste présentée par défaut, statu quo « norm » en tête
+MENU = level_menu(REQUIRED, WORLD.needs, LEVELS_SHOWN)
+HORIZON = 12.0  # H d'un adulte, en mois
+OPTIONS_SHOWN = ("G1/younger_first", "G3", "G5/eldest_first", "G6/proportional")
 CONDITIONS = FinancialConditions.from_finance(WORLD.economic_params.finance)
 
 
@@ -57,18 +59,10 @@ def mind_settings(baseline_config: SimulationConfig) -> RuleMindSettings:
     return RuleMindSettings.from_config(baseline_config)
 
 
-@pytest.fixture(scope="module")
-def schedule(baseline_config: SimulationConfig) -> ProfileSchedule:
-    return ProfileSchedule(baseline_config.profile_schedule, baseline_config.model.version)
-
-
-def _mind(
-    mind_settings: RuleMindSettings, seed: int = 0, traces: list[MindTrace] | None = None
-) -> RuleMind:
+def _mind(mind_settings: RuleMindSettings, traces: list[MindTrace] | None = None) -> RuleMind:
     """Un témoin dont les traces vont dans ``traces`` (perdues si None)."""
     sink: list[MindTrace] = [] if traces is None else traces
     return RuleMind(
-        rng=np.random.default_rng(seed),
         aspiration=ASPIRATION,
         settings=mind_settings,
         trace_sink=sink.append,
@@ -78,6 +72,11 @@ def _mind(
 def _evaluated(trace: MindTrace) -> list[tuple[str, tuple[float, ...], tuple[bool, ...]]]:
     """Candidats évalués d'une trace du témoin : étiquette, valeurs et critères passés."""
     return [(e["label"], e["values"], e["passed"]) for e in trace.detail["evaluated"]]
+
+
+def _criteria(trace: MindTrace) -> list[str]:
+    """Noms des critères d'une trace du témoin, dans l'ordre de priorité."""
+    return [criterion["name"] for criterion in trace.detail["criteria"]]
 
 
 def _percept(
@@ -108,11 +107,16 @@ def _percept(
 
 
 def _demand(
-    schedule: ProfileSchedule, *, ratio: float = 1.0, step: int = 0, age: float = 48.0
+    *,
+    ratio: float = 1.0,
+    step: int = 0,
+    age: float = 48.0,
+    levels: tuple[DemandLevel, ...] = LEVELS_SHOWN,
 ) -> DemandSituation:
     return DemandSituation(
         percept=_percept(age=age, ratio=ratio, step=step),
-        scaffold=schedule.at(age),
+        horizon=HORIZON,
+        presented=shown(*levels, status_quo=levels[:1]),
         household_size=6,
         menu=MENU,
         triggers=FIRST,
@@ -143,7 +147,6 @@ def _finances(cash: Decimal = CASH) -> HouseholdFinances:
 
 
 def _allocation(
-    schedule: ProfileSchedule,
     records: tuple[DemandRecord, ...],
     *,
     finances: HouseholdFinances | None = None,
@@ -157,19 +160,24 @@ def _allocation(
         reference_spending=q(70000),
         requests=tuple(RequestView.of(record) for record in records),
     )
-    percept, scaffold = _percept(step=step), schedule.at(48.0)
+    percept = _percept(step=step)
     settings = WORLD.household.allocation
     return AllocationSituation(
         percept=percept,
-        scaffold=scaffold,
+        horizon=HORIZON,
+        presented=shown(*OPTIONS_SHOWN),
+        free_structure=False,
         view=view,
         conditions=conditions,
         outlooks=projection.option_outlooks(
-            settings.reference_options,
+            [
+                next(option for option in settings.reference_options if option.id == option_id)
+                for option_id in OPTIONS_SHOWN
+            ],
             percept,
             view,
             conditions,
-            months=scaffold.projected_months,
+            months=13,
             debt_income_months=settings.debt_income_months,
         ),
         triggers=FIRST,
@@ -192,12 +200,12 @@ def test_situations_name_their_decision_domain() -> None:
 
 
 def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
+    mind_settings: RuleMindSettings,
 ) -> None:
     """SM21, J71 : le témoin délibère quand le monde le lui demande, sans lire les déclencheurs
-    ni le plan en vigueur ; même graine, même décision, quels qu'ils soient."""
-    situation = _demand(schedule, ratio=0.7)
-    first = _mind(mind_settings, seed=5).deliberate(situation)
+    ni le plan en vigueur : même décision, quels qu'ils soient."""
+    situation = _demand(ratio=0.7)
+    first = _mind(mind_settings).deliberate(situation)
     other = replace(
         situation,
         triggers=(
@@ -206,7 +214,7 @@ def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
         ),
         plan=Plan(action=DemandAction(kind="demand", food=DemandLevel.ASP, other=DemandLevel.SUB)),
     )
-    assert _mind(mind_settings, seed=5).deliberate(other) == first
+    assert _mind(mind_settings).deliberate(other) == first
 
 
 # --- faits du monde et préférences (J72 (4))
@@ -221,8 +229,7 @@ def test_the_witness_settings_hold_only_its_preferences(
     """Les faits du monde (φ_sub, α_asp, taux, m, ρ_x, s_res, coussin, options de référence et
     dénominateur de C3) et les bras de M2 ne sont pas lus à la construction du témoin : changés
     dans la configuration, ils laissent ses réglages identiques. Restent ses préférences (ordre
-    des critères du chef, tolérance de dette, seuil du coussin).
-    La liste des champs changera si J74 (3) classe θ_ret, β, δ ou ς parmi les préférences."""
+    des critères du chef, tolérance de dette, seuil du coussin ; retenue θ_ret, J88)."""
     world_changed = load_config(
         CONFIG_DIR,
         {
@@ -244,15 +251,32 @@ def test_the_witness_settings_hold_only_its_preferences(
     assert RuleMindSettings.from_config(world_changed) == RuleMindSettings.from_config(
         baseline_config
     )
-    assert [f.name for f in fields(RuleMindSettings)] == ["allocation"]
+    assert [f.name for f in fields(RuleMindSettings)] == ["allocation", "restraint"]
 
 
-def test_the_demand_reads_the_level_menu_of_its_situation(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
+def test_the_restraint_follows_the_age_of_the_decider(mind_settings: RuleMindSettings) -> None:
+    """θ_ret est une préférence du témoin, lue dans le calendrier à l'âge de la perception
+    (J88) ; avant 12 ans, il n'est pas défini et C_retenue ne figure pas dans les critères
+    (J53)."""
+    assert [mind_settings.restraint_at(age) for age in (11.9, 12.0, 15.0, 18.0, 48.0)] == [
+        None,
+        1.2,
+        pytest.approx(1.35),
+        1.5,
+        1.5,
+    ]
+    names = []
+    for age in (8.0, 48.0):
+        traces: list[MindTrace] = []
+        _mind(mind_settings, traces).deliberate(_demand(age=age))
+        names.append(_criteria(traces[0]))
+    assert names == [["need_food", "need_other"], ["need_food", "need_other", "restraint"]]
+
+
+def test_the_demand_reads_the_level_menu_of_its_situation(mind_settings: RuleMindSettings) -> None:
     """Le témoin évalue chaque niveau avec la part de l'exigence que lui donne le menu de sa
-    situation : un autre menu, à graine égale, donne d'autres valeurs de critères."""
-    situation = _demand(schedule, ratio=0.7)
+    situation : un autre menu donne d'autres valeurs de critères."""
+    situation = _demand(ratio=0.7)
     # seule la part de l'exigence change : les montants, qui ne servent qu'à la retenue (inactive
     # sans signal de trésorerie pour un adulte au budget large), restent ceux du monde
     richer = replace(
@@ -262,7 +286,7 @@ def test_the_demand_reads_the_level_menu_of_its_situation(
     seen = []
     for menu in (situation.menu, richer):
         traces: list[MindTrace] = []
-        _mind(mind_settings, seed=3, traces=traces).deliberate(replace(situation, menu=menu))
+        _mind(mind_settings, traces=traces).deliberate(replace(situation, menu=menu))
         values = {label: v[0] for label, v, _ in _evaluated(traces[-1])}
         seen.append(values.get(DemandLevel.ASP.value))
     assert seen[0] == pytest.approx(0.7 * situation.menu.factors[DemandLevel.ASP])
@@ -270,10 +294,10 @@ def test_the_demand_reads_the_level_menu_of_its_situation(
 
 
 def test_the_allocation_reads_the_projections_of_its_situation(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
+    mind_settings: RuleMindSettings,
 ) -> None:
     """Le monde projette sous ses conditions financières : d'autres taux et un autre
-    remboursement minimal, à graine égale, donnent à la même première option examinée d'autres
+    remboursement minimal donnent à la même première option examinée d'autres
     valeurs de critères. Le témoin ne rejoue rien : les conditions seules, sans nouvelles
     projections, ne changent pas sa décision (J85)."""
     records = _records({pid: (DemandLevel.NORM, DemandLevel.NORM) for pid in MEMBERS})
@@ -290,15 +314,15 @@ def test_the_allocation_reads_the_projections_of_its_situation(
         debt_rate=0.2,
         params=replace(CONDITIONS.params, min_repayment=0.5),
     )
-    base = _allocation(schedule, records, finances=indebted)
+    base = _allocation(records, finances=indebted)
     situations = (
         base,
         replace(base, conditions=harsher),
-        _allocation(schedule, records, finances=indebted, conditions=harsher),
+        _allocation(records, finances=indebted, conditions=harsher),
     )
     decided: list[MindTrace] = []
     for situation in situations:
-        _mind(mind_settings, seed=4, traces=decided).deliberate(situation)
+        _mind(mind_settings, traces=decided).deliberate(situation)
     reference, same_projections, projected = decided
     assert same_projections == reference
     (label, values, _), (other_label, other_values, _) = (
@@ -310,13 +334,11 @@ def test_the_allocation_reads_the_projections_of_its_situation(
 # --- traces (J72 (2), T-115)
 
 
-def test_each_deliberation_leaves_one_trace(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
+def test_each_deliberation_leaves_one_trace(mind_settings: RuleMindSettings) -> None:
     """La trace nomme le pas, la personne de la perception, le domaine, l'esprit, l'option
     retenue et sa raison ; son détail porte ce qui explique la décision (SM6 v1.0, 6.)."""
     traces: list[MindTrace] = []
-    plan = _mind(mind_settings, traces=traces).deliberate(_demand(schedule, ratio=0.7, step=4))
+    plan = _mind(mind_settings, traces=traces).deliberate(_demand(ratio=0.7, step=4))
     (trace,) = traces
     assert isinstance(plan.action, DemandAction)
     assert (trace.step, trace.person_id, trace.domain, trace.mind_kind) == (
@@ -327,186 +349,137 @@ def test_each_deliberation_leaves_one_trace(
     )
     assert trace.label == plan.action.food.value
     assert trace.reason in {"threshold", "fallback"}
-    assert set(trace.detail) == {"status_quo", "k", "profile", "criteria", "evaluated"}
+    assert set(trace.detail) == {"presented", "status_quo", "horizon", "criteria", "evaluated"}
 
 
-def test_the_witness_keeps_only_what_serves_to_decide(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
-    """J72 (2) : plus de journal ; le témoin garde ses aspirations et ses statu quo (par domaine,
-    et par malade pour les soins, J80), et rien ne s'accumule en lui d'une délibération à
-    l'autre."""
+def test_the_witness_keeps_only_its_aspirations(mind_settings: RuleMindSettings) -> None:
+    """J72 (2), J88 : ni journal, ni statu quo, ni générateur ; rien ne change en lui d'une
+    délibération à l'autre, et ses aspirations restent A₀(âge initial) (J41)."""
     mind = _mind(mind_settings)
-    before = set(vars(mind))
-    for step in range(3):
-        mind.deliberate(_demand(schedule, ratio=0.6, step=step))
-    assert set(vars(mind)) == before
-    public = {name for name in before if not name.startswith("_")}
-    assert public == {"aspiration", "status_quo", "care_status_quo"}
+    before = dict(vars(mind))
+    for step in range(5):
+        mind.deliberate(_demand(ratio=0.5 + 0.1 * step, step=step))
+    assert vars(mind) == before
+    assert {name for name in before if not name.startswith("_")} == {"aspiration"}
+    assert mind.aspiration == ASPIRATION
+
+
+def test_the_witness_examines_the_presented_list_in_its_order(
+    mind_settings: RuleMindSettings,
+) -> None:
+    """J88 : le témoin n'examine que la liste de sa situation, dans l'ordre reçu. Ici, seul
+    « asp » satisfait (0,7 × 1,2 ≥ 0,8) : présenté, il arrête la recherche ; absent, il n'est pas
+    choisi, et le repli garde le statu quo."""
+    assert WORLD.needs.aspiration_margin == pytest.approx(0.2)
+    seen = []
+    for levels in ((NORM, ASP, SUB), (NORM, SUB, ASP), (NORM, SUB)):
+        traces: list[MindTrace] = []
+        _mind(mind_settings, traces).deliberate(_demand(ratio=0.7, levels=levels))
+        (trace,) = traces
+        assert trace.detail["presented"] == tuple(level.value for level in levels)
+        assert trace.detail["status_quo"] == ("norm",)
+        seen.append((trace.label, trace.reason, [label for label, _, _ in _evaluated(trace)]))
+    assert seen == [
+        ("asp", "threshold", ["norm", "asp"]),
+        ("asp", "threshold", ["norm", "sub", "asp"]),
+        ("norm", "fallback", ["norm", "sub"]),
+    ]
 
 
 # --- domaine « demande »
 
 
-def test_demand_emits_the_chosen_level_for_food_and_other(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
+def test_demand_emits_the_chosen_level_for_food_and_other(mind_settings: RuleMindSettings) -> None:
     """J67 (2) : le témoin choisit un seul ℓ et l'émet pour ALIM et AUTRES."""
-    plan = _mind(mind_settings).deliberate(_demand(schedule, ratio=0.7))
+    plan = _mind(mind_settings).deliberate(_demand(ratio=0.7))
     assert plan.domain is DecisionDomain.DEMAND
     action = plan.action
     assert isinstance(action, DemandAction)
     assert action.food is action.other
 
 
-def test_demand_is_the_satisficing_choice_of_odd_v1(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
-    """Le témoin pose le problème de SM6 v1.0 et le résout par le satisficing, avec ses propres
-    tirages : même graine, même choix que le moteur appelé directement."""
-    situation = _demand(schedule, ratio=0.7)
+def test_demand_is_the_satisficing_choice_of_odd_v1(mind_settings: RuleMindSettings) -> None:
+    """Le témoin pose le problème de SM6 v1.0 sur la liste présentée et le résout par le
+    satisficing : même choix que le moteur appelé directement."""
+    situation = _demand(ratio=0.7)
     problem = domains.demand_problem(
         situation.percept,
+        situation.presented.options,
         aspiration=ASPIRATION,
-        restraint=situation.scaffold["restraint"],
+        restraint=1.5,
         n_members=situation.household_size,
         menu=situation.menu,
-        status_quo="norm",
     )
-    expected = satisfice(
-        problem,
-        EffectiveCognitiveProfile.from_profile(situation.scaffold),
-        np.random.default_rng(3),
-    )
+    expected = satisfice(problem, HORIZON)
     traces: list[MindTrace] = []
-    action = _mind(mind_settings, seed=3, traces=traces).deliberate(situation).action
+    action = _mind(mind_settings, traces=traces).deliberate(situation).action
     assert isinstance(action, DemandAction)
     assert action.food.value == expected.label
     # la trace garde de quoi expliquer la décision (SM6 v1.0, 6. ; J72 (2))
     (trace,) = traces
-    assert (trace.label, trace.reason, trace.detail["k"]) == (
-        expected.label,
-        expected.reason,
-        expected.k,
-    )
+    assert (trace.label, trace.reason) == (expected.label, expected.reason)
     assert _evaluated(trace) == [(e.label, e.values, e.passed) for e in expected.evaluated]
     assert trace.detail["criteria"] == tuple(
         {"name": c.name, "threshold": c.threshold, "at_most": c.at_most} for c in problem.criteria
     )
-    assert trace.detail["status_quo"] == "norm"
-    profile = EffectiveCognitiveProfile.from_profile(situation.scaffold)
-    assert trace.detail["profile"] == {
-        "max_alternatives": profile.max_alternatives,
-        "planning_horizon": profile.planning_horizon,
-        "impulsivity": profile.impulsivity,
-        "present_bias": profile.present_bias,
-        "discount_factor": profile.discount_factor,
-    }
+    assert trace.detail["horizon"] == HORIZON
 
 
-def test_the_last_choice_is_the_next_status_quo(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
-    """SM6 v1.0, 1. : le statu quo, évalué en premier, est l'option retenue au pas précédent."""
-    traces: list[MindTrace] = []
-    mind = _mind(mind_settings, traces=traces)
-    assert mind.status_quo[DecisionDomain.DEMAND] == "norm"
-    first = mind.deliberate(_demand(schedule, ratio=0.7, step=0)).action
-    assert isinstance(first, DemandAction)
-    assert mind.status_quo[DecisionDomain.DEMAND] == first.food.value
-    mind.deliberate(_demand(schedule, ratio=1.0, step=1))
-    second = traces[-1]
-    assert second.step == 1 and second.domain is DecisionDomain.DEMAND
-    assert second.detail["status_quo"] == _evaluated(second)[0][0] == first.food.value
-
-
-@given(ratios=st.lists(st.floats(0.0, 1.0), min_size=1, max_size=12), seed=st.integers(0, 2**16))
+@given(
+    ratios=st.lists(st.floats(0.0, 1.0), min_size=1, max_size=8),
+    levels=st.lists(st.sampled_from(list(DemandLevel)), min_size=1, max_size=3, unique=True),
+)
 @settings(max_examples=40, deadline=None)
 def test_one_trace_follows_every_decision(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule, ratios: list[float], seed: int
+    mind_settings: RuleMindSettings, ratios: list[float], levels: list[DemandLevel]
 ) -> None:
-    """Une trace par décision ; le statu quo de chaque décision est le choix précédent, évalué
-    en premier ; le statu quo final est le dernier choix."""
+    """Une trace par décision ; le choix est toujours dans la liste présentée, dont un début est
+    évalué dans l'ordre ; même situation, même décision : le témoin ne tire rien (J88)."""
     traces: list[MindTrace] = []
-    mind = _mind(mind_settings, seed=seed, traces=traces)
-    for step, ratio in enumerate(ratios):
-        mind.deliberate(_demand(schedule, ratio=ratio, step=step))
+    mind = _mind(mind_settings, traces=traces)
+    situations = [
+        _demand(ratio=ratio, step=step, levels=tuple(levels)) for step, ratio in enumerate(ratios)
+    ]
+    plans = [mind.deliberate(situation) for situation in situations]
     assert [t.step for t in traces] == list(range(len(ratios)))
-    previous = ["norm", *(t.label for t in traces[:-1])]
-    assert [t.detail["status_quo"] for t in traces] == previous
-    assert [_evaluated(t)[0][0] for t in traces] == previous
-    assert mind.status_quo[DecisionDomain.DEMAND] == traces[-1].label
+    labels = [level.value for level in levels]
+    for trace in traces:
+        examined = [label for label, _, _ in _evaluated(trace)]
+        assert examined == labels[: len(examined)]
+        assert trace.label in examined
+    assert [mind.deliberate(situation) for situation in reversed(situations)] == plans[::-1]
 
 
-def test_the_aspiration_stays_fixed(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
-    """J41 : en V1, les aspirations du témoin restent A₀(âge initial)."""
-    mind = _mind(mind_settings)
-    for step in range(5):
-        mind.deliberate(_demand(schedule, ratio=0.5 + 0.1 * step, step=step))
-    assert mind.aspiration == ASPIRATION
-
-
-def test_same_seed_same_decisions(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
-    """Règle dure 8 : les tirages du témoin ne viennent que de son générateur."""
-    situations = [_demand(schedule, ratio=r, step=s) for s, r in enumerate((0.6, 0.9, 0.7, 1.0))]
-    first, second = _mind(mind_settings, seed=11), _mind(mind_settings, seed=11)
-    assert [first.deliberate(s) for s in situations] == [second.deliberate(s) for s in situations]
-
-
-def test_the_baby_keeps_its_status_quo(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
+def test_the_baby_keeps_its_status_quo(mind_settings: RuleMindSettings) -> None:
     """SM6 v1.0 : à K = 1, le bébé n'examine que son statu quo (« norm »)."""
-    plan = _mind(mind_settings).deliberate(_demand(schedule, ratio=0.5, age=1.0))
-    norm = DemandLevel.NORM
-    assert plan == Plan(action=DemandAction(kind="demand", food=norm, other=norm))
+    plan = _mind(mind_settings).deliberate(_demand(ratio=0.5, age=1.0, levels=(NORM,)))
+    assert plan == Plan(action=DemandAction(kind="demand", food=NORM, other=NORM))
 
 
 # --- domaine « allocation »
 
 
 def test_allocation_grants_each_member_the_level_it_demanded(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
+    mind_settings: RuleMindSettings,
 ) -> None:
     """SM21, J67 : le gabarit retenu est compilé dans l'action, avec pour chaque membre, dans
     l'ordre du foyer, le niveau qu'il a demandé."""
-    sub, norm, asp = DemandLevel
-    records = _records({HEAD: (sub, sub), MOTHER: (norm, norm), CHILD: (asp, asp)})
+    records = _records({HEAD: (SUB, SUB), MOTHER: (NORM, NORM), CHILD: (ASP, ASP)})
     traces: list[MindTrace] = []
     mind = _mind(mind_settings, traces=traces)
-    plan = mind.deliberate(_allocation(schedule, records))
+    plan = mind.deliberate(_allocation(records))
     assert plan.domain is DecisionDomain.ALLOCATION
     action = plan.action
     assert isinstance(action, AllocationAction)
     assert [(g.member, g.food, g.other) for g in action.granted] == [
-        (HEAD, sub, sub),
-        (MOTHER, norm, norm),
-        (CHILD, asp, asp),
+        (HEAD, SUB, SUB),
+        (MOTHER, NORM, NORM),
+        (CHILD, ASP, ASP),
     ]
     decision = traces[-1]
     assert decision.domain is DecisionDomain.ALLOCATION
     assert action.structure == REFERENCE_STRUCTURES[decision.label]
-    assert mind.status_quo[DecisionDomain.ALLOCATION] == decision.label
-
-
-def test_the_chosen_template_is_the_next_allocation_status_quo(
-    mind_settings: RuleMindSettings, schedule: ProfileSchedule
-) -> None:
-    """Le chef part sans statu quo ; ensuite, le gabarit retenu est évalué en premier."""
-    norm = DemandLevel.NORM
-    records = _records(dict.fromkeys(MEMBERS, (norm, norm)))
-    traces: list[MindTrace] = []
-    mind = _mind(mind_settings, traces=traces)
-    assert mind.status_quo[DecisionDomain.ALLOCATION] is None
-    for step in range(2):
-        mind.deliberate(_allocation(schedule, records, step=step))
-    first, second = traces
-    assert first.detail["status_quo"] is None
-    assert second.detail["status_quo"] == _evaluated(second)[0][0] == first.label
+    assert decision.detail["presented"] == OPTIONS_SHOWN and decision.label in OPTIONS_SHOWN
 
 
 def test_the_head_sees_demands_without_their_basis(mind_settings: RuleMindSettings) -> None:
@@ -530,7 +503,6 @@ LEVELS = st.sampled_from(list(DemandLevel))
 @settings(max_examples=40, deadline=None)
 def test_the_witness_action_is_always_executed(
     mind_settings: RuleMindSettings,
-    schedule: ProfileSchedule,
     levels: list[tuple[DemandLevel, DemandLevel]],
     cash: int,
 ) -> None:
@@ -541,7 +513,7 @@ def test_the_witness_action_is_always_executed(
     ledger.register_members(H, list(MEMBERS))
     executor.post_opening_household(ledger, H, cash=q(cash), assets=q(0), debt=q(0))
     finances = executor.household_finances(ledger, 0, H, arrears=q(0), credit_limit=q(100000))
-    situation = _allocation(schedule, records, finances=finances)
+    situation = _allocation(records, finances=finances)
     action = _mind(mind_settings).deliberate(situation).action
     assert isinstance(action, AllocationAction)
     outcome = executor.execute_allocate(

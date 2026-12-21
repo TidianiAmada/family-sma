@@ -1,6 +1,7 @@
 """Lot L4a dans le modèle : demandes, décision du chef, consommation, finance (SM6, SM10–SM12)."""
 
 from collections.abc import Sequence
+from dataclasses import fields
 from decimal import Decimal
 from typing import Any
 
@@ -14,7 +15,7 @@ from tests.conftest import (
 from family_abm.agents import budget
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
-from family_abm.core.types import DecisionDomain, DeliberationRegime, NeedKind, q
+from family_abm.core.types import DecisionDomain, DeliberationRegime, NeedKind, Status, q
 from family_abm.minds.mind import AllocationSituation
 from family_abm.minds.traces import MindTrace
 from family_abm.model.deliberation import DeliberationRequest, resolve_inline
@@ -25,7 +26,7 @@ from family_abm.protocol.plans import Plan
 from family_abm.world import executor, finance, projection
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.executor import accrue_labor_income
-from family_abm.world.perception import OptionOutlook
+from family_abm.world.perception import MemberView, OptionOutlook
 
 LEVELS = {"sub", "norm", "asp"}
 
@@ -272,6 +273,46 @@ def test_the_head_sees_housing_and_income_at_the_prices_of_the_step() -> None:
         view = seen[step].view
         assert view.housing == q(config.economic_params.housing_cost * index)
         assert view.income == budget.pooled_income(household, step)
+
+
+def test_the_head_sees_the_health_and_status_of_every_member(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Décision D3 (J82 ; J89) : la vue du chef porte, pour chaque membre et dans l'ordre du
+    foyer, son état de maladie, sa gravité, son statut et la part servie de sa demande, tels que
+    le membre les perçoit au TEMPS 1.1 ; ni son niveau de santé ni ses exigences."""
+    type State = tuple[str, bool, float, Status, float]
+    seen: list[tuple[tuple[MemberView, ...], tuple[State, ...]]] = []
+
+    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        for request in requests:
+            if isinstance(request.situation, AllocationSituation):
+                perceived: list[State] = []
+                for person in household.members:
+                    p = person.percept
+                    assert p is not None
+                    perceived.append((p.person_id, p.sick, p.severity, p.status, p.ration_ratio))
+                seen.append((request.situation.view.members, tuple(perceived)))
+        return resolve_inline(requests)
+
+    model = FamilyModel(baseline_config, resolver=resolver)
+    household = model.households[0]
+    for _ in range(24):
+        model.step()
+    assert len(seen) == 24
+    for members, perceived in seen:
+        assert [(m.person_id, m.sick, m.severity, m.status, m.ration_ratio) for m in members] == [
+            *perceived
+        ]
+    assert any(m.sick and m.severity > 0 for members, _ in seen for m in members)
+    assert any(m.ration_ratio < 1 for members, _ in seen for m in members)
+    assert [field.name for field in fields(MemberView)] == [
+        "person_id",
+        "sick",
+        "severity",
+        "status",
+        "ration_ratio",
+    ]
 
 
 def test_options_are_projected_only_when_the_head_deliberates(

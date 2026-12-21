@@ -4,8 +4,9 @@
   si un déclencheur est présent, celle du plan que son esprit rend en délibérant (SM6.3, J71),
   par le cycle de délibération du modèle (``allocation_point``, T-128, J84). Le monde lui remet
   alors ce qu'il perçoit pour allouer (``AllocationView`` : finances relues dans le Ledger,
-  revenu mis en commun, logement, dépense de référence, demandes du pas) et la projection de
-  chaque option de référence sur son horizon (``world.projection``, J85) ;
+  revenu mis en commun, logement, dépense de référence, demandes du pas, maladie, gravité,
+  statut et part servie de chaque membre, J89) et la projection de chaque option de référence
+  présentée sur son horizon (``world.projection``, J85) ;
 - puis, en un seul appel, l'exécuteur contrôle l'action (2.4, refus motivés ; un refus est une
   erreur tant que le cycle de nouvel essai n'existe pas, phase 2), calcule
   (``world.allocation``) et écrit ``F_house`` (2.1) puis le plan de la structure (2.5) ;
@@ -32,7 +33,7 @@ from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world import executor, finance, needs, presentation, projection
 from family_abm.world.accounts import AccountId, AccountKind, FlowCategory
 from family_abm.world.allocation import AllocatedMonth, FinancialConditions, HouseholdFinances
-from family_abm.world.perception import AllocationView, Percept, RequestView
+from family_abm.world.perception import AllocationView, MemberView, Percept, RequestView
 
 ZERO = Decimal(0)
 POOLED_INCOME = frozenset(
@@ -88,6 +89,8 @@ def allocation_point(
     ------
     AllocationError
         Chef sans perception ; à l'exécution, action refusée (erreur dure en phase 1).
+    DecisionError
+        Membre sans perception (``HouseholdAgent.perceived``).
 
     Référence : ODD v2 SM6.1–SM6.3 ; v1.0 SM10, SM12.
     """
@@ -115,6 +118,7 @@ def allocation_point(
         housing=housing,
         reference_spending=reference_spending,
         requests=tuple(RequestView.of(request) for request in household.requests),
+        members=tuple(MemberView.of(household.perceived(member)) for member in household.members),
     )
     conditions = FinancialConditions.from_finance(fin)  # faits du monde (J72 (4))
 

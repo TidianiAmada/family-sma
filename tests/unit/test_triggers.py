@@ -30,7 +30,6 @@ from family_abm.world.triggers import (
     MemberState,
     StandingPlan,
     TriggerSettings,
-    delivered,
     detect,
 )
 
@@ -258,85 +257,3 @@ def test_on_trigger_requires_an_active_reconsideration_period(
         SimulationConfig.model_validate(data)
     data["deliberation"]["regime"] = "monthly"  # rien n'est tiré : R peut être inactif
     assert SimulationConfig.model_validate(data).deliberation.regime is MONTHLY
-
-
-# --- déclencheurs remis à l'esprit (J72 (3))
-
-HEALTH, STATUS = TriggerKind.HEALTH, TriggerKind.STATUS
-COVERAGE, DEMAND, MEMBER = TriggerKind.COVERAGE, TriggerKind.DEMAND, TriggerKind.MEMBER
-
-
-def test_the_deliberant_receives_only_the_causes_in_its_view() -> None:
-    """La santé et le statut d'un autre membre lui parviennent sous le motif ``member``, qui
-    nomme le membre sans la cause, une seule fois ; ses propres déclencheurs, l'échéance, la
-    couverture serrée et la demande des autres lui parviennent tels quels."""
-    found = (
-        EXPIRED,
-        Trigger(kind=HEALTH, member=A),
-        Trigger(kind=STATUS, member=A),
-        Trigger(kind=HEALTH, member=B),
-        Trigger(kind=STATUS, member=B),
-        Trigger(kind=COVERAGE, member=B),
-        Trigger(kind=DEMAND, member=B),
-    )
-    assert delivered(found, A) == (
-        EXPIRED,
-        Trigger(kind=HEALTH, member=A),
-        Trigger(kind=STATUS, member=A),
-        Trigger(kind=MEMBER, member=B),
-        Trigger(kind=COVERAGE, member=B),
-        Trigger(kind=DEMAND, member=B),
-    )
-    assert delivered((NO_PLAN,), A) == (NO_PLAN,)
-
-
-MEMBERS = (A, B, "h0000-p2")
-_STATES = st.tuples(
-    st.booleans(), st.sampled_from([Status.EMPLOYED, Status.UNEMPLOYED]), st.booleans()
-)
-
-
-def _context(states: list[tuple[bool, Status, bool]]) -> tuple[MemberState, ...]:
-    return tuple(
-        _state(person, sick=sick, severity=0.5 if sick else 0.0, status=status, tight=tight)
-        for person, (sick, status, tight) in zip(MEMBERS, states, strict=True)
-    )
-
-
-@given(
-    adopted=st.lists(_STATES, min_size=3, max_size=3),
-    current=st.lists(_STATES, min_size=3, max_size=3),
-    deliberant=st.sampled_from(MEMBERS),
-    expired=st.booleans(),
-)
-def test_delivery_hides_only_the_causes_outside_the_view(
-    adopted: list[tuple[bool, Status, bool]],
-    current: list[tuple[bool, Status, bool]],
-    deliberant: str,
-    expired: bool,
-) -> None:
-    """Sur des contextes quelconques : plus aucune cause hors de la vue ; ``member`` pour un
-    autre membre si et seulement si sa santé ou son statut a déclenché, une seule fois ; les
-    autres déclencheurs restent tels quels et dans l'ordre ; rien n'est perdu ; remettre deux
-    fois ne change rien."""
-    standing = _standing(_context(adopted), expires_at=3 if expired else 10**6)
-    found = detect(standing, _context(current), 3)
-    remitted = delivered(found, deliberant)
-    hidden = {HEALTH, STATUS}
-    assert not any(t.kind in hidden and t.member != deliberant for t in remitted)
-    for member in MEMBERS:
-        if member == deliberant:
-            continue
-        caused = any(t.kind in hidden and t.member == member for t in found)
-        assert remitted.count(Trigger(kind=MEMBER, member=member)) == int(caused)
-    kept = [t for t in found if not (t.kind in hidden and t.member != deliberant)]
-    assert [t for t in remitted if t.kind is not MEMBER] == kept
-    assert bool(remitted) == bool(found)
-    assert delivered(remitted, deliberant) == remitted
-
-
-@given(st.lists(st.sampled_from([HEALTH, STATUS, COVERAGE]), max_size=3))
-def test_a_member_receives_its_own_demand_triggers_unchanged(kinds: list[TriggerKind]) -> None:
-    """Pour sa propre demande, le contexte ne porte que le membre lui-même : rien ne change."""
-    found = (EXPIRED, *(Trigger(kind=kind, member=A) for kind in kinds))
-    assert delivered(found, A) == found

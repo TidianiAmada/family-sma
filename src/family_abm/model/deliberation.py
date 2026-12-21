@@ -46,13 +46,13 @@ from family_abm.protocol.actions import (
     TimeUseAction,
 )
 from family_abm.protocol.plans import Plan, Trigger
-from family_abm.world.triggers import Consultation, StandingPlan, delivered, detect
+from family_abm.world.triggers import Consultation, StandingPlan, detect
 
 
 @dataclass(frozen=True, slots=True)
 class DeliberationRequest:
     """Une délibération à résoudre : la clé du plan qu'elle remplace (décideur, domaine, membre
-    concerné), la situation, construite sur les déclencheurs remis et le plan en vigueur
+    concerné), la situation, construite sur les déclencheurs détectés et le plan en vigueur
     (SM6.3), et ``deliberate``, le ``Mind.deliberate`` du décideur, la seule chose que le
     résolveur appelle d'un esprit."""
 
@@ -155,14 +155,14 @@ def _detect[A: DomainAction](household: HouseholdAgent, point: DecisionPoint[A])
 
 
 def _request[A: DomainAction](item: _Detected[A]) -> DeliberationRequest:
-    """Requête d'un point qui délibère : situation sur les déclencheurs remis au décideur selon
-    sa vue (``delivered``) et le plan en vigueur."""
+    """Requête d'un point qui délibère : situation sur les déclencheurs détectés, que le décideur
+    reçoit tels quels (J89), et le plan en vigueur."""
     point = item.point
     return DeliberationRequest(
         item.household.household_id,
         point.key,
         point.decider.mind.deliberate,
-        point.situation_of(delivered(item.found, point.member), item.current),
+        point.situation_of(item.found, item.current),
     )
 
 

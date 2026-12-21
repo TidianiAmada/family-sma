@@ -22,6 +22,7 @@ Critères d'acceptation :
 - le chef reçoit tels quels les déclencheurs du mineur dont il décide les soins.
 """
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -45,11 +46,9 @@ from family_abm.protocol.actions import (
     Refusal,
     RefusalCode,
 )
-from family_abm.protocol.plans import Trigger, TriggerKind
 from family_abm.world import executor, health, needs
 from family_abm.world.allocation import DemandBasis, DemandRecord, member_demand, with_care
 from family_abm.world.perception import Percept
-from family_abm.world.triggers import delivered
 
 CONFIG = load_config(CONFIG_DIR)
 NEEDS = CONFIG.needs
@@ -168,14 +167,16 @@ def test_the_projection_is_the_sm3_update_without_recovery_nor_malnutrition(
 
 def test_the_care_menu_holds_the_executor_s_demand_and_the_projected_health() -> None:
     record = _record(CHILD, 8.0, severity=0.4)
+    state = {"status": Status.PUPIL, "ration_ratio": 0.75}
     menu = health.care_menu(
-        record, (SEEK, POSTPONE), health=0.6, severity=0.4, params=HEALTH, needs=NEEDS
+        record, (SEEK, POSTPONE), health=0.6, severity=0.4, **state, params=HEALTH, needs=NEEDS
     )
     assert (menu.patient, menu.health, menu.severity) == (CHILD, 0.6, 0.4)
+    assert (menu.status, menu.ration_ratio) == (Status.PUPIL, 0.75)  # J89
     assert menu.reference_health == health.reference_health(8.0, HEALTH) == 1.0
     assert [entry.option for entry in menu.entries] == [SEEK, POSTPONE]
     alone = health.care_menu(
-        record, (POSTPONE,), health=0.6, severity=0.4, params=HEALTH, needs=NEEDS
+        record, (POSTPONE,), health=0.6, severity=0.4, **state, params=HEALTH, needs=NEEDS
     )
     assert alone.entries == menu.entries[1:]  # les seules options présentées (J88)
     seek, postpone = menu.entries
@@ -288,7 +289,14 @@ def _percept(person: PersonId = HEAD, *, budget: Money | None = BUDGET) -> Perce
 def _menu(level: float, *, patient: PersonId = CHILD) -> health.CareMenu:
     record = _record(patient, 8.0, severity=0.5)
     return health.care_menu(
-        record, tuple(CareOption), health=level, severity=0.5, params=HEALTH, needs=NEEDS
+        record,
+        tuple(CareOption),
+        health=level,
+        severity=0.5,
+        status=Status.PUPIL,
+        ration_ratio=1.0,
+        params=HEALTH,
+        needs=NEEDS,
     )
 
 
@@ -370,7 +378,7 @@ def test_the_witness_s_care_choice_follows_the_satisficing_of_sm6(
 
 def test_a_null_reference_health_is_an_error() -> None:
     menu = _menu(0.6)
-    nought = health.CareMenu(menu.patient, 0.6, 0.5, 0.0, menu.entries)
+    nought = replace(menu, reference_health=0.0)
     with pytest.raises(DecisionError, match="santé de référence 0.0 de h0000-p4"):
         _problem(nought)
 
@@ -403,19 +411,3 @@ def test_the_head_s_witness_names_the_patient_and_reads_the_list_it_is_shown() -
     assert [t.detail["presented"] for t in traces] == [("postpone", "seek"), ("seek",)]
     first = [t.detail["evaluated"][0]["label"] for t in traces]  # type: ignore[index,call-overload]
     assert first == ["postpone", "seek"]
-
-
-# --- déclencheurs remis au chef pour les soins d'un mineur
-
-
-def test_the_head_receives_the_minor_s_triggers_as_they_are() -> None:
-    found = (
-        Trigger(kind=TriggerKind.HEALTH, member=CHILD),
-        Trigger(kind=TriggerKind.STATUS, member=CHILD),
-        Trigger(kind=TriggerKind.HEALTH, member=MOTHER),
-    )
-    assert delivered(found, CHILD) == (
-        Trigger(kind=TriggerKind.HEALTH, member=CHILD),
-        Trigger(kind=TriggerKind.STATUS, member=CHILD),
-        Trigger(kind=TriggerKind.MEMBER, member=MOTHER),
-    )

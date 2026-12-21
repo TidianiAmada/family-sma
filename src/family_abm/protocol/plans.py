@@ -10,9 +10,9 @@ les deux esprits (règle dure 2).
 
 Les déclencheurs vont du monde à l'esprit, comme les refus motivés : un motif fermé et le
 membre en cause, sans texte, puisque le retour au modèle de langage est rédigé par les
-gabarits de prompts (SM18 ; règle dure 3). Un délibérant ne reçoit que les causes qui sont dans
-sa vue : la santé ou le statut d'un autre membre lui parviennent sous le motif générique
-``member``, qui nomme le membre sans la cause (J72 (3) ; ``world.triggers.delivered``).
+gabarits de prompts (SM18 ; règle dure 3). Le délibérant reçoit les déclencheurs tels que le
+monde les a détectés, et sa situation porte l'état de chaque membre qu'ils nomment (décision D3,
+J82 ; J89).
 """
 
 import json
@@ -38,9 +38,7 @@ class Plan(ActionModel):
 
 
 class TriggerKind(StrEnum):
-    """Motif d'une délibération (SM6.3) : les sept premiers, détectés par le monde, dans l'ordre
-    où il les rapporte ; ``member`` n'est jamais détecté, seulement remis au délibérant à la
-    place de ``health`` ou ``status`` d'un autre membre (``world.triggers.delivered``)."""
+    """Motif d'une délibération (SM6.3), détecté par le monde, dans l'ordre où il les rapporte."""
 
     NO_PLAN = "no_plan"  # aucun plan en vigueur dans le domaine (première décision)
     EXPIRED = "expired"  # échéance du plan atteinte (régime de délibération)
@@ -49,7 +47,6 @@ class TriggerKind(StrEnum):
     COVERAGE = "coverage"  # part servie d'un membre passée de l'autre côté du seuil de SM5
     DEMAND = "demand"  # niveaux demandés par un membre différents (allocation seulement)
     OPTIONS = "options"  # options d'usage du temps ouvertes différentes (usage du temps, J79)
-    MEMBER = "member"  # santé ou statut d'un autre membre, cause hors de la vue (J72 (3))
 
 
 MEMBER_TRIGGERS = frozenset(
@@ -59,7 +56,6 @@ MEMBER_TRIGGERS = frozenset(
         TriggerKind.COVERAGE,
         TriggerKind.DEMAND,
         TriggerKind.OPTIONS,
-        TriggerKind.MEMBER,
     }
 )
 """Déclencheurs qui portent sur l'état d'un membre, et le nomment."""

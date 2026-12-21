@@ -94,6 +94,7 @@ def _view(
         housing=q(0),
         reference_spending=q(3700),
         requests=tuple(RequestView(NORM, demand) for demand in demands),
+        members=(),
     )
 
 

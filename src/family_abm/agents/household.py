@@ -106,9 +106,8 @@ class DecisionPoint[A: DomainAction]:
     context
         États des membres concernés au pas, retenus à l'adoption (``world.triggers``).
     situation_of
-        Construit la situation à partir des déclencheurs remis au décideur
-        (``world.triggers.delivered``) et du plan en vigueur, dans cet ordre ; appelé
-        seulement si le décideur délibère (J72 (4)).
+        Construit la situation à partir des déclencheurs détectés et du plan en vigueur,
+        dans cet ordre ; appelé seulement si le décideur délibère (J72 (4)).
     step
         Pas courant.
     member
@@ -239,6 +238,8 @@ def _care_situation(
         presented.options,
         health=patient.health,
         severity=patient.severity,
+        status=patient.status,
+        ration_ratio=patient.ration_ratio,
         params=params.health,
         needs=needs_config,
     )

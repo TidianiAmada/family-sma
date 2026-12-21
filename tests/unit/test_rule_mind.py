@@ -159,6 +159,7 @@ def _allocation(
         housing=HOUSING,
         reference_spending=q(70000),
         requests=tuple(RequestView.of(record) for record in records),
+        members=(),
     )
     percept = _percept(step=step)
     settings = WORLD.household.allocation

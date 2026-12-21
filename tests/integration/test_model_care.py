@@ -137,6 +137,8 @@ def test_the_head_decides_for_a_sick_minor_on_the_minor_s_menu(
         situation.presented.options,
         health=patient.health,
         severity=0.6,
+        status=patient.status,
+        ration_ratio=patient.ration_ratio,
         params=baseline_config.economic_params.health,
         needs=baseline_config.needs,
     )
@@ -206,8 +208,8 @@ def test_a_postponed_care_reaches_the_allocation_and_leaves_the_patient_untreate
 def test_on_trigger_the_head_receives_the_minor_s_illness_as_it_is(
     baseline_config: SimulationConfig,
 ) -> None:
-    """J80 (2) : la vue du chef s'étend à la maladie du mineur dont il décide les soins ; une
-    nouvelle gravité lui parvient par ``health``, non sous le motif ``member``."""
+    """J80 (2), J89 : une nouvelle gravité du mineur parvient au chef par ``health``, telle que le
+    monde la détecte ; son menu porte l'état du mineur au pas."""
     config = baseline_config.model_copy(
         update={"deliberation": DeliberationSettings(regime=DeliberationRegime.ON_TRIGGER)}
     )
@@ -224,6 +226,13 @@ def test_on_trigger_the_head_receives_the_minor_s_illness_as_it_is(
         (Trigger(kind=TriggerKind.HEALTH, member=child.person_id),),
     ]
     assert mind.cares[1].plan is not None and mind.cares[1].plan.domain is DecisionDomain.CARE
+    menu, percept = mind.cares[1].menu, child.percept
+    assert percept is not None and percept.step == 1
+    assert (menu.severity, menu.status, menu.ration_ratio) == (
+        percept.severity,
+        percept.status,
+        percept.ration_ratio,
+    )
 
 
 def test_on_trigger_the_care_plan_holds_without_deliberation_a_month_without_trigger(

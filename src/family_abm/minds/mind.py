@@ -26,9 +26,9 @@ Situations de la phase 1, une par domaine de décision qui a une action (SM6.1) 
   soins d'un malade (``world.health.CareMenu``) : le malade lui-même s'il est majeur, un
   mineur dont le chef décide sinon (J80) ;
 - ``AllocationSituation`` (TEMPS 2) : ce que le chef perçoit pour allouer
-  (``world.perception.AllocationView``), les conditions financières du monde
-  (``world.allocation.FinancialConditions``) et la projection de chaque option de référence
-  présentée, sur son horizon (``world.perception.OptionOutlook`` ; J85) ;
+  (``world.perception.AllocationView``, dont l'état de chaque membre, J89), les conditions
+  financières du monde (``world.allocation.FinancialConditions``) et la projection de chaque
+  option de référence présentée, sur son horizon (``world.perception.OptionOutlook`` ; J85) ;
 - ``EnrollmentSituation`` (fin du TEMPS 2, le mois qui précède la rentrée) : le menu chiffré
   de l'inscription d'un membre (``world.schooling.EnrollmentMenu`` ; J87).
 
@@ -41,8 +41,8 @@ Toutes portent :
 - l'horizon de planification H du délibérant, en mois. Du profil d'échafaudage, seul H est
   remis : le monde a déjà appliqué K et ι à la liste, et il applique R à l'échéance du plan ;
   les redire à l'esprit les ferait compter deux fois ;
-- les déclencheurs de la délibération, tels que le délibérant les perçoit
-  (``world.triggers.delivered``), et le plan en vigueur du domaine (J71) ;
+- les déclencheurs de la délibération, tels que le monde les a détectés (J71, J89), et le
+  plan en vigueur du domaine ;
 - le membre que la décision concerne (``member``) : le délibérant, sauf pour les soins d'un
   mineur (J80) et pour l'inscription (J87).
 
@@ -100,7 +100,7 @@ class DemandSituation:
     presented: Presentation[DemandLevel]
     household_size: int
     menu: LevelMenu  # ce que vaut chaque niveau présenté, calculé par le monde (J72 (4))
-    triggers: tuple[Trigger, ...]  # motifs de la délibération, tels que perçus (SM6.3)
+    triggers: tuple[Trigger, ...]  # motifs de la délibération, tels que détectés (SM6.3)
     plan: Plan | None  # plan en vigueur du domaine ; None à la première délibération
 
     @property
@@ -143,7 +143,7 @@ class AllocationSituation:
     view: AllocationView
     conditions: FinancialConditions  # taux, m, ρ_x, s_res, coussin (J72 (4))
     outlooks: tuple[OptionOutlook, ...]  # projection de chaque option présentée (J85)
-    triggers: tuple[Trigger, ...]  # sans la cause hors de la vue du chef (J72 (3))
+    triggers: tuple[Trigger, ...]  # l'état des membres nommés est dans la vue (J89)
     plan: Plan | None
 
     @property

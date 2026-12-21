@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from family_abm.config.schemas import HealthParams, Needs
 from family_abm.core.curves import piecewise_linear, step_lookup
-from family_abm.core.types import Money, PersonId, q
+from family_abm.core.types import Money, PersonId, Status, q
 from family_abm.protocol.actions import CareOption
 from family_abm.world.allocation import DemandRecord, MemberDemand, with_care
 
@@ -147,13 +147,16 @@ class CareEntry:
 @dataclass(frozen=True, slots=True)
 class CareMenu:
     """Menu chiffré des soins d'un malade, remis au décideur dans sa situation (ODD v2 SM13 ;
-    J72 (4), J80) : sa santé et la gravité de son épisode perçues au TEMPS 1.1, sa santé de
-    référence et, pour chaque option, sa demande au pas et sa santé projetée, calculées par le
-    monde comme l'exécuteur traduit la demande. En lecture seule."""
+    J72 (4), J80) : sa santé, la gravité de son épisode, son statut d'activité et la part servie
+    de sa demande au pas précédent, perçus au TEMPS 1.1 (J89), sa santé de référence et, pour
+    chaque option, sa demande au pas et sa santé projetée, calculées par le monde comme
+    l'exécuteur traduit la demande. En lecture seule."""
 
     patient: PersonId
     health: float  # santé perçue au TEMPS 1.1
     severity: float  # gravité de l'épisode en cours
+    status: Status  # statut d'activité (J89)
+    ration_ratio: float  # part de sa demande servie au pas précédent (J89)
     reference_health: float  # h*(a) à l'âge du malade
     entries: tuple[CareEntry, ...]  # options présentées, dans l'ordre (world.presentation)
 
@@ -164,6 +167,8 @@ def care_menu(
     *,
     health: float,
     severity: float,
+    status: Status,
+    ration_ratio: float,
     params: HealthParams,
     needs: Needs,
 ) -> CareMenu:
@@ -175,8 +180,9 @@ def care_menu(
         Demande du malade au TEMPS 1.5 (``execute_demand``), avant la décision de soins.
     options
         Options présentées au décideur.
-    health, severity
-        Santé du malade et gravité de son épisode, perçues au TEMPS 1.1 (SM5).
+    health, severity, status, ration_ratio
+        Santé du malade, gravité de son épisode, statut d'activité et part servie de sa demande
+        au pas précédent, perçus au TEMPS 1.1 (SM5 ; J89).
     params
         Santé (``economic_params.health``) : η_old, γ_care, κ_U.
     needs
@@ -206,4 +212,12 @@ def care_menu(
         )
         for option in options
     )
-    return CareMenu(record.person_id, health, severity, reference_health(age, params), entries)
+    return CareMenu(
+        record.person_id,
+        health,
+        severity,
+        status,
+        ration_ratio,
+        reference_health(age, params),
+        entries,
+    )

@@ -493,7 +493,7 @@ Construit un objet `Percept` en lecture seule :
 - `ration_ratio` du pas précédent : exact ;
 - budget du foyer : rien avant 12 ans ; signal binaire « serré / normal » de 12 à 17 ans (« serré » si la couverture moyenne du pas précédent est < 0,9) ; valeur exacte à partir de 18 ans ;
 - dette du foyer : à partir de 18 ans ;
-- **chef de ménage** : budget, dette, créances et **toutes les demandes** du pas, exactement.
+- **chef de ménage** : budget, dette, créances et **toutes les demandes** du pas, exactement. *(Amendement J89, T-126 ; décision D3, J82 : dans l'allocation, le chef perçoit aussi l'état de maladie, la gravité, le statut d'activité et la part servie de chaque membre ; pour les soins d'un mineur, son statut et sa part servie ; ODD v2 SM5.)*
 
 La perception (1.1) précède la mise à jour de la santé (1.2) : le `Percept` porte l'état de santé d'avant celle-ci *(Amendement J50)*.
 

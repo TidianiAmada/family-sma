@@ -14,7 +14,7 @@ Critères d'acceptation :
 """
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import cycle, pairwise
 
@@ -31,7 +31,7 @@ from tests.conftest import (
 from family_abm.agents.household import DecisionPoint, PlanKey
 from family_abm.baseline.rule_mind import RuleMind
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
-from family_abm.core.types import DecisionDomain, DeliberationRegime, PersonId
+from family_abm.core.types import DecisionDomain, DeliberationRegime, PersonId, Status
 from family_abm.minds.mind import (
     AllocationSituation,
     CareSituation,
@@ -41,7 +41,7 @@ from family_abm.minds.mind import (
     Situation,
     TimeUseSituation,
 )
-from family_abm.model.deliberation import resolve_inline, run_subphase
+from family_abm.model.deliberation import DeliberationRequest, resolve_inline, run_subphase
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     AllocationAction,
@@ -226,14 +226,20 @@ def test_a_changed_demand_makes_the_head_deliberate(
 
 
 @pytest.mark.parametrize(
-    ("position", "kind"), [(CHILD, TriggerKind.MEMBER), (FATHER, TriggerKind.HEALTH)]
+    ("position", "kind"),
+    [
+        (CHILD, TriggerKind.HEALTH),
+        (CHILD, TriggerKind.STATUS),
+        (FATHER, TriggerKind.HEALTH),
+    ],
+    ids=["santé d'un autre", "statut d'un autre", "sa santé"],
 )
-def test_the_head_receives_only_the_causes_in_its_view(
+def test_the_head_receives_the_triggers_as_the_world_detects_them(
     on_trigger: SimulationConfig, position: int, kind: TriggerKind
 ) -> None:
-    """J72 (3) : le monde détecte toujours la maladie d'un membre (``health``, gardé avec le
-    plan adopté), mais le chef, dont la vue exclut la base des demandes, la reçoit sous le motif
-    ``member`` ; la sienne lui parvient telle quelle."""
+    """Décision D3 (J82 ; J89) : la santé et le statut de chaque membre sont dans la vue du
+    chef ; il reçoit leurs changements tels que le monde les détecte, et le plan adopté les
+    garde."""
     model = FamilyModel(on_trigger)
     household = model.households[0]
     minds = [ScriptedMind(_changing()) for _ in household.members]
@@ -241,7 +247,11 @@ def test_the_head_receives_only_the_causes_in_its_view(
         person.mind = mind
     model.step()  # pas 0 : plans adoptés ; R = 3 pour le chef, rien n'est échu au pas 1
     states = list(household.allocation_context())
-    states[position] = replace(states[position], sick=not states[position].sick, severity=0.5)
+    if kind is TriggerKind.HEALTH:
+        states[position] = replace(states[position], sick=not states[position].sick, severity=0.5)
+    else:
+        moved = Status.RETIRED if states[position].status is not Status.RETIRED else Status.EMPLOYED
+        states[position] = replace(states[position], status=moved)
     last = minds[FATHER].seen[-1]
     received: list[tuple[Trigger, ...]] = []
 
@@ -257,7 +267,42 @@ def test_the_head_receives_only_the_causes_in_its_view(
     member = household.members[position].person_id
     assert received == [(Trigger(kind=kind, member=member),)]
     standing = household.standing_plans[_own(head.person_id, DecisionDomain.ALLOCATION)]
-    assert standing.triggers == (Trigger(kind=TriggerKind.HEALTH, member=member),)
+    assert standing.triggers == (Trigger(kind=kind, member=member),)
+
+
+@pytest.mark.parametrize("regime", list(DeliberationRegime))
+def test_every_member_a_trigger_names_is_in_the_situation(
+    baseline_config: SimulationConfig, regime: DeliberationRegime
+) -> None:
+    """J89 : le délibérant reçoit les déclencheurs détectés, et sa situation porte l'état de
+    chaque membre qu'ils nomment : hors allocation, le seul membre concerné (sa perception, ou le
+    menu de soins du malade) ; dans l'allocation, un membre de la vue du chef."""
+    config = baseline_config.model_copy(
+        update={"deliberation": DeliberationSettings(regime=regime)}
+    )
+    seen: list[tuple[PlanKey, Situation]] = []
+
+    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        seen.extend((request.key, request.situation) for request in requests)
+        return resolve_inline(requests)
+
+    model = FamilyModel(config, resolver=resolver)
+    household = model.households[0]
+    for person in household.members:
+        person.mind = ScriptedMind(_changing())
+    for _ in range(24):
+        model.step()
+    others = 0
+    for key, situation in seen:
+        named = {t.member for t in situation.triggers if t.member is not None}
+        if isinstance(situation, AllocationSituation):
+            assert named <= {m.person_id for m in situation.view.members}
+            others += len(named - {key.decider})
+        else:
+            assert named <= {key.member}
+            if isinstance(situation, CareSituation):
+                assert situation.menu.patient == key.member
+    assert others > 0  # le chef a reçu des déclencheurs nommant d'autres membres
 
 
 # --- le témoin en régime on_trigger

@@ -13,8 +13,6 @@ fonctions pures, sans tirage ni écriture :
 - ``StandingPlan`` : le plan en vigueur d'un membre dans un domaine, avec son pas d'adoption,
   son échéance, son contexte et les déclencheurs qui l'ont fait adopter ;
 - ``detect`` : les déclencheurs présents, dans l'ordre de SM6.3 ;
-- ``delivered`` : ceux que le délibérant reçoit dans sa situation, selon sa vue (J72 (3) ;
-  pour les soins d'un mineur, J80) ;
 - ``Consultation`` : une consultation d'un décideur et les déclencheurs détectés, notée par
   le cycle de délibération pour le compte des délibérations du run (T-118, T-128 ; J83, J84).
 
@@ -34,11 +32,6 @@ from family_abm.world.perception import Percept
 
 NO_PLAN = Trigger(kind=TriggerKind.NO_PLAN)
 EXPIRED = Trigger(kind=TriggerKind.EXPIRED)
-OUTSIDE_THE_VIEW = frozenset({TriggerKind.HEALTH, TriggerKind.STATUS})
-"""Causes qu'un délibérant ne perçoit pas chez un autre membre : la vue du chef exclut la base
-des demandes (exigences, maladie ; J70 (5), confirmé par J72 (3)), sauf la maladie du mineur
-dont il décide les soins (J80). Règle de perception des phases 1 à 3, que remplacera la table
-« qui perçoit quoi » de la phase 4, en configuration (SM5)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +114,7 @@ class Consultation:
     decider: PersonId
     domain: DecisionDomain
     member: PersonId  # membre concerné : le décideur, le mineur soigné (J80) ou à inscrire (J87)
-    triggers: tuple[TriggerKind, ...]  # motifs détectés, avant la remise selon la vue
+    triggers: tuple[TriggerKind, ...]  # motifs détectés, ceux que reçoit le délibérant (J89)
 
     @property
     def deliberated(self) -> bool:
@@ -186,43 +179,3 @@ def detect(standing: StandingPlan | None, context: PlanContext, step: Step) -> t
             Trigger(kind=kind, member=current.person_id) for kind, changed in changes if changed
         )
     return tuple(found)
-
-
-def delivered(found: tuple[Trigger, ...], in_view: PersonId) -> tuple[Trigger, ...]:
-    """Déclencheurs remis au délibérant dans sa situation.
-
-    Parameters
-    ----------
-    found
-        Déclencheurs détectés par le monde (``detect``), dans l'ordre de SM6.3.
-    in_view
-        Le membre dont la santé et le statut sont dans la vue du délibérant : le délibérant
-        lui-même (pour son usage du temps, sa demande, ses soins, et pour le chef l'allocation),
-        ou le membre dont le chef décide les soins (J80) ou l'inscription (J87).
-
-    Returns
-    -------
-    tuple[Trigger, ...]
-        ``found``, où la santé (``health``) et le statut (``status``) d'un autre membre que
-        ``in_view`` sont remplacés par le motif générique ``member``, qui nomme le membre sans la
-        cause, une seule fois par membre ; l'ordre est conservé et rien d'autre n'est retiré.
-        Les déclencheurs de ``in_view``, l'échéance, la couverture serrée et la demande parviennent
-        tels quels.
-
-    Notes
-    -----
-    Le monde détecte toujours les sept déclencheurs, et le plan adopté garde ceux qui ont été
-    détectés (``StandingPlan.triggers``) : seul ce qui est remis à l'esprit change. Sans effet
-    sur le témoin, qui ne lit pas les déclencheurs (SM21).
-
-    Référence : ODD v2 SM6.3 ; J72 (3), J80.
-    """
-    remitted: list[Trigger] = []
-    for trigger in found:
-        if trigger.kind in OUTSIDE_THE_VIEW and trigger.member != in_view:
-            masked = Trigger(kind=TriggerKind.MEMBER, member=trigger.member)
-            if masked not in remitted:
-                remitted.append(masked)
-            continue
-        remitted.append(trigger)
-    return tuple(remitted)

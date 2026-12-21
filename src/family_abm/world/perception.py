@@ -7,11 +7,13 @@ Seuils d'âge et de couverture lus dans ``profile_schedule.perception`` :
   « serré » si la couverture moyenne du pas précédent est sous ``tight_coverage_threshold`` ;
   exact à partir de ``budget_exact_age`` ;
 - dette du foyer : à partir de ``debt_age`` ;
-- chef de ménage : budget et dette exacts quel que soit son âge ; il voit aussi toutes les
-  demandes du pas au TEMPS 2, en niveaux et en montants (SM10, lot L4), l'état financier du
-  foyer relu par l'exécuteur (``AllocationView``, SM6.2 ; J70), et la projection de chaque
-  option de référence sur son horizon (``OptionOutlook``, calculée par ``world.projection`` ;
-  J85).
+- chef de ménage : budget et dette exacts quel que soit son âge ; il voit aussi, au TEMPS 2,
+  toutes les demandes du pas, en niveaux et en montants (SM10, lot L4), et, dans l'allocation,
+  l'état de maladie, la gravité, le statut d'activité et la part servie de chaque membre
+  (``MemberView`` ; décision D3, J82 ; J89),
+  l'état financier du foyer relu par l'exécuteur (``AllocationView``, SM6.2 ; J70), et la
+  projection de chaque option de référence présentée sur son horizon (``OptionOutlook``,
+  calculée par ``world.projection`` ; J85).
 
 Aucune distorsion par l'affect (SM5) ; aucun bruit de perception. La perception (1.1) précède
 la mise à jour de la santé (1.2) : le ``Percept`` porte l'état de santé d'avant celle-ci.
@@ -81,9 +83,9 @@ def household_signals(
 @dataclass(frozen=True, slots=True)
 class RequestView:
     """Ce que le chef perçoit de la demande d'un membre (SM5, SM10 de la v1.0) : les niveaux
-    demandés, leurs montants, la part vitale et l'âge, sans la base qui les a traduits
-    (exigences, état de maladie ; J70). ⚑ La part vitale contient la santé quand le membre est
-    malade et ne reporte pas ses soins : la maladie s'en déduit dans ce cas (J75, J80)."""
+    demandés, leurs montants, la part vitale et l'âge, sans les exigences qui les ont traduits
+    (J70). La part vitale contient la santé quand le membre est malade et ne reporte pas ses
+    soins ; la maladie, elle, est dans la vue du chef (``MemberView``, J89)."""
 
     action: DemandAction
     demand: MemberDemand  # montants figés (``world.allocation.member_demand``)
@@ -98,18 +100,46 @@ class RequestView:
 
 
 @dataclass(frozen=True, slots=True)
+class MemberView:
+    """Ce que le chef perçoit de l'état d'un membre pour allouer (SM5 ; décision D3, J82 ; J89) :
+    son état de maladie, sa gravité, son statut d'activité et la part servie de sa demande au
+    pas précédent, tels que le membre les perçoit au TEMPS 1.1 (avant la mise à jour de la santé
+    et l'usage du temps du TEMPS 1.5), sans son niveau de santé ni ses exigences. Ce sont les
+    grandeurs dont le changement fait délibérer le chef (``health``, ``status``, ``coverage`` :
+    SM6.3) ; la couverture serrée compare la part servie au seuil de SM5."""
+
+    person_id: PersonId
+    sick: bool
+    severity: float  # gravité de l'épisode en cours, sans unité, dans [0, 1] ; 0 hors maladie
+    status: Status
+    ration_ratio: float  # part de sa demande servie au pas précédent
+
+    @classmethod
+    def of(cls, percept: Percept) -> "MemberView":
+        return cls(
+            percept.person_id,
+            percept.sick,
+            percept.severity,
+            percept.status,
+            percept.ration_ratio,
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class AllocationView:
     """Ce que le chef perçoit au TEMPS 2 pour allouer (SM5, perception exacte du chef ; SM6.2 ;
     J70) : l'état financier du foyer (stocks relus dans le Ledger par l'exécuteur, arriérés et
     plafond de crédit du foyer : ``world.executor.household_finances``), le revenu mis en
-    commun du pas, ``F_house`` aux prix du pas, la dépense de référence du coussin (SM9), et la
-    demande de chaque membre, dans l'ordre du foyer."""
+    commun du pas, ``F_house`` aux prix du pas, la dépense de référence du coussin (SM9), la
+    demande de chaque membre et son état (maladie, gravité, statut, part servie ; J89), dans
+    l'ordre du foyer."""
 
     finances: HouseholdFinances
     income: Money  # revenu mis en commun du pas (Ȳ du dernier mois)
     housing: Money  # F_house aux prix du pas
     reference_spending: Money  # dépense mensuelle de référence (coussin c_buf, SM9)
     requests: tuple[RequestView, ...]
+    members: tuple[MemberView, ...]  # tous les membres, chef compris (J89)
 
 
 @dataclass(frozen=True, slots=True)

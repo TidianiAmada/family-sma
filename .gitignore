@@ -15,3 +15,5 @@ data/raw/
 experiments/results/
 results/
 .claude/scheduled_tasks.lock
+# Secrets locaux (clés d'API) : jamais versionnés
+.env

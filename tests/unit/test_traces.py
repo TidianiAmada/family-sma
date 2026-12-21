@@ -17,6 +17,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from family_abm.agents.household import PlanKey
 from family_abm.core.errors import OutputError
 from family_abm.core.types import DecisionDomain, MindKind
 from family_abm.io.parquet import SCHEMAS, to_json
@@ -80,6 +81,20 @@ def test_a_trace_becomes_a_row_of_mind_traces() -> None:
         "evaluated": [{"label": "norm", "values": [0.9, "inf"]}],
     }
     assert row["member"] == P0
+    assert row["situation"] is None  # non demandée
+
+
+def test_a_trace_row_carries_the_situation_of_its_deliberation() -> None:
+    """T-127 : la situation est jointe par décideur, domaine et membre concerné ; une délibération
+    sans situation, alors qu'elles sont demandées, est une erreur."""
+    trace = replace(_trace(P0, label="seek"), domain=DecisionDomain.CARE, member=P1)
+    own = PlanKey(P0, DecisionDomain.CARE, P0)
+    minor = PlanKey(P0, DecisionDomain.CARE, P1)
+    step = StepTraces(0, (trace,), (), (), {own: '{"du":"chef"}', minor: '{"du":"mineur"}'})
+    (row,) = trace_rows(RUN, step)
+    assert row["situation"] == '{"du":"mineur"}'
+    with pytest.raises(OutputError, match="pas 0 : pas de situation"):
+        trace_rows(RUN, replace(step, situations={own: "{}"}))
 
 
 def test_a_care_trace_names_the_minor_the_head_decides_for() -> None:

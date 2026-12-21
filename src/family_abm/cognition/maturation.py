@@ -109,7 +109,7 @@ class ProfileSchedule:
         self._integer = frozenset(
             name for name, parameter in self._parameters.items() if parameter.integer
         )
-        self._inactive = frozenset(self.names) - self._parameters.keys()
+        self._inactive = frozenset(self.names).difference(self._parameters)
         aspiration = settings.aspiration_init
         active = MODEL_VERSIONS.index(aspiration.active_since) <= level
         self._aspiration_init = aspiration if active else None

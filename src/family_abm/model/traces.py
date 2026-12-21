@@ -13,10 +13,11 @@ fermeture des tables restent à qui pilote le run (T-118).
 Seuls ``model/`` et ``io/`` lisent le collecteur (règle dure 7).
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
-from family_abm.agents.household import HouseholdAgent
+from family_abm.agents.household import HouseholdAgent, PlanKey
+from family_abm.core.errors import OutputError
 from family_abm.core.types import DecisionDomain, HouseholdId, PersonId, RunId, Step
 from family_abm.io.parquet import Row, RunWriter, to_json
 from family_abm.minds.traces import MindTrace
@@ -59,12 +60,16 @@ class AdoptedPlan:
 @dataclass(frozen=True, slots=True)
 class StepTraces:
     """Ce que la collecte d'un pas remet à l'observateur : les traces des délibérations, les
-    plans adoptés, et toutes les consultations du pas, délibérations et plans appliqués (J83)."""
+    plans adoptés, toutes les consultations du pas, délibérations et plans appliqués (J83), et,
+    si la configuration le demande (``output.collect.situations``), la situation de chaque
+    délibération telle qu'elle a été remise à l'esprit, en JSON canonique
+    (``minds.situation_json``, J86)."""
 
     step: Step
     traces: tuple[MindTrace, ...]
     plans: tuple[AdoptedPlan, ...]
     consultations: tuple[Consultation, ...]
+    situations: Mapping[PlanKey, str] | None = None  # None : non demandées
 
 
 type TraceObserver = Callable[[StepTraces], None]
@@ -93,7 +98,8 @@ def adopted_plans(households: Iterable[HouseholdAgent], step: Step) -> tuple[Ado
 
 
 def trace_rows(run_id: RunId, collected: StepTraces) -> list[Row]:
-    """Lignes de ``mind_traces`` : une par délibération du pas."""
+    """Lignes de ``mind_traces`` : une par délibération du pas. Lève ``OutputError`` si les
+    situations sont demandées et que celle d'une délibération manque."""
     return [
         {
             "run_id": run_id,
@@ -108,9 +114,21 @@ def trace_rows(run_id: RunId, collected: StepTraces) -> list[Row]:
                 trace.detail,
                 where=f"mind_traces, pas {trace.step}, {trace.person_id}, {trace.domain.value}",
             ),
+            "situation": _situation(collected, trace),
         }
         for trace in collected.traces
     ]
+
+
+def _situation(collected: StepTraces, trace: MindTrace) -> str | None:
+    """Situation de la délibération tracée, jointe par décideur, domaine et membre concerné ;
+    None si elles ne sont pas demandées."""
+    if collected.situations is None:
+        return None
+    key = PlanKey(trace.person_id, trace.domain, trace.member)
+    if key not in collected.situations:
+        raise OutputError(f"mind_traces, pas {trace.step} : pas de situation pour {key}")
+    return collected.situations[key]
 
 
 def plan_rows(run_id: RunId, collected: StepTraces) -> list[Row]:

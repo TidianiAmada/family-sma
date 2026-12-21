@@ -132,6 +132,7 @@ class CollectSettings(ConfigModel):
     ledger: bool
     decisions: Literal["all", "sample", "none"]
     decisions_sample_households: int = Field(ge=0)
+    situations: bool  # situation de chaque délibération, colonne de ``mind_traces`` (J86)
     nta: bool
 
 

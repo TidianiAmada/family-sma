@@ -12,19 +12,23 @@ Critères d'acceptation :
 """
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
 from tests.conftest import DELIBERATIONS_PER_STEP, without_care
 
+from family_abm.agents.household import PlanKey
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DeliberationRegime, make_run_id
 from family_abm.io.parquet import RunWriter, to_json
 from family_abm.minds.mind import Mind, Situation
+from family_abm.model import family_model
+from family_abm.model.deliberation import DeliberationRequest
 from family_abm.model.family_model import FamilyModel
-from family_abm.model.traces import StepTraces, tables_observer
+from family_abm.model.traces import StepTraces, tables_observer, trace_rows
 from family_abm.protocol.plans import Plan
 
 STEPS = 12
@@ -133,6 +137,67 @@ def test_a_writer_holding_one_table_writes_only_that_one(
     assert not (tmp_path / "run" / "mind_traces.parquet").exists()
     rows = pq.read_table(tmp_path / "run" / "plans.parquet").num_rows
     assert rows == sum(len(s.plans) for s in seen) > 0
+
+
+def _keeping_situations(config: SimulationConfig) -> SimulationConfig:
+    collect = config.output.collect.model_copy(update={"situations": True})
+    output = config.output.model_copy(update={"collect": collect})
+    return config.model_copy(update={"output": output})
+
+
+def test_each_step_hands_over_the_situations_of_its_own_deliberations(
+    baseline_config: SimulationConfig,
+) -> None:
+    """T-127 : une situation par délibération du pas, aucune d'un pas précédent."""
+    seen: list[StepTraces] = []
+    data = _keeping_situations(baseline_config).model_dump()
+    data["deliberation"]["regime"] = DeliberationRegime.ON_TRIGGER.value
+    model = FamilyModel(SimulationConfig.model_validate(data), on_traces=seen.append)
+    for _ in range(STEPS):
+        model.step()
+    for collected in seen:
+        assert collected.situations is not None
+        assert collected.situations.keys() == {
+            (c.decider, c.domain, c.member) for c in collected.consultations if c.deliberated
+        }
+        assert {json.loads(s)["percept"]["step"] for s in collected.situations.values()} <= {
+            collected.step
+        }
+
+
+def test_situations_are_written_before_anyone_deliberates(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Un résolveur qui échoue après la première requête : les situations de toute la sous-phase
+    sont déjà écrites, et la trace inscrite a la sienne."""
+    seen: list[StepTraces] = []
+    asked: list[PlanKey] = []
+
+    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        asked.extend(request.key for request in requests)
+        requests[0].deliberate(requests[0].situation)
+        raise DecisionError("échec voulu")
+
+    model = FamilyModel(
+        _keeping_situations(baseline_config), on_traces=seen.append, resolver=resolver
+    )
+    with pytest.raises(DecisionError, match="échec voulu"):
+        model.step()
+    (collected,) = seen
+    assert collected.situations is not None and len(asked) > 1
+    assert list(collected.situations) == asked
+    assert len(trace_rows(model.run_id, collected)) == 1
+
+
+def test_no_situation_is_written_when_nobody_reads_it(
+    baseline_config: SimulationConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(situation: Situation) -> str:
+        raise AssertionError("situation écrite pour personne")
+
+    monkeypatch.setattr(family_model, "to_canonical_json", refused)
+    FamilyModel(_keeping_situations(baseline_config)).step()  # sans observateur
+    FamilyModel(baseline_config, on_traces=lambda collected: None).step()  # non demandées
 
 
 class _Failing(Mind):

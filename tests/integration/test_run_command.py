@@ -25,6 +25,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pyarrow.parquet as pq
 import pytest
 import yaml
@@ -331,6 +332,45 @@ def test_decisions_sample_and_none_write_fewer_traces_but_count_all(
         assert not (off.run_dir / f"{table}.parquet").exists()
     for summary in (first, nobody, off):
         assert summary.deliberation == every.deliberation
+
+
+def test_situations_are_written_when_asked(
+    tmp_path: Path, baseline_config: SimulationConfig
+) -> None:
+    """T-127 : sans ``situations``, la colonne est vide ; avec, chaque ligne de ``mind_traces``
+    porte la situation de sa délibération, que DuckDB relit en JSON strict, et rien d'autre ne
+    change."""
+    without = run_one(_collecting(baseline_config), tmp_path)
+    kept = run_one(_collecting(baseline_config, situations=True), tmp_path)
+    plain, full = (_without_run_id(_rows(s.run_dir, "mind_traces")) for s in (without, kept))
+    assert {row["situation"] for row in plain} == {None}
+    assert [row | {"situation": None} for row in full] == plain
+    for row in full:
+        situation = json.loads(row["situation"])
+        assert situation["domain"] == row["domain"]
+        assert situation["percept"]["person_id"] == row["person_id"]
+        assert situation["percept"]["step"] == row["step"]
+        assert situation["scaffold"].keys() >= {"age_years", "values"}
+    path = (kept.run_dir / "mind_traces.parquet").as_posix()
+    with duckdb.connect() as connection:
+        read = connection.execute(
+            "SELECT count(*), bool_and(json_valid(situation)),"
+            " count(json_extract_string(situation, '$.percept.person_id'))"
+            f" FROM read_parquet('{path}')"
+        ).fetchone()
+    assert read == (len(full), True, len(full))
+    for table in ("ledger", "plans"):
+        assert _without_run_id(_rows(kept.run_dir, table)) == _without_run_id(
+            _rows(without.run_dir, table)
+        )
+
+
+def test_situations_need_the_table_that_holds_them(baseline_config: SimulationConfig) -> None:
+    collect = baseline_config.output.collect.model_copy(
+        update={"situations": True, "decisions": "none"}
+    )
+    with pytest.raises(ConfigError, match="situations sans mind_traces"):
+        output_tables(collect)
 
 
 def test_ledger_and_nta_tables_can_be_left_out(

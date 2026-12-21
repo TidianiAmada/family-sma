@@ -203,6 +203,8 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
             ("label", STR),
             ("reason", CAT),
             ("detail", JSON),
+            # JSON canonique de la situation remise ; nul sans output.collect.situations (J86)
+            ("situation", JSON),
         ),
         "plans": _schema(  # ODD v2 SM6.3, J71 (5) : une ligne par plan adopté
             ("run_id", STR),

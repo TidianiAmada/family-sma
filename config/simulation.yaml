@@ -32,4 +32,5 @@ output:
     ledger: true                 # désactivable pour population > 100 foyers
     decisions: sample            # all | sample | none — sample = foyers échantillonnés
     decisions_sample_households: 5
+    situations: false            # situation de chaque délibération, en JSON canonique, dans mind_traces (J86)
     nta: true

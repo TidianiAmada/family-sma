@@ -61,7 +61,7 @@ from tests.conftest import CONFIG_DIR, observed_model, traces_of
 from family_abm.config.loader import load_config
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.types import DeliberationRegime, MindKind
-from family_abm.io.parquet import RUN_JSON
+from family_abm.io.parquet import RUN_JSON, to_json
 from family_abm.minds.traces import MindTrace
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.runner import DeliberationCounter, run_one
@@ -184,9 +184,15 @@ def test_the_run_command_writes_the_reference_run(
 ) -> None:
     """La commande ``run`` (T-118) lance le même run : une ligne de ``ledger`` par écriture,
     ouverture comprise, et une ligne de ``mind_traces`` par délibération comptée, qui redonnent
-    celles du run de référence."""
+    celles du run de référence. Le run écrit aussi la situation de chaque délibération (T-127) :
+    la garder ne change ni le Ledger ni les décisions, valeurs des critères comprises."""
     model, traces = observed
-    summary = run_one(baseline_config, tmp_path)
+    output = baseline_config.output
+    collect = output.collect.model_copy(update={"situations": True})
+    config = baseline_config.model_copy(
+        update={"output": output.model_copy(update={"collect": collect})}
+    )
+    summary = run_one(config, tmp_path)
     assert summary.status == "completed", summary.failure
     meta = json.loads((summary.run_dir / RUN_JSON).read_text(encoding="utf-8"))
     assert meta["tables"]["ledger"] == REFERENCE_ENTRIES
@@ -204,6 +210,10 @@ def test_the_run_command_writes_the_reference_run(
         for e in model.ledger.all_entries()
     ]
     written = pq.read_table(summary.run_dir / "mind_traces.parquet").to_pylist()
-    assert [(r["step"], r["person_id"], r["domain"], r["member"], r["label"]) for r in written] == [
-        (t.step, t.person_id, t.domain.value, t.member, t.label) for t in traces
+    assert [
+        (r["step"], r["person_id"], r["domain"], r["member"], r["label"], r["detail"])
+        for r in written
+    ] == [
+        (t.step, t.person_id, t.domain.value, t.member, t.label, to_json(t.detail)) for t in traces
     ]
+    assert all(r["situation"] for r in written)

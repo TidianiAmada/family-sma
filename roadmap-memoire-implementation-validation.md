@@ -71,6 +71,7 @@ src/family_abm/
 │   ├── mind.py          # interface Mind et situations, module feuille (SM13, J72)
 │   ├── llm_mind.py      # LLMMind, repli injecté par le modèle (SM13, J72)
 │   ├── traces.py        # MindTrace et TraceSink, module feuille (J72)
+│   ├── situation_json.py  # forme écrite unique d'une situation, JSON canonique (T-127, J86)
 │   ├── scaffold.py      # profil d'échafaudage par âge
 │   ├── persona.py       # construction des personas depuis les variables EHCVM
 │   ├── memory.py        # mémoire épisodique et réflexion (SM14)
@@ -308,9 +309,9 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-124 | 1 | *J81, décision D2 adoptée (J82)* — Présentation des options par le monde : K, ι, H, flux `attention` ; θ_ret, β, δ, ς préférences du témoin ; `GOLDEN:` (`docs/REVUE_2026-12-20.md`) |
 | T-125 | 1 | *J81, décision D1 adoptée (J82)* — Projections des critères remises aux deux esprits ; options de référence en configuration ; bras A, B, C de M2 ; empreintes inchangées (J85) — **fait** |
 | T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie de tous les membres ; retrait du motif `member` ; empreintes inchangées |
-| T-127 | 1 | *Proposé (J81)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces` ; empreintes inchangées |
+| T-127 | 1 | *Proposé (J81), adopté (J82)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces`, sur demande (`output.collect.situations`) ; empreintes inchangées (J86) — **fait** |
 | T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |
-| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit ; avant T-120 |
+| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant T-120 |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; avant : classement de θ_ret, β, δ, ς (échafaudage ou préférence) et critère de la catégorie « échafaudage » (J74 (3), J75) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |

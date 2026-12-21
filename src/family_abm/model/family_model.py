@@ -24,7 +24,8 @@ Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le té
 délibère quand le monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du
 run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
 esprit le collecteur de traces du run, et le vide à la collecte de chaque pas vers
-l'observateur ``on_traces``, avec les plans adoptés au pas (``model/traces.py`` ; J72 (2)).
+l'observateur ``on_traces``, avec les plans adoptés au pas (``model/traces.py`` ; J72 (2)) et, si
+la configuration le demande, la situation de chaque délibération, en JSON canonique (T-127, J86).
 La mesure NTA du pas va de même à l'observateur ``on_measure`` (``model/nta_tables.py``).
 """
 
@@ -37,7 +38,7 @@ from typing import Any, Literal
 import mesa
 
 from family_abm.agents import budget
-from family_abm.agents.household import DecisionPoint, HouseholdAgent, MemberEvent
+from family_abm.agents.household import DecisionPoint, HouseholdAgent, MemberEvent, PlanKey
 from family_abm.agents.person import PersonAgent
 from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, PhysicalState
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
@@ -58,8 +59,14 @@ from family_abm.core.types import (
     make_run_id,
     q,
 )
+from family_abm.minds.situation_json import to_canonical_json
 from family_abm.model import scheduler
-from family_abm.model.deliberation import Resolver, resolve_inline, run_subphase
+from family_abm.model.deliberation import (
+    DeliberationRequest,
+    Resolver,
+    resolve_inline,
+    run_subphase,
+)
 from family_abm.model.events import ModelEvent
 from family_abm.model.nta_tables import MeasureObserver
 from family_abm.model.scheduler import Phase
@@ -68,6 +75,7 @@ from family_abm.nta.accounts import HouseholdFacts
 from family_abm.nta.invariants import InvariantChecker, check_nta
 from family_abm.nta.measure import HouseholdMeasure, StepMeasure, measure_household
 from family_abm.protocol.actions import DomainAction
+from family_abm.protocol.plans import Plan
 from family_abm.world import environment, executor, health, needs
 from family_abm.world.ledger import Ledger, LedgerEntry
 from family_abm.world.triggers import Consultation, TriggerSettings
@@ -125,6 +133,9 @@ class FamilyModel(mesa.Model):
         self._measured: StepMeasure | None = None  # mesure du pas en cours, remise à la collecte
         self._resolver = resolver  # résolution des délibérations de chaque sous-phase (J84)
         self._consultations: list[Consultation] = []  # consultations du pas en cours (J83)
+        # situations remises au pas en cours, en JSON canonique ; None si personne ne les lit (J86)
+        keeps_situations = on_traces is not None and config.output.collect.situations
+        self._situations: dict[PlanKey, str] | None = {} if keeps_situations else None
         self._trace_collector = TraceCollector()  # injecté dans chaque esprit (J72 (2))
         self.households: list[HouseholdAgent] = [self._build_household(0)]
         checks = config.checks
@@ -343,7 +354,15 @@ class FamilyModel(mesa.Model):
     ) -> None:
         """Une sous-phase de décision par le cycle de délibération, tous foyers confondus ; ses
         consultations sont gardées pour la collecte du pas (SM6.3 ; J83, J84)."""
-        run_subphase(self.households, points_of, self._resolver, self._consultations.append)
+        run_subphase(self.households, points_of, self._resolve, self._consultations.append)
+
+    def _resolve(self, requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        """Résolveur du run. Si la configuration le demande, chaque situation est d'abord écrite
+        en JSON canonique, telle que l'esprit va la recevoir (J86)."""
+        if self._situations is not None:
+            for request in requests:
+                self._situations[request.key] = to_canonical_json(request.situation)
+        return self._resolver(requests)
 
     def _measure(self, step: Step) -> None:
         """Mesure NTA du pas, foyer par foyer, à partir des écritures du pas, puis I3–I5 aux
@@ -372,13 +391,17 @@ class FamilyModel(mesa.Model):
 
     def _collect(self, step: Step) -> None:
         """Collecte du pas : vide le collecteur de traces et les consultations notées par le
-        cycle de délibération, et y joint les plans adoptés au pas ; l'observateur les reçoit
-        s'il existe, sinon rien n'est gardé (J72 (2), J83, J84)."""
+        cycle de délibération, et y joint les plans adoptés au pas et, si la configuration le
+        demande, les situations remises (J86) ; l'observateur les reçoit s'il existe, sinon rien
+        n'est gardé (J72 (2), J83, J84)."""
         traces = self._trace_collector.drain()
         consultations, self._consultations = tuple(self._consultations), []
+        situations = self._situations
+        if situations is not None:
+            self._situations = {}
         if self._on_traces is not None:
             plans = adopted_plans(self.households, step)
-            self._on_traces(StepTraces(step, traces, plans, consultations))
+            self._on_traces(StepTraces(step, traces, plans, consultations, situations))
         measured, self._measured = self._measured, None
         if self._on_measure is not None and measured is not None:
             self._on_measure(measured)

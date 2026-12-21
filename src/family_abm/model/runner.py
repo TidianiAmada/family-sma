@@ -183,10 +183,13 @@ def check_scenario(scenario: str) -> None:
 def output_tables(collect: CollectSettings) -> tuple[str, ...]:
     """Tables écrites selon ``output.collect`` : ``events`` toujours ; ``ledger`` ;
     ``mind_traces`` et ``plans`` sauf si ``decisions`` vaut ``none`` ; les tables NTA. Lève
-    ``ConfigError`` si une table sans producteur est demandée."""
+    ``ConfigError`` si une table sans producteur est demandée, ou les situations sans la table
+    qui les porte (J86)."""
     asked = [name for name in UNPRODUCED if getattr(collect, name)]
     if asked:
         raise ConfigError(f"output.collect : {', '.join(asked)} sans producteur (J35, J83)")
+    if collect.situations and collect.decisions == "none":
+        raise ConfigError("output.collect : situations sans mind_traces (decisions: none) (J86)")
     tables = ["events"]
     if collect.ledger:
         tables.append("ledger")

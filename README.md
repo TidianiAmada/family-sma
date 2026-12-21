@@ -64,7 +64,8 @@ uv run python -m family_abm run --seeds 1000-1099 --regime on_trigger --out expe
 
 Chaque run écrit, sous `<output.dir>/runs/run_id=<ULID>/`, `run.json` (métadonnées, durée,
 compte des délibérations par domaine), `config.resolved.yaml` et les tables Parquet `ledger`,
-`events`, `mind_traces`, `plans` et `nta_*` (T-118). Le modèle se lance aussi depuis Python :
+`events`, `mind_traces`, `plans` et `nta_*` (T-118). Avec `output.collect.situations: true`,
+`mind_traces` garde aussi la situation remise à l'esprit à chaque délibération. Le modèle se lance aussi depuis Python :
 
 ```python
 from family_abm.config.loader import load_config

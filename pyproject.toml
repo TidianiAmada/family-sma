@@ -210,6 +210,21 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+id = "C21"
+name = "C21: La forme écrite d'une situation ne dépend que de l'interface des esprits"
+type = "forbidden"
+source_modules = ["family_abm.minds.situation_json"]
+forbidden_modules = [
+    "family_abm.inference",
+    "family_abm.baseline",
+    "family_abm.minds.traces",
+    "family_abm.minds.llm_mind",
+    "family_abm.minds.deliberation",
+]
+# J86 : le constructeur de prompts (inference/prompts.py, T-122) l'importera, et il ne doit
+# atteindre l'état d'aucun esprit. Un module pas encore écrit est contrôlé dès qu'il existe.
+
+[[tool.importlinter.contracts]]
 id = "C13"
 name = "C13: Règle 7 : ni le monde ni les agents ne lisent les traces des esprits"
 type = "forbidden"

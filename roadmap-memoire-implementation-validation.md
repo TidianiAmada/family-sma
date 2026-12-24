@@ -165,6 +165,8 @@ kaggle/
 
 **Critères de sortie.** Run de 240 mois sur le foyer stylisé, lancé par `python -m family_abm run --mind rule`, 100 graines, invariants I1 à I7 verts ; signe du LCD par membre correct, par âge et en moyenne annuelle (> 0 avant 15 ans, < 0 de 25 à 59 ans pour un membre en emploi, sur chacune des 100 graines ; J73) ; temps d'exécution mesuré ; tables `mind_traces` et `plans` écrites ; empreintes de référence inchangées : Ledger `497ef6d2…` (5 730 écritures) et décisions `f77bfae7…` (3 049) depuis T-124 (J88, liste présentée ; avant : Ledger `3cebcf23…` et décisions `8bc0c796…` depuis T-108, J87 ; Ledger `e64c49a8…` et décisions `8f493358…` depuis T-107, J80 ; Ledger `85a92a8b…` et décisions `31d64c1d…` depuis T-106, J79 ; Ledger `c1970d7d…` depuis T-105, J78, et `8214d6a4…` avant T-105, décisions `504aa06a…`) ; tests d'architecture des règles dures 1, 2, 3 et 4 verts.
 
+**Porte franchie le 2026-12-24** (commit `d2a7cca`), avec un écart déclaré (J90) : tous les critères sont verts, sauf le signe du LCD des membres de 25 à 59 ans en emploi, en écart dans 99 graines sur 100 (720 années-personnes sur 3 419 en régime `monthly`, surtout la mère). Cause probable : le niveau provisoire de l'équation de gains face aux parts de consommation ; aucun paramètre ni seuil n'a été modifié. Estimation de l'équation de gains et calage de la consommation en phase 8 (T-131) ; mesure : `scripts/check_lcd.py`.
+
 ### Phase 2 — Esprit générique et inférence, sans GPU
 
 **Objectif.** Toute la mécanique LLM, testée sans modèle réel.
@@ -221,13 +223,14 @@ kaggle/
 - Personas produites à partir des ménages réels.
 - Paires situation → stratégies depuis le module chocs ; un tiers des ménages réservé à la validation.
 - Ajustement fin LoRA de Qwen3-8B en 4 bits sur Kaggle ; service de l'adaptateur par vLLM.
+- Équation de gains estimée directement sur l'EHCVM (D-10) ; répartition de la consommation calée sur P1 à P3 (T-131, J90 ; décision D5).
 
 **Critères de sortie.** Adaptateur entraîné ; score sur les ménages réservés comparé au LLM généraliste et à `RuleMind`.
 
 ### Phase 9 — Expériences et validation
 
 - Gel daté des prompts, des hypothèses actives et de la répartition des patterns.
-- Validation à trois échelles : P11 (micro), P5, P6, P8, P9, P10 (foyer), P1 à P4 (population).
+- Validation à trois échelles : P11 (micro), P5, P6, P8, P9, P10 (foyer), P4 (population) ; P1 à P3, patterns de calibration (ODD v1.0 §1.4), y sont rapportés comme ajustement du calage *(précision de l'auteur du 2026-12-24, J90)*.
 - Tests propres au LLM : robustesse aux prompts, au modèle, aux personas ; cohérence temporelle ; fuite de connaissances.
 - Scénarios contrefactuels : chômage, maladie, allocation familiale, gratuité des soins, règle du foyer, densité du réseau.
 
@@ -319,5 +322,6 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |
+| T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |
 
-**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1, T-129, puis T-120. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).
+**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129, puis T-120. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).

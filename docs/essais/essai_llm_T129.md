@@ -235,6 +235,20 @@ Un passage réduit, à deux situations par domaine (`SPIKE_LIMIT=2`), précède 
 
 ## 9. Résultats
 
+### Écarts au protocole
+
+Relevés au fil de l'exécution.
+
+1. **Licence du jeu de données.** Le serveur de Kaggle refuse `copyright-authors`, la licence du gabarit. La copie téléversée porte donc `other`, avec la description « Aucune licence accordée : tous droits réservés ». Le gabarit du dépôt est inchangé.
+2. **Adresse du notebook.** Kaggle l'a tirée du titre : `tidianitop/family-sma-t-129-essai`, et non `family-sma-t129-essai` comme dans le gabarit. Le passage complet sera une nouvelle version du même notebook.
+3. **Noyau corrigé après une panne technique (2026-12-24).** La version 1 du notebook (passage réduit) s'est arrêtée après 3 minutes 30, avant tout appel au modèle, pour deux raisons :
+   - le notebook n'avait pas accès à internet : le nom `pypi.org` ne se résolvait pas. L'auteur a confirmé ensuite la vérification de son numéro de téléphone, que Kaggle exige pour ouvrir internet dans un notebook ;
+   - l'image de Kaggle était passée à Python 3.13, que vLLM 0.8.5.post1 n'accepte pas (Python ≥ 3.9 et < 3.13, d'après PyPI).
+
+   La correction est autorisée par l'auteur, au titre de la section 8. vLLM est installé dans un environnement Python 3.12 créé par `uv`, avec ses dépendances résolues comme au 2025-05-03, lendemain de sa sortie (`torch` 2.6.0, `transformers` 4.51.3, `xformers` 0.0.29.post2, `xgrammar` 0.1.18, résolution vérifiée en local). Le noyau s'arrête d'emblée s'il n'a ni internet ni GPU. Les prompts, les réglages, les mesures et les données ne changent pas. Nouvelle empreinte de `kaggle/spike/kernel/run_kernel.py` : `e41c834e6221e170f5e95f233e1721d3be2afe8bfb14adb5e7f5a35cba9b2820`.
+
+### Mesures
+
 *À remplir après l'exécution.*
 
 ## 10. Recommandation

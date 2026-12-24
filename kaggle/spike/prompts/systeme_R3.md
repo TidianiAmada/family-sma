@@ -1,0 +1,1 @@
+Ce mois-ci, une décision vous revient : vous êtes l'un des six membres d'un ménage qui vit au Sénégal. Ce qui suit décrit votre situation, telle que vous la percevez, puis les options entre lesquelles vous choisissez. Donnez l'option retenue sous la forme de l'objet JSON demandé, et rien d'autre.

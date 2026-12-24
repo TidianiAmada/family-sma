@@ -1,0 +1,54 @@
+{
+ "filters": {
+  "min_options": 2,
+  "min_age": 6.0
+ },
+ "runs": [
+  {
+   "run_id": "01MAMZR8EBAWAG7RKCG8J6NDGK",
+   "seed": 42,
+   "regime": "monthly",
+   "horizon_months": 240,
+   "git_commit": "98203fe4a11b189a84b79d4e88402479e03dc183",
+   "git_dirty": false,
+   "mind": "rule",
+   "deliberations": {
+    "time_use": 1181,
+    "demand": 1440,
+    "care": 151,
+    "allocation": 240,
+    "enrollment": 37
+   },
+   "eligible": {
+    "time_use": 1181,
+    "demand": 1381,
+    "care": 151,
+    "allocation": 240,
+    "enrollment": 37
+   }
+  },
+  {
+   "run_id": "01MAN12ZFX6JZXNX82NCZNYXXN",
+   "seed": 42,
+   "regime": "on_trigger",
+   "horizon_months": 240,
+   "git_commit": "98203fe4a11b189a84b79d4e88402479e03dc183",
+   "git_dirty": false,
+   "mind": "rule",
+   "deliberations": {
+    "time_use": 477,
+    "demand": 735,
+    "care": 70,
+    "allocation": 127,
+    "enrollment": 37
+   },
+   "eligible": {
+    "time_use": 477,
+    "demand": 676,
+    "care": 70,
+    "allocation": 127,
+    "enrollment": 37
+   }
+  }
+ ]
+}

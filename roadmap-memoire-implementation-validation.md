@@ -108,6 +108,7 @@ config/
 kaggle/
 ├── run_simulation.ipynb      # notebook d'exécution
 ├── start_vllm.sh             # démarrage du serveur vLLM local
+├── spike/                    # essai T-129 hors moteur (J91) : n'importe rien de src/ ; rapport dans docs/essais/
 └── README.md                 # procédure, reprise après coupure
 ```
 
@@ -316,7 +317,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie, gravité, statut et part servie de tous les membres ; statut et part servie du malade dans le menu de soins (choix de l'auteur du 2026-12-21) ; retrait du motif `member` ; empreintes inchangées (J89) — **fait** |
 | T-127 | 1 | *Proposé (J81), adopté (J82)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces`, sur demande (`output.collect.situations`) ; empreintes inchangées (J86) — **fait** |
 | T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |
-| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 |
+| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 — protocole gelé le 2026-12-24 (J91, `docs/essais/essai_llm_T129.md`), exécution en attente |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée, tranché avant T-129 (J88 ⚑ (a)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |

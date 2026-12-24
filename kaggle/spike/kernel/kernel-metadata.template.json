@@ -1,0 +1,16 @@
+{
+  "id": "{username}/family-sma-t129-essai",
+  "title": "family-sma T-129 essai",
+  "code_file": "run_kernel.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": ["{username}/family-sma-t129"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

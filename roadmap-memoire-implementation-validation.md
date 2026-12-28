@@ -2,7 +2,7 @@
 
 **Mémoire :** « La cellule familiale comme système multi-agents génératif : agents pilotés par des modèles de langage et mesure des conséquences socio-économiques via les National Transfer Accounts »
 **Auteur :** Cheikh Ahmadou Tidiani TOP — Master 2 MSDA — IIA, Université Iba Der Thiam de Thiès
-**Date :** 5 décembre 2026, mise à jour le 19 décembre 2026 (J72, J73) — remplace la v2 du 17 septembre 2026 (toujours lisible dans l'historique git de ce fichier)
+**Date :** 5 décembre 2026, dernière mise à jour le 28 décembre 2026 (T-129, J92) — remplace la v2 du 17 septembre 2026 ; la v2 et les états intermédiaires restent lisibles dans l'historique git de ce fichier
 **Référence de conception :** rapport de pré-soutenance n° 2 (5 décembre 2026) et document de travail « LLM et architecture de l'agent familial »
 
 Cette feuille de route ne fixe pas de dates. Elle fixe un ordre, des livrables et des critères de passage. Une phase ne commence que lorsque les critères de la précédente sont verts.
@@ -108,17 +108,17 @@ config/
 kaggle/
 ├── run_simulation.ipynb      # notebook d'exécution
 ├── start_vllm.sh             # démarrage du serveur vLLM local
-├── spike/                    # essai T-129 hors moteur (J91) : n'importe rien de src/ ; rapport dans docs/essais/
+├── spike/                    # essai T-129 hors moteur (J91, J92) : n'importe rien de src/ ; rapport dans docs/essais/, sorties hors dépôt (experiments/results/T-129/)
 └── README.md                 # procédure, reprise après coupure
 ```
 
 ---
 
-## 4. Règles dures révisées (proposition pour `CLAUDE.md`)
+## 4. Règles dures révisées
 
-`CLAUDE.md` décrit encore l'architecture explicite. Les règles suivantes sont proposées pour le remplacer ; elles n'entrent en vigueur qu'une fois validées par l'auteur (phase 0).
+Proposées le 5 décembre 2026 pour remplacer celles de l'architecture explicite, ces règles sont en vigueur depuis T-100 (phase 0, commit `bff8f11`), dans la rédaction de `CLAUDE.md`.
 
-| # | Règle actuelle | Règle proposée |
+| # | Règle de l'architecture explicite | Règle révisée |
 |---|---|---|
 | 1 | Un seul `PersonAgent` | **Inchangée**, et **un seul esprit générique** : aucune classe d'esprit par rôle, l'hétérogénéité vient du profil d'échafaudage |
 | 2 | Un seul point polymorphe : `DecisionEngine` | **Un seul point polymorphe : `Mind.deliberate()`**, avec deux implémentations, `LLMMind` et `RuleMind` (témoin) |
@@ -153,6 +153,8 @@ kaggle/
 
 **Critères de sortie.** `CLAUDE.md`, ODD squelette et matrice à jour ; décisions datées.
 
+Tickets T-100 à T-103 faits.
+
 ### Phase 1 — Monde sans esprits
 
 **Objectif.** Un monde qui tourne 240 mois, piloté par l'esprit à règles, à travers le nouveau langage d'actions.
@@ -179,6 +181,14 @@ kaggle/
 
 **Critères de sortie.** Run de 240 mois avec le LLM simulé ; un run enregistré puis rejoué donne une trajectoire identique au bit près ; une sortie invalide déclenche une reprise puis le repli sur `RuleMind`, journalisé.
 
+**État au 2026-12-28 : phase en cours.** L'essai T-129, hors moteur, est exécuté (J92 ; `docs/essais/essai_llm_T129.md`) : 1 555 appels de Qwen3-8B sur 150 situations d'un run du témoin, tous valides au premier essai (monde non calé, chiffres illustratifs). Il laisse à l'auteur, pour cette phase (J92 ⚑) :
+- le cadre de la liste présentée, à trancher sur les seuls contrastes A − R (⚑ (a), règle de J91 (9)) ;
+- les corrections des gabarits proposées pour T-122, jugées sur la fidélité de lecture et non sur l'accord avec le témoin (⚑ (c)) ;
+- la confirmation de la délégation du classement de la relecture (⚑ (d)) ;
+- la conservation des sorties de l'essai, qui ne se régénèrent pas au bit près (⚑ (e)).
+
+Ticket suivant : T-120 (LLM simulé et journal), qui ne dépend d'aucune de ces décisions. (a) et (c) sont à trancher avant les gabarits de T-121 et T-122.
+
 ### Phase 3 — Premier esprit réel sur Kaggle
 
 **Objectif.** Le père piloté par un vrai LLM, les autres membres par `RuleMind`.
@@ -188,6 +198,8 @@ kaggle/
 - Sauvegarde de l'état à chaque mois simulé et reprise depuis le journal après une coupure de session.
 
 **Critères de sortie.** Un run complet de 240 mois. Mesures enregistrées : requêtes par seconde, taux de sorties valides au premier essai, taux de repli, durée d'un run. Ces mesures remplacent les estimations de coût du document de travail.
+
+**Premières mesures, hors moteur** (T-129 ; J92 (2) ; rapport de l'essai, §10.4). Sous les conditions de RV-08 (un appel par délibération retenue, sans reprise, sans mémoire, réflexion ni négociation), un run du foyer stylisé durerait de 1,3 à 3,4 h en régime `monthly` et de 0,6 à 1,6 h en `on_trigger`. vLLM y était servi hors ligne, par lots d'un domaine et d'un bras : ce débit ne se transpose pas tel quel au serveur qu'interrogera `inference/client.py`. Ces chiffres ne remplacent pas les mesures du run de cette phase. Le compte des délibérations retenues (1 387 en `on_trigger`, 2 990 en `monthly`) éclaire la décision D4, toujours ouverte.
 
 ### Phase 4 — Six esprits et négociation
 
@@ -207,6 +219,7 @@ kaggle/
 - Banc de situations contrôlées (un facteur varié à la fois), 20 répétitions par situation, trois reformulations des prompts.
 - Comparaison `LLMMind` / `RuleMind` sur le même banc.
 - Test de la gradation : un esprit à K = 1 et horizon court est-il plus myope qu'un esprit à K = 5 ?
+- Entrées de T-129 pour M2, à trancher par l'auteur (J92 ⚑ (b), (f)) : bras principal de M2, que l'essai ne départage pas (bras A et B de J85), à fixer avant le gel de la phase 9 sur un critère déclaré d'avance, et bras de cette phase ; réserve sur l'étiquette du statu quo, ou mesure de son effet avant le gel des prompts.
 
 **Critères de sortie.** Fiche comportementale produite pour chaque rôle ; résultat du test de gradation rapporté tel quel (sous-question 1).
 
@@ -258,6 +271,16 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 
 À éviter sur T4 : les modèles Gemma (instables en float16) et gpt-oss (architecture SM80 requise).
 
+**Retours de T-129** (`docs/essais/essai_llm_T129.md`, J91, J92) :
+- l'accès à internet d'un notebook exige un compte Kaggle vérifié par téléphone ;
+- l'image de Kaggle est passée à Python 3.13, que vLLM 0.8.5.post1 n'accepte pas : vLLM tourne dans un environnement Python 3.12 créé par `uv`, avec des dépendances résolues à la date de sa sortie (écart n° 3 de l'essai) ;
+- sur T4 : moteur V0 de vLLM, `float16`, parallélisme de tenseurs 2 ; `max_model_len` 20 480 pour la plus longue situation d'allocation (18 981 jetons, réponse comprise), à revoir si T-122 réduit les projections montrées ;
+- l'essai a servi vLLM hors ligne (`LLM.generate`), et non le serveur de l'étape 3 ;
+- le jeu de données téléversé n'accepte pas la licence `copyright-authors` ;
+- les sorties d'un notebook ne se régénèrent pas au bit près : copies hors dépôt avec empreintes, conservation à trancher par l'auteur (J92 ⚑ (e)).
+
+Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) est un point de départ possible pour T-130.
+
 ---
 
 ## 7. Matrice phases → sous-questions → sous-modèles
@@ -280,10 +303,13 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 
 | Risque | Parade |
 |---|---|
-| Débit insuffisant sur T4 | Plans compilés et déclencheurs ; AWQ 4 bits ; réduire la taille des prompts ; GPU loué en dernier recours |
+| Débit insuffisant sur T4 | Plans compilés et déclencheurs ; AWQ 4 bits ; réduire la taille des prompts ; GPU loué en dernier recours ; mesure hors moteur de T-129 : 1,3 à 3,4 h par run en `monthly`, sous les conditions de RV-08 (J92) |
 | Coupures de session Kaggle | Sauvegarde mensuelle de l'état, reprise par le journal |
 | Sorties non conformes | Sortie JSON contrainte, reprise unique, repli journalisé sur `RuleMind` ; seuil d'alerte au-delà de 1 % de replis |
-| Dérive de version de vLLM ou du modèle | Versions figées dans `config/inference.yaml` et dans `run.json` ; journal archivé |
+| Dérive de version de vLLM ou du modèle | Versions figées dans `config/inference.yaml` et dans `run.json` ; journal archivé ; environnement de vLLM séparé de l'image de Kaggle, créé par `uv` (T-129, écart n° 3) |
+| Lecture fautive de la situation par le LLM | Relecture des raisons (T-129 : 27 sur 50 citent un fait faux ou absent ; comptes dans un échantillon stratifié) ; gabarits corrigés en T-122 sur le critère de la fidélité de lecture, non de l'accord avec le témoin (J92 ⚑ (c)) |
+| Choix guidés par la position ou l'étiquette des options | Liste inversée, liste isolée et reformulations mesurées par T-129 (J92 (2)) ; cadre de la liste à trancher (J92 ⚑ (a)) ; réserve sur l'étiquette du statu quo pour M2 (⚑ (f)) |
+| Perte de sorties non régénérables (essais sur Kaggle, journaux en mode `record`) | Empreintes consignées ; copies hors dépôt ; conservation à trancher par l'auteur (J92 ⚑ (e)) |
 | Retrait du modèle par un fournisseur | Modèle à poids ouverts ; mode `replay` |
 | Microdonnées EHCVM indisponibles | Personas synthétiques, simulations marquées « illustratives » ; phase 8 reportée |
 
@@ -317,12 +343,12 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 | T-126 | 1 | *J81, décision D3 adoptée (J82)* — Vue du chef : maladie, gravité, statut et part servie de tous les membres ; statut et part servie du malade dans le menu de soins (choix de l'auteur du 2026-12-21) ; retrait du motif `member` ; empreintes inchangées (J89) — **fait** |
 | T-127 | 1 | *Proposé (J81), adopté (J82)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces`, sur demande (`output.collect.situations`) ; empreintes inchangées (J86) — **fait** |
 | T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |
-| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 — protocole gelé le 2026-12-24 (J91, `docs/essais/essai_llm_T129.md`) ; exécuté le 2026-12-25 ; résultats, relecture faite par Claude et propositions le 2026-12-28 (J92) — **exécuté** ; décisions de l'auteur en attente : cadre de la liste (J91 (9)), délégation du classement, conservation des sorties (J92 ⚑) |
+| T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 — protocole gelé le 2026-12-24 (J91, `docs/essais/essai_llm_T129.md`) ; exécuté le 2026-12-25 ; résultats, relecture faite par Claude et propositions le 2026-12-28 (J92) — **exécuté** ; décisions de l'auteur en attente (J92 ⚑ (a) à (f)) : cadre de la liste (règle de J91 (9)), bras principal de M2, corrections des gabarits pour T-122, délégation du classement de la relecture, conservation des sorties, réserve sur l'étiquette du statu quo pour M2 |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
-| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée, tranché avant T-129 (J88 ⚑ (a)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
-| T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` |
+| T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée : règle de décision fixée avant T-129 (J88 ⚑ (a), J91 (9)), cadre à trancher par l'auteur sur les résultats de l'essai (J92 ⚑ (a)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
+| T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` ; corrections des gabarits proposées par T-129, à trancher par l'auteur (J92 ⚑ (c)) : moins de projections dans le prompt, sens de `priority`, malade délibérant dans les soins ; critère : la fidélité de lecture, non l'accord avec le témoin |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
-| T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise |
+| T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise ; retours de T-129 (section 6) |
 | T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |
 
-**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129, puis T-120. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).
+**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129 (exécuté, J92), puis T-120 (suivant). Les décisions J92 ⚑ (a) et (c) sont à prendre avant T-121 et T-122. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).

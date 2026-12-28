@@ -40,6 +40,17 @@ class OutputError(FamilyAbmError):
     """Sortie refusée : ligne non conforme au schéma, répertoire de run déjà utilisé."""
 
 
+class InferenceError(FamilyAbmError):
+    """Appel au modèle de langage impossible ou mal formé (ODD v2 SM18) ; dans les tests, requête
+    à laquelle le LLM simulé n'a pas de réponse."""
+
+
+class JournalError(InferenceError):
+    """Rejeu infidèle au run enregistré : requête absente du journal, contexte qui diffère de
+    l'enregistrement, réponse non lue, empreinte qui ne correspond plus à sa requête (ODD v2
+    SM18 ; J93 (2)). Erreur dure : ni repli ni appel au serveur."""
+
+
 class NotInV1Error(FamilyAbmError):
     """Fonctionnalité demandée qui n'existe pas dans la version de modèle active."""
 

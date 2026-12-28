@@ -1,6 +1,7 @@
 """Schémas Arrow des tables de sortie et écriture Parquet par blocs (04 §1–2).
 
-Seul point d'écriture des résultats (CLAUDE.md : jamais de CSV). Une table par fichier ; les
+Seul point d'écriture des résultats (CLAUDE.md : jamais de CSV), et de leur relecture
+(``read_rows`` : rejeu d'un run enregistré, ODD v2 SM18, J93). Une table par fichier ; les
 lignes s'accumulent en colonnes (listes Python) et partent en un groupe de lignes Parquet à
 chaque ``flush`` (un bloc de 12 pas, 04 §1). Une ligne dont les clés diffèrent du schéma est
 refusée (``OutputError``) : aucune colonne ne devient nulle par mégarde. Un fichier s'écrit
@@ -217,6 +218,30 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
             ("plan", JSON),
             ("triggers", JSON),  # motifs de la délibération, tels que détectés
         ),
+        "llm_calls": _schema(  # ODD v2 SM18, J93 : une ligne par appel au modèle de langage
+            ("run_id", STR),
+            ("step", I32),
+            ("person_id", STR),  # le délibérant
+            ("domain", CAT),
+            ("member", STR),  # membre concerné (J80, J87)
+            ("attempt", I32),  # 1, puis 2 pour la reprise (SM18)
+            ("fingerprint", STR),  # SHA-256 de la requête canonique
+            ("rank", I32),  # rang parmi les requêtes de même empreinte du run (J93 (2))
+            ("model", STR),
+            ("revision", STR),
+            ("messages", JSON),
+            ("temperature", F64),
+            ("top_p", F64),
+            ("top_k", I32),
+            ("max_tokens", I32),
+            ("seed", I64),
+            ("response_schema", JSON),  # JSON canonique ; nul sans sortie contrainte
+            ("text", STR),
+            ("finish_reason", CAT),
+            ("prompt_tokens", I32),
+            ("completion_tokens", I32),
+            ("latency_s", F64),  # hors de l'empreinte ; recopiée au rejeu
+        ),
         "events": _schema(  # 04 §2.7
             ("run_id", STR),
             ("step", I32),
@@ -303,6 +328,22 @@ def run_dir(results_dir: Path, run_id: RunId) -> Path:
     if not _RUN_ID.fullmatch(run_id):
         raise OutputError(f"identifiant de run invalide (ULID attendu) : {run_id!r}")
     return results_dir / RUNS_DIR / f"run_id={run_id}"
+
+
+def read_rows(run_dir: Path, table: str) -> list[dict[str, Any]]:
+    """Lignes d'une table écrite d'un run, dans l'ordre du fichier, ses colonnes ``cat`` en
+    texte. Lève ``OutputError`` si la table manque ou si son schéma n'est pas celui de
+    ``SCHEMAS``."""
+    if table not in SCHEMAS:
+        raise ValueError(f"table inconnue : {table}")
+    path = run_dir / f"{table}.parquet"
+    if not path.is_file():
+        raise OutputError(f"table absente : {path}")
+    data = pq.read_table(path)
+    if not data.schema.equals(SCHEMAS[table], check_metadata=False):
+        raise OutputError(f"{path.name} : schéma différent de celui de la table {table}")
+    rows: list[dict[str, Any]] = data.to_pylist()
+    return rows
 
 
 class TableWriter:

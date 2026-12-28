@@ -98,6 +98,7 @@ source_modules = [
     "family_abm.minds",
     "family_abm.cognition",
     "family_abm.world",
+    "family_abm.inference",
 ]
 forbidden_modules = ["family_abm.nta", "family_abm.analysis"]
 
@@ -133,6 +134,7 @@ forbidden_modules = [
     "family_abm.agents",
     "family_abm.model",
     "family_abm.io",
+    "family_abm.inference",
 ]
 
 [[tool.importlinter.contracts]]
@@ -169,6 +171,7 @@ forbidden_modules = [
     "family_abm.nta",
     "family_abm.analysis",
     "family_abm.population",
+    "family_abm.inference",
 ]
 
 [[tool.importlinter.contracts]]
@@ -237,7 +240,11 @@ source_modules = [
     "family_abm.analysis",
     "family_abm.population",
 ]
-forbidden_modules = ["family_abm.minds.traces", "family_abm.model.traces"]
+forbidden_modules = [
+    "family_abm.minds.traces",
+    "family_abm.model.traces",
+    "family_abm.model.llm_calls",
+]
 # J72 (2) : seuls model/ et io/ lisent le collecteur ; les esprits n'y font qu'inscrire.
 
 [[tool.importlinter.contracts]]
@@ -245,7 +252,7 @@ id = "C18"
 name = "C18: Les agents ne dépendent ni du modèle ni des sorties"
 type = "forbidden"
 source_modules = ["family_abm.agents"]
-forbidden_modules = ["family_abm.model", "family_abm.io"]
+forbidden_modules = ["family_abm.model", "family_abm.io", "family_abm.inference"]
 # J84 : le foyer prépare ses points de décision ; le cycle de model/ les détecte et les résout.
 
 [[tool.importlinter.contracts]]
@@ -272,6 +279,7 @@ forbidden_modules = [
     "family_abm.core.rng",
     "family_abm.world.presentation",
     "family_abm.cognition",
+    "family_abm.inference",
 ]
 ignore_imports = ["family_abm.minds.mind -> family_abm.world.presentation"]
 # J88 : il parcourt la liste que le monde lui présente (type Presentation de sa situation),
@@ -291,6 +299,7 @@ forbidden_modules = [
     "family_abm.model",
     "family_abm.nta",
     "family_abm.io",
+    "family_abm.inference",
 ]
 # J85 : config.schemas valide les options de référence avec protocol.actions.AllocationStructure.
 
@@ -306,8 +315,32 @@ forbidden_modules = [
     "family_abm.minds",
     "family_abm.baseline",
     "family_abm.cognition",
+    "family_abm.inference",
 ]
-# J76 : model/traces.py convertit les traces en lignes et appelle io/parquet.py.
+# J76 : model/traces.py convertit les traces en lignes et appelle io/parquet.py ; de même
+# model/llm_calls.py pour les appels au modèle de langage (J93).
+
+[[tool.importlinter.contracts]]
+id = "C23"
+name = "C23: L'inférence ne dépend ni du monde, ni des agents, ni du modèle, ni des sorties, ni du témoin, ni de l'état des esprits"
+type = "forbidden"
+source_modules = ["family_abm.inference"]
+forbidden_modules = [
+    "family_abm.world",
+    "family_abm.agents",
+    "family_abm.model",
+    "family_abm.io",
+    "family_abm.baseline",
+    "family_abm.cognition",
+    "family_abm.population",
+    "family_abm.minds.llm_mind",
+    "family_abm.minds.deliberation",
+]
+# J93 : le modèle construit le journal et l'injecte ; model/llm_calls.py écrit et relit la
+# table llm_calls par io/. Le constructeur de prompts (T-122) lira la forme écrite des
+# situations (minds/situation_json.py, J86), permise. llm_mind et deliberation, pas encore écrits,
+# porteront l'état de LLMMind : contrôlés dès qu'ils existent. Monde, protocole, agents,
+# témoin, configuration et mesure n'importent pas l'inférence (C6, C9, C18, C22, C20, C15).
 
 [[tool.importlinter.contracts]]
 id = "C15"
@@ -327,6 +360,7 @@ forbidden_modules = [
     "family_abm.cognition",
     "family_abm.io",
     "family_abm.population",
+    "family_abm.inference",
     "family_abm.protocol",
     "family_abm.world.executor",
     "family_abm.world.environment",

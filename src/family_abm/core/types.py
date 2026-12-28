@@ -214,6 +214,14 @@ class DeliberationRegime(StrEnum):
     ON_TRIGGER = "on_trigger"  # échéance R du profil d'échafaudage, ou déclencheur avant
 
 
+class JournalMode(StrEnum):
+    """Mode du journal des appels au modèle de langage (ODD v2 SM18 ; J93 (1)) : tout appel
+    réel est journalisé (règle dure 15), donc fait en ``record``."""
+
+    RECORD = "record"  # appel au serveur, inscrit au journal
+    REPLAY = "replay"  # réponse lue dans le journal d'un run enregistré, sans serveur
+
+
 class HouseholdRegime(StrEnum):
     COMMON = "common"  # régime commun
     SEPARATE_SPHERES = "separate_spheres"  # V3 (SM18)

@@ -85,13 +85,14 @@ src/family_abm/
 │   ├── client.py        # client OpenAI-compatible asynchrone, concurrence bornée
 │   ├── prompts.py       # gabarits Jinja depuis config/prompts/, registre d'hypothèses
 │   ├── validation.py    # sortie JSON, reprise unique, repli sur l'esprit à règles
-│   ├── journal.py       # modes live | record | replay, empreinte de chaque appel
-│   └── mock.py          # LLM simulé pour les tests (réponses écrites à l'avance)
+│   ├── journal.py       # modes record | replay, empreinte et rang de chaque appel (J93)
+│   └── mock.py          # LLM simulé : réponses écrites à l'avance, règle injectée (J93)
 ├── nta/             # lecture seule ; measure.py réunit accounts et imputation (C3, J78)
 ├── population/      # SM19 population EHCVM ; SM20 ajustement fin (hors moteur)
 ├── model/           # boucle mensuelle, ordonnancement par lots
 │   ├── deliberation.py  # cycle d'une sous-phase : détection, résolution, adoption (J84)
 │   ├── traces.py        # collecteur de traces et de plans, vidé à chaque pas (J72)
+│   ├── llm_calls.py     # collecteur des appels au LLM, table llm_calls, relecture (J93)
 │   ├── nta_tables.py    # observateur de la mesure NTA, tables nta_* (J78)
 │   └── runner.py        # pilote d'un run : tables, run.json, compte des délibérations (J83)
 ├── __main__.py      # commande run (T-118)
@@ -187,7 +188,7 @@ Tickets T-100 à T-103 faits.
 - la confirmation de la délégation du classement de la relecture (⚑ (d)) ;
 - la conservation des sorties de l'essai, qui ne se régénèrent pas au bit près (⚑ (e)).
 
-Ticket suivant : T-120 (LLM simulé et journal), qui ne dépend d'aucune de ces décisions. (a) et (c) sont à trancher avant les gabarits de T-121 et T-122.
+T-120 (journal et LLM simulé) est fait (J93). Suivants : T-121 et T-122, après les décisions (a) et (c), qui portent sur leurs gabarits.
 
 ### Phase 3 — Premier esprit réel sur Kaggle
 
@@ -344,11 +345,11 @@ Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) est un point de dépar
 | T-127 | 1 | *Proposé (J81), adopté (J82)* — Sérialisation canonique des situations (`minds/situation_json.py`) ; colonne `situation` de `mind_traces`, sur demande (`output.collect.situations`) ; empreintes inchangées (J86) — **fait** |
 | T-128 | 1 | *Proposé (J81), adopté (J82)* — Cycle de délibération sorti de `HouseholdAgent` (`model/deliberation.py`) : détection, résolution, adoption après acceptation ; une `Consultation` par clé, produite par la détection, au lieu du tampon du foyer (`consultations`, `drain_consultations`), `StepTraces.consultations` restant l'interface (J83) ; empreintes inchangées, `monthly` et `on_trigger` (J83) ; le foyer ne fait plus que préparer les points de décision (`DecisionPoint`) (J84) — **fait** |
 | T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 — protocole gelé le 2026-12-24 (J91, `docs/essais/essai_llm_T129.md`) ; exécuté le 2026-12-25 ; résultats, relecture faite par Claude et propositions le 2026-12-28 (J92) — **exécuté** ; décisions de l'auteur en attente (J92 ⚑ (a) à (f)) : cadre de la liste (règle de J91 (9)), bras principal de M2, corrections des gabarits pour T-122, délégation du classement de la relecture, conservation des sorties, réserve sur l'étiquette du statu quo pour M2 |
-| T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 |
+| T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 ; table `llm_calls` écrite et relue ; branchement à la commande `run` avec T-121 et T-122 (J93) — **fait** |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée : règle de décision fixée avant T-129 (J88 ⚑ (a), J91 (9)), cadre à trancher par l'auteur sur les résultats de l'essai (J92 ⚑ (a)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` ; corrections des gabarits proposées par T-129, à trancher par l'auteur (J92 ⚑ (c)) : moins de projections dans le prompt, sens de `priority`, malade délibérant dans les soins ; critère : la fidélité de lecture, non l'accord avec le témoin |
 | T-123 | 2 | Ordonnancement par lots dans `model/` |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise ; retours de T-129 (section 6) |
 | T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |
 
-**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129 (exécuté, J92), puis T-120 (suivant). Les décisions J92 ⚑ (a) et (c) sont à prendre avant T-121 et T-122. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).
+**Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129 (exécuté, J92), puis T-120 (fait, J93). Les décisions J92 ⚑ (a) et (c) sont à prendre avant T-121 et T-122. T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).

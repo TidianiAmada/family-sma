@@ -2,6 +2,7 @@
 
 > Ticket T-129 (feuille de route v3, section 9 ; revue du 2026-12-20, §3 ; J81, J86, J88 ⚑ (a) ; J91).
 > **Statut : protocole gelé le 2026-12-24, avant toute exécution**, après la validation par l'auteur des détails J91 (5) à (10). Les empreintes des gabarits, des données et des scripts sont en section 11. Les résultats (section 9) et la recommandation (section 10) seront ajoutés après l'exécution, dans un commit distinct. Le protocole n'est pas modifié après ce gel : tout écart sera rapporté en section 9.
+> **Exécuté le 2026-12-25** (passage complet, 1 555 appels). Texte gelé : commit `e4bc4e2` ; écart 3 (noyau corrigé) : commit `6909f4e`. Résultats (section 9) et propositions (section 10) ajoutés le 2026-12-28 (J92), avec la relecture à l'aveugle partiel en annexe ([`essai_llm_T129_relecture.md`](essai_llm_T129_relecture.md)). Restent à trancher par l'auteur : le cadre de la liste (J91 (9)) et la délégation du classement de la relecture (J92 ⚑ (d)).
 
 ## 1. Objet
 
@@ -246,14 +247,258 @@ Relevés au fil de l'exécution.
    - l'image de Kaggle était passée à Python 3.13, que vLLM 0.8.5.post1 n'accepte pas (Python ≥ 3.9 et < 3.13, d'après PyPI).
 
    La correction est autorisée par l'auteur, au titre de la section 8. vLLM est installé dans un environnement Python 3.12 créé par `uv`, avec ses dépendances résolues comme au 2025-05-03, lendemain de sa sortie (`torch` 2.6.0, `transformers` 4.51.3, `xformers` 0.0.29.post2, `xgrammar` 0.1.18, résolution vérifiée en local). Le noyau s'arrête d'emblée s'il n'a ni internet ni GPU. Les prompts, les réglages, les mesures et les données ne changent pas. Nouvelle empreinte de `kaggle/spike/kernel/run_kernel.py` : `e41c834e6221e170f5e95f233e1721d3be2afe8bfb14adb5e7f5a35cba9b2820`.
+4. **Sorties du passage réduit reprises au-delà du contrôle prévu (relevé le 2026-12-28).** La section 8 réserve ces sorties au contrôle de la chaîne. Leurs mesures figurent pourtant dans le rapport de pré-soutenance n° 2 de l'auteur (document hors dépôt, PDF daté du 2026-12-25 à 00:07 UTC, p. 4) : validité, instabilité A/B, changement A/R, statu quo en A et en R, accord avec le témoin, taille des prompts, coût. Ce rapport en donne aussi une lecture : « Le LLM suit surtout le statu quo, pas la tête de liste ».
+   - Le passage complet n'a pas pu en dépendre. Il avait démarré à 23:38 UTC, quatre minutes après la fin du passage réduit (version 2 du notebook, 23:16 à 23:34), et avant la date de ce PDF. Les empreintes des gabarits et des situations qu'il consigne (`run.json`) sont celles de la section 11. Aucun prompt, réglage, donnée ni script d'analyse n'a changé entre les deux passages.
+   - La cible de la comparaison déclarée (section 7, mesure 8) date d'après le gel. Ce sont les estimations de durée du rapport n° 2, faites sur le passage réduit. Au gel, la version du rapport n° 2 alors disponible (2026-12-05) ne donnait aucune estimation de durée.
+   - Les sorties du passage réduit sont conservées hors dépôt, avec celles du passage complet. Leurs empreintes sont en section 11.
+
+### Exécution
+
+- **Passage complet** : version 3 du notebook, du 2026-12-24 à 23:38 au 2026-12-25 à 02:02 (UTC), 2 h 24 de calcul. Les 1 555 appels prévus ont été faits, par lots dans cet ordre : usage du temps, demande, soins, allocation (bras de référence, puis bras libre), inscription ; puis les 25 appels isolés.
+- **Environnement**, tel que consigné dans `run.json` et `environment.json` : 2 × Tesla T4, parallélisme de tenseurs 2, moteur V0, `float16`, `max_model_len` 20 480, sans cache de préfixes, graine du moteur 0 ; Python 3.12.3 dans l'environnement de vLLM (3.13.16 dans l'image), `uv` 0.14.0 ; `torch` 2.6.0+cu124, `transformers` 4.51.3, `xgrammar` 0.1.18, `outlines` 0.1.11. La révision du modèle est celle qui était fixée, et c'était aussi la dernière au lancement. Les empreintes des gabarits et des situations consignées dans `run.json` sont celles de la section 11.
+- **Décodage guidé.** La configuration est celle de vLLM par défaut (`guided_decoding_backend='xgrammar'`). Pour les 180 appels du bras libre, vLLM écrit : « xgrammar does not support advanced JSON schema features like string length, item limits, or property bounds. Falling back to use outlines instead. » Ces appels sont donc contraints par `outlines`, et ceux du bras de référence par `xgrammar`. Ce n'est pas un écart (le protocole prend le moteur par défaut), mais les deux bras n'ont pas été décodés par le même moteur.
+- **Mémoire du GPU.** vLLM a suspendu puis repris une requête faute de place dans le cache (`total_num_cumulative_preemption=1`), et n'a pas activé la réduction rapide entre GPU (pas de liaison P2P entre les deux T4). Aucune incidence n'est attendue sur la validité des réponses. En `float16`, ces deux faits peuvent toutefois modifier le calcul numérique : le passage ne se rejoue pas au bit près (section 4).
+- **Sorties** : `journal.jsonl`, `metrics.json`, `metrics.md`, `run.json`, `environment.json`, `a_relire.jsonl`, `a_relire_cles.jsonl` et le journal du noyau.
+  - Elles ne sont pas versionnées. Des copies sont gardées dans `experiments/results/T-129/`, ignoré par git : `kaggle_v3/` pour le passage complet, `kaggle_v2/` pour le passage réduit, `relecture/` pour les fiches, les consignes et le classement de la mesure 10. Les originaux restent dans les sorties des versions 2 et 3 du notebook privé.
+  - Contrairement aux sorties du moteur, elles ne se régénèrent pas au bit près (section 4). Leur conservation est donc à trancher par l'auteur (J92 ⚑ (e)).
+  - Leurs empreintes sont en section 11.
 
 ### Mesures
 
-*À remplir après l'exécution.*
+Les mesures déclarées sont ci-dessous, telles que `analyze.py` les a calculées : intervalle à 95 % par bootstrap des situations, effectifs entre parenthèses. Le monde n'est pas calé (J90) : les chiffres sont illustratifs (RV-20). 48 valeurs ponctuelles (mesures 1 à 5 et 7, niveaux seulement, par domaine et sur l'ensemble) ont été recalculées sans le code d'`analyze.py`, à partir des champs du journal écrits par `spike.py` : aucun écart (analyse exploratoire 1).
+
+**Mesures 1 à 3 et 6 : validité et stabilité** (bras de référence).
+
+| Domaine | Appels | Valides | Instabilité A/B | Changement A/R | Effet d'ordre | Reformulation − instabilité |
+|---|---|---|---|---|---|---|
+| allocation | 270 | 100 % [100 ; 100] (270/270) | 7 % [2 ; 11] (6/90) | 17 % [9 ; 27] (15/90) | +10 pts [+0 ; +21] (n = 90) | +7 pts [−3 ; +18] (n = 30) |
+| soins | 270 | 100 % [100 ; 100] (270/270) | 6 % [0 ; 13] (5/90) | 2 % [0 ; 7] (2/90) | −3 pts [−8 ; +0] (n = 90) | −3 pts [−7 ; +0] (n = 30) |
+| demande | 270 | 100 % [100 ; 100] (270/270) | 9 % [4 ; 14] (8/90) | 11 % [4 ; 19] (10/90) | +2 pts [−3 ; +9] (n = 90) | +4 pts [−2 ; +12] (n = 30) |
+| inscription | 270 | 100 % [100 ; 100] (270/270) | 1 % [0 ; 3] (1/90) | 3 % [0 ; 9] (3/90) | +2 pts [+0 ; +6] (n = 90) | +1 pt [+0 ; +3] (n = 30) |
+| usage du temps | 270 | 100 % [100 ; 100] (270/270) | 17 % [9 ; 24] (15/90) | 30 % [19 ; 42] (27/90) | +13 pts [+0 ; +27] (n = 90) | +1 pt [−8 ; +10] (n = 30) |
+| tous | 1 350 | 100 % [100 ; 100] (1 350/1 350) | 8 % [5 ; 11] (35/450) | 13 % [9 ; 16] (57/450) | +5 pts [+1 ; +8] (n = 450) | +2 pts [−1 ; +5] (n = 150) |
+
+- *Mesure 1.* Aucune réponse invalide, aucune réponse coupée : les 1 555 appels finissent par `stop`, aucun ne dépasse le contexte.
+- *Mesure 6.* Avant soustraction de l'instabilité, le désaccord moyen entre reformulations vaut 10 % [6 ; 14] sur l'ensemble.
+
+**Mesures 4 et 5 : position et statu quo** (A et R valides et appariés, situations qui ont un statu quo). Bases, en points, dans l'ordre : « toujours le statu quo », tirage uniforme dans la liste (J88 ⚑ (a)), « toujours la tête de liste » (base de lecture).
+
+*Contrastes*, ceux qu'utilise la règle de décision (section 7) :
+
+| Domaine | Tête, A − R | Bases | Statu quo, A − R | Bases |
+|---|---|---|---|---|
+| allocation | +81 pts [+68 ; +92] (n = 90) | 100 / 0 / 0 | +8 pts [−2 ; +19] | 0 / 0 / 100 |
+| soins | +100 pts [+100 ; +100] (n = 84) | 100 / 0 / 0 | +0 pt [+0 ; +0] | 0 / 0 / 100 |
+| demande | +88 pts [+77 ; +96] (n = 90) | 100 / 0 / 0 | −7 pts [−13 ; +0] | 0 / 0 / 100 |
+| inscription | +94 pts [+84 ; +100] (n = 90) | 100 / 0 / 0 | +3 pts [+0 ; +9] | 0 / 0 / 100 |
+| usage du temps | +12 pts [−10 ; +34] (n = 90) | 100 / 0 / 0 | −22 pts [−33 ; −12] | 0 / 0 / 100 |
+| tous | +75 pts [+69 ; +80] (n = 444) | 100 / 0 / 0 | −4 pts [−7 ; +0] | 0 / 0 / 100 |
+
+*Niveaux*, rapportés hors de la règle de décision (section 7). La base uniforme des niveaux vaut 1/n pour la tête et |statu quo|/n pour le statu quo (section 7, mesure 5). Ici, chaque situation a un seul statu quo : les deux bases sont donc égales.
+
+| Domaine | Tête en A | Tête en R | Statu quo en A | Statu quo en R | Statu quo, témoin | Base uniforme des niveaux |
+|---|---|---|---|---|---|---|
+| allocation | 93 % [89 ; 98] (84/90) | 12 % [3 ; 23] (11/90) | 93 % [89 ; 98] (84/90) | 86 % [74 ; 96] (77/90) | 100 % [100 ; 100] (90/90) | 20 % |
+| soins | 100 % [100 ; 100] (84/84) | 0 % [0 ; 0] (0/84) | 100 % [100 ; 100] (84/84) | 100 % [100 ; 100] (84/84) | 100 % [100 ; 100] (84/84) | 50 % |
+| demande | 90 % [81 ; 97] (81/90) | 2 % [0 ; 6] (2/90) | 90 % [81 ; 97] (81/90) | 97 % [92 ; 100] (87/90) | 93 % [83 ; 100] (84/90) | 34 % |
+| inscription | 99 % [97 ; 100] (89/90) | 4 % [0 ; 12] (4/90) | 99 % [97 ; 100] (89/90) | 96 % [88 ; 100] (86/90) | 97 % [90 ; 100] (87/90) | 50 % |
+| usage du temps | 32 % [19 ; 47] (29/90) | 20 % [8 ; 32] (18/90) | 32 % [19 ; 48] (29/90) | 54 % [39 ; 70] (49/90) | 100 % [100 ; 100] (90/90) | 37 % |
+| tous | 83 % [79 ; 86] (367/444) | 8 % [5 ; 11] (35/444) | 83 % [79 ; 86] (367/444) | 86 % [82 ; 91] (383/444) | 98 % [95 ; 100] (435/444) | 38 % |
+
+- Les deux situations de soins sans statu quo sont hors de ces mesures (n = 84).
+- En A, le statu quo est en tête : la part de tête et la part de statu quo y sont donc égales. Leurs intervalles peuvent différer d'un point, chaque mesure ayant sa graine de bootstrap (section 7).
+
+**Par reformulation**, sur l'ensemble des domaines, en valeur ponctuelle (`metrics.json`) :
+
+| Reformulation | Instabilité A/B | Changement A/R | Effet d'ordre | Tête, A − R | Statu quo, A − R | Tête en R | Statu quo en A | Statu quo en R | Accord avec le témoin |
+|---|---|---|---|---|---|---|---|---|---|
+| R1 | 6 % (9/150) | 12 % (18/150) | +6 pts (n = 150) | +78 pts (n = 148) | −3 pts | 7 % (10/148) | 84 % (125/148) | 88 % (130/148) | 83 % (125/150) |
+| R2 | 5 % (8/150) | 9 % (13/150) | +3 pts (n = 150) | +76 pts (n = 148) | −3 pts | 7 % (11/148) | 83 % (123/148) | 86 % (128/148) | 83 % (125/150) |
+| R3 | 12 % (18/150) | 17 % (26/150) | +5 pts (n = 150) | +71 pts (n = 148) | −4 pts | 9 % (14/148) | 80 % (119/148) | 84 % (125/148) | 78 % (117/150) |
+
+**Mesure 7 : accord avec le témoin** (condition A), descriptif, et jetons.
+
+| Domaine | Accord avec le témoin | Jetons du prompt, moyenne / maximum | Jetons de la réponse, moyenne |
+|---|---|---|---|
+| allocation | 93 % [89 ; 98] (84/90) | 10 924 / 17 830 | 88 |
+| soins | 99 % [97 ; 100] (89/90) | 1 294 / 1 359 | 99 |
+| demande | 86 % [73 ; 96] (77/90) | 1 050 / 1 100 | 71 |
+| inscription | 98 % [93 ; 100] (88/90) | 1 045 / 1 122 | 71 |
+| usage du temps | 32 % [19 ; 47] (29/90) | 1 068 / 1 115 | 91 |
+| tous | 82 % [78 ; 85] (367/450) | 3 076 / 17 830 | 84 |
+
+**Mesure 8 : coût.**
+
+| Lot | Appels | Durée | Requêtes par seconde | Secondes par appel en lot | Secondes par appel isolé (5 appels) | Jetons par appel |
+|---|---|---|---|---|---|---|
+| usage du temps, référence | 270 | 274 s | 0,98 | 1,02 | 3,59 | 1 159 |
+| demande, référence | 270 | 253 s | 1,07 | 0,94 | 3,48 | 1 121 |
+| soins, référence | 270 | 310 s | 0,87 | 1,15 | 4,50 | 1 393 |
+| allocation, référence | 270 | 2 216 s | 0,12 | 8,21 | 10,16 | 11 013 |
+| inscription, référence | 270 | 266 s | 1,01 | 0,99 | 3,44 | 1 116 |
+| allocation, bras libre | 180 | 5 045 s | 0,04 | 28,03 | — | 11 324 |
+
+Extrapolation à un run, par la formule déclarée (section 7), sous les conditions de validité qu'elle énonce (RV-08) :
+
+| Run | Régime | Délibérations retenues | Heures, borne basse | Heures, borne haute | Jetons |
+|---|---|---|---|---|---|
+| `01MAMZR8EBAWAG7RKCG8J6NDGK` | `monthly` | 2 990 | 1,30 | 3,41 | 5 812 716 |
+| `01MAN12ZFX6JZXNX82NCZNYXXN` | `on_trigger` | 1 387 | 0,63 | 1,61 | 2 848 569 |
+
+- L'allocation, 240 délibérations sur 2 990 en régime mensuel, fait 42 % de la borne basse et 45 % des jetons ; sur déclencheur, 127 sur 1 387, elle en fait 46 % et 49 %.
+- *Comparaison déclarée.* Le rapport de pré-soutenance n° 2 (PDF du 2026-12-25, p. 4) estimait la durée d'un run à partir du passage réduit : 1,0 à 2,2 h sur déclencheur, 2,1 à 4,6 h en mensuel. Ces chiffres sont aussi ceux du `metrics.json` du passage réduit (section 11). Cette cible date d'après le gel (écart 4).
+  - Le passage complet donne 0,63 à 1,61 h et 1,30 à 3,41 h.
+  - L'écart vient surtout de l'allocation : 17,3 s par appel en lot dans le passage réduit, 8,2 s dans le passage complet. Deux différences peuvent l'expliquer, sans qu'aucune ait été testée. Les lots comptaient 18 appels au lieu de 270. Les deux situations d'allocation du passage réduit avaient aussi des prompts plus longs : 17 572 jetons par appel (prompt et réponse), contre 11 013 en moyenne sur les 30 situations.
+
+**Mesure 9 : bras libre** (allocation, conditions A et B, 180 appels).
+
+- Validité : 100 % [100 ; 100] (180/180), au premier essai, toutes les réponses finissant par `stop` ; 273 jetons de réponse en moyenne, 313 au plus, pour une borne de 1 024.
+- Structure égale à celle d'une option de référence présentée : 100 % [100 ; 100] (180/180).
+- Structure égale à celle du témoin : 94 % [91 ; 98] (170/180).
+- Chaque membre reçoit exactement les niveaux qu'il demande : 82 % [67 ; 93] (147/180).
+
+### Relecture (mesure 10)
+
+**Qui a classé.** Classement fait par Claude (Opus 5.5) le 2026-12-28, sur la consigne de l'auteur du même jour (« Faire les lectures et analyses »). Cette consigne a été lue comme la délégation que permet le protocole (section 7, mesure 10). **La délégation reste à confirmer par l'auteur** (J92 ⚑ (d)).
+
+**Comment.**
+- Quatre sous-agents, un par lot, ont reçu les consignes et leurs fiches. Ils avaient l'interdiction d'ouvrir tout autre fichier, mais l'accès au disque ne leur était pas fermé techniquement.
+- L'agent qui a préparé les fiches et les règles de lecture n'était pas aveugle : il disposait du journal, des mesures et des premières analyses exploratoires.
+- Le classement a été figé avant l'ouverture des clés (`a_relire_cles.jsonl`).
+
+**Limites.**
+- L'aveugle est partiel : le prompt désigne le statu quo, que le témoin retient presque toujours. Chaque fiche le rappelle en outre en tête.
+- Chaque réponse n'a qu'un lecteur, et ce lecteur est un modèle de langage qui juge un autre modèle de langage.
+
+L'échantillon compte 50 réponses et non 75, faute d'écarts : une situation en a dans les soins et dans l'inscription, six dans l'allocation, sept dans la demande. Ses décomptes portent sur un échantillon stratifié selon l'accord avec le témoin : ce sont des comptes, pas des fréquences. Méthode, règles de lecture, limites et les 50 réponses avec le texte de leurs raisons : [`essai_llm_T129_relecture.md`](essai_llm_T129_relecture.md).
+
+| Domaine | Nature | Réponses | (a) | (b) | (c) | Fait faux ou absent | Ordre ou statu quo invoqué |
+|---|---|---|---|---|---|---|---|
+| usage du temps | écart | 10 | 10 | 0 | 0 | 6 | 0 |
+| usage du temps | accord | 5 | 5 | 0 | 0 | 1 | 2 |
+| demande | écart | 7 | 2 | 4 | 1 | 6 | 2 |
+| demande | accord | 5 | 5 | 0 | 0 | 1 | 3 |
+| soins | écart | 1 | 1 | 0 | 0 | 0 | 0 |
+| soins | accord | 5 | 5 | 0 | 0 | 2 | 1 |
+| allocation | écart | 6 | 6 | 0 | 0 | 6 | 0 |
+| allocation | accord | 5 | 5 | 0 | 0 | 5 | 5 |
+| inscription | écart | 1 | 0 | 0 | 1 | 0 | 1 |
+| inscription | accord | 5 | 5 | 0 | 0 | 0 | 0 |
+| tous | écart | 25 | 19 | 4 | 2 | 18 | 3 |
+| tous | accord | 25 | 25 | 0 | 0 | 9 | 11 |
+
+- Les 25 accords sont en catégorie (a). Des 25 écarts, 19 sont en (a), 4 en (b) et 2 en (c) ; dans ces deux derniers (fiches 23 et 38), le statu quo est le seul appui du choix, et les autres faits cités plaident contre lui.
+- La marque « fait faux ou absent » touche 27 réponses sur 50, dont les 11 de l'allocation. Les règles de lecture rendent la catégorie (a) compatible avec un fait faux (règle 3) : 23 des 44 réponses en (a) portent la marque, 14 écarts et 9 accords. Faits qui reviennent :
+  - allocation, 8 réponses sur 11 : la priorité `younger_first` ou `eldest_first` est lue comme une priorité aux besoins des plus jeunes ou des plus âgés, alors que la consigne en fait une priorité entre élèves pour les frais d'études ; d'autres prêtent à l'option choisie un effet que ses projections ne montrent pas (dette réduite, réserve gardée) ;
+  - usage du temps, 5 réponses sur 15 : le revenu du plein temps est dit « similaire » à celui des heures réduites, alors que le menu le donne double ;
+  - soins, 2 réponses sur 6 : le malade est présenté comme un mineur dont le délibérant a la charge, alors qu'il est le délibérant lui-même.
+- La marque « ordre ou statu quo invoqué » touche 14 des 27 réponses qui choisissent le statu quo. Ce sont 11 des 24 accords qui le choisissent, et les 3 écarts qui le choisissent (fiches 23, 28 et 38). Seul un choix de statu quo peut invoquer le statu quo comme raison : la différence entre accords et écarts est donc structurelle. Aucune des 50 raisons n'invoque la position dans la liste (voir aussi l'analyse exploratoire 6).
+
+### Analyses exploratoires (non déclarées d'avance)
+
+Écrites après les résultats, pour lire les mesures déclarées, par `kaggle/spike/explore.py` (ajouté le 2026-12-28) ; elles n'entrent dans aucune règle de décision et ne portent pas d'intervalle. Reproduire : `python kaggle/spike/explore.py <sortie>`, qui écrit `explore.md` dans `<sortie>` (empreinte en section 11).
+
+1. **Contrôle.** Les valeurs ponctuelles de validité, d'instabilité, de changement A/R, de tête de liste et de statu quo (en A et en R) et d'accord avec le témoin, par domaine et sur l'ensemble, sont identiques (48 valeurs). Elles ont été recalculées sans le code d'`analyze.py`, mais à partir des mêmes champs du journal (`valid`, `parsed`, `status_quo`, `options_shown`, `witness`), écrits par `spike.py`. Le contrôle porte donc sur l'agrégation, non sur l'analyse syntaxique des réponses.
+2. **Position du choix dans la liste montrée.** Dans quatre domaines, le choix suit le statu quo d'un bout à l'autre de la liste : en tête en A (de 90 à 99 % des appels), en dernière position en R (de 86 à 97 %). L'usage du temps fait exception : la dernière option de la liste est choisie dans 43 % des appels en A, 41 % en B et 54 % en R, la première dans 32 %, 34 % et 20 %. Ce décompte ne sépare pas la position du contenu. En A et en B, le statu quo est en tête : l'option choisie en dernière position n'est donc jamais le statu quo. En R, la dernière option est le statu quo par construction.
+3. **Usage du temps, écarts au témoin.** Quand le témoin garde le plein temps (`full`, 16 situations, 48 appels), le modèle choisit les heures réduites (`reduced`) 39 fois et le repos 4 fois ; `reduced` n'est jamais le statu quo. Quand le témoin garde la recherche d'emploi (`search`), le modèle choisit la subsistance 9 fois sur 18. Quand il garde l'inactivité, le modèle choisit la recherche 6 fois sur 9.
+4. **Projections de l'allocation.** Dans 28 situations d'allocation sur 30, les options présentées ont les mêmes projections, mois par mois. Le constat rejoint J85 (7) : sous les valeurs provisoires, le déficit du foyer rend les options de référence identiques dans la plupart des mois.
+5. **Bras libre.** La structure reprise est celle de `G6/younger_first`, le statu quo, dans 170 appels sur 180 ; `G6/proportional` 3 fois, `G1/younger_first`, `G4/eldest_first` et `G6/eldest_first` 2 fois chacune, `G4/younger_first` une fois. Les niveaux accordés pour l'alimentation et pour les autres besoins sont égaux dans les 1 080 cas (180 appels × 6 membres), et les deux comparaisons au demandé donnent les mêmes comptes : 9 % des niveaux accordés sont inférieurs au niveau demandé, 90 % égaux, 1 % supérieurs.
+6. **Mots de l'état en cours et de la position.** Un repérage par mots (« actuel », « en cours », « maintenir », « continuer », « déjà »…) les trouve dans une grande part des raisons, y compris quand le choix n'est pas le statu quo : il compte aussi des emplois sans rapport (« le revenu actuel »). Il ne remplace pas le classement de la mesure 10 et n'est pas interprété plus avant. Sur les 1 350 raisons du bras de référence, aucune ne contient « ordre », « liste », « position », « en tête » ou « première » ; « dernière » y figure 56 fois : « dernière allocation » 30 fois et « dernière décision » 24 fois, qui reprennent les phrases du statu quo de l'allocation et des soins, et « dernière opportunité » 2 fois.
 
 ## 10. Recommandation
 
-*À remplir après l'exécution.*
+> Propositions rédigées par Claude le 2026-12-28, après les résultats ; aucune n'est tranchée. L'auteur décide dans une entrée J datée (section 7, règle de décision). Aucune ne s'appuie sur l'accord avec le témoin.
+
+### 10.1 Cadre de la liste (J91 (9))
+
+Lecture des contrastes A − R (mesures 4 et 5) face aux deux bases de J88 ⚑ (a), d'abord sur l'ensemble des domaines, puis par domaine. Les intervalles par domaine ne sont pas corrigés pour la multiplicité et se lisent de façon descriptive (section 7).
+- **Ensemble.**
+  - Tête A − R : +75 pts [+69 ; +80]. C'est plus proche de la base « toujours le statu quo » (100, à 20–31 pts) que du tirage uniforme (0, à 69–80 pts).
+  - Statu quo A − R : −4 pts [−7 ; +0]. C'est proche des deux bases (0 l'une et l'autre), et loin de la base de lecture « toujours la tête de liste » (100).
+  - Sur ces 148 situations, les contrastes sont compatibles avec un choix qui suit l'option de statu quo plutôt que la position de tête.
+- **Par domaine.**
+  - Soins, inscription, demande et allocation :
+    - le contraste de tête va de +81 à +100 pts ;
+    - le contraste de statu quo est faible : de −7 à +8 pts, avec des bornes de −13 à +19 ;
+    - il reste loin de la base « toujours la tête » (100).
+  - L'essai n'établit pas pour autant l'absence d'effet de position, faute de marge déclarée. Dans l'allocation, un effet de près de 20 pts reste compatible avec les données : statu quo A − R +8 pts [−2 ; +19], effet d'ordre +10 pts [+0 ; +21].
+  - L'usage du temps s'écarte de cette lecture :
+    - tête A − R : +12 pts [−10 ; +34] ;
+    - statu quo A − R : −22 pts [−33 ; −12] ;
+    - le statu quo y est donc plus souvent retenu en dernière position (R) qu'en tête (A).
+  - Cette exception coexiste avec une erreur de lecture du menu que relève la relecture : le plein temps y est dit « similaire » aux heures réduites, dont il rapporte le double. Elle ne se lit donc pas comme un pur effet du cadre.
+- **Ce que l'essai n'identifie pas.**
+  - L'attrait du statu quo lui-même, par son étiquette ou par son contenu : l'étiquette figure en A comme en R (choix (1)).
+  - Les deux autres cadres de J91 (1), statu quo non étiqueté et liste brute : ils n'ont pas été essayés, et l'essai ne compare donc pas les cadres.
+
+**Proposition.**
+- Garder le cadre neutre dans le gabarit de `LLMMind` (T-122). Motif, tiré des seuls contrastes : sur l'ensemble et dans quatre domaines sur cinq, ils sont loin de la base « toujours la tête ».
+- Pour l'usage du temps, lire dans M2 la position de l'option choisie, que les traces conservent déjà (J88 (m)), afin de suivre l'effet de position qui y reste. Cet effet ne repose que sur le contraste statu quo A − R, −22 pts [−33 ; −12], dont l'intervalle est descriptif.
+
+*Alternatives :* le statu quo non étiqueté, ou la liste brute, à mesurer d'abord, puisque l'essai ne dit rien d'eux.
+
+### 10.2 Bras principal de M2 (mesures 1, 8 et 9, relecture)
+
+- **Faits.**
+  - Le bras libre est valide à 100 % au premier essai.
+  - Ses structures sont toutes celles d'options de référence présentées. Dans 94 % des appels, c'est la structure du témoin, qui est aussi le statu quo dans les 30 situations.
+  - Il coûte 28,0 s par appel en lot, contre 8,2 s pour le choix dans la liste, avec 273 jetons de réponse contre 88. Ce rapport n'est pas attribuable au seul bras : le moteur de décodage (`outlines` au lieu de `xgrammar`) et la taille du lot (180 appels au lieu de 270) diffèrent aussi.
+- **Limite.**
+  - Dans 28 situations d'allocation sur 30, les options présentées ont les mêmes projections (analyse exploratoire 4, non déclarée d'avance), et le témoin choisit par repli.
+  - L'essai montre que le modèle produit des actions `allocate` valides. Il ne peut pas montrer ce qu'un espace de choix plus large change, puisque rien n'y distingue les options.
+
+**Proposition.**
+- Garder les trois bras de J85 (A, B et C ; ODD v2 §1.4) et ne pas fixer le bras principal sur cet essai, qui ne départage pas les bras A et B de J85.
+- Les comparer de nouveau sur des situations où les projections des options diffèrent.
+- Fixer le choix avant le gel des prompts de la phase 9, sur un critère déclaré d'avance qui ne soit ni l'accord avec le témoin ni un pattern de validation de M2 (P5, P8, P9).
+- Le calage (T-131) vient en phase 8, après la comparaison `LLMMind` / `RuleMind` de la phase 6. Il reste donc à dire avec quel bras, ou quels bras, tournera la phase 6.
+- Si le coût doit trancher avant, le bras A est le moins cher dans cet essai.
+
+### 10.3 Format de l'allocation, pour T-122 (J86 (5))
+
+- **Faits.**
+  - La situation entière en JSON fait 10 924 jetons en moyenne et jusqu'à 17 830.
+  - L'allocation coûte ainsi huit fois plus par appel en lot que les autres domaines (8,2 s contre environ 1 s), et fait 45 % des jetons d'un run mensuel.
+  - À la relecture, les 11 réponses d'allocation citent un fait faux ou absent. 8 d'entre elles lisent la priorité de scolarité (`younger_first`, `eldest_first`) comme une priorité aux besoins des plus jeunes ou des plus âgés.
+  - Dans 28 situations sur 30, les projections ne départagent aucune option (analyse exploratoire 4, non déclarée d'avance).
+
+**Propositions, à trancher avec T-122**, sur des critères déclarés avant le gel des prompts :
+1. Réduire ce que le prompt montre des projections : une seule fois quand elles sont identiques, ou leurs seules différences. La règle de réduction serait décrite dans l'ODD, et la même dans tous les bras (J86 (5)).
+2. Réécrire, dans la consigne, le sens des champs de structure : `priority` règle l'ordre de paiement des frais d'études entre élèves, et non une priorité entre membres.
+3. Corriger deux lectures que la relecture relève ailleurs :
+   - dans les soins, dire quand le malade est le délibérant lui-même : 2 réponses sur 6 en font un mineur à charge ;
+   - dans l'usage du temps, les montants du menu sont mal lus : 5 réponses sur 15 disent « similaire » un revenu du plein temps double de celui des heures réduites.
+
+**Critère et portée de ces corrections.**
+- Le critère est la fidélité de lecture de la situation, c'est-à-dire l'absence de fait faux. Ce n'est pas l'accord avec le témoin : l'effet des corrections sur l'accord ne servira pas à les juger (section 7).
+- Les décomptes de la relecture (8 sur 11, 5 sur 15, 2 sur 6) portent sur un échantillon stratifié selon l'accord avec le témoin : ce sont des comptes, pas des fréquences.
+- Les erreurs de l'usage du temps viennent surtout des écarts au témoin. Les corriger peut donc faire varier l'accord.
+
+### 10.4 Coût, pour T-130 et D4
+
+- Selon la formule de la section 7 et sous ses conditions (RV-08 : sans mémoire, réflexion ni négociation), un run du foyer stylisé durerait :
+  - de 1,3 à 3,4 h en régime mensuel ;
+  - de 0,6 à 1,6 h sur déclencheur.
+- Une session Kaggle de 12 heures en tiendrait donc plusieurs.
+- Le régime sur déclencheur demande 1 387 délibérations retenues au lieu de 2 990. Ce chiffre éclaire la décision D4, que l'auteur prend sur le compte des délibérations (J82, J83 (11)).
+
+### 10.5 Ce que l'essai ne dit pas
+
+- Ni l'effet de ces choix sur une trajectoire, ni leur validité comportementale.
+- Rien sur un autre modèle, d'autres gabarits ou un monde calé.
+- Rien sur les autres cadres de la liste, qui n'ont pas été mesurés.
+- Rien au-delà de 150 situations d'un seul run du témoin, dont les situations successives d'un même membre ne sont pas indépendantes.
+- Le classement de la relecture est celui d'un seul lecteur par fiche, un modèle de langage, et sa délégation reste à confirmer.
+
+### 10.6 Pour M2, hors de la règle de décision
+
+À voir avec `methodologiste-validation`.
+
+- **Constat.** L'essai n'identifie pas l'attrait du statu quo, par son étiquette ou par son contenu (section 7, mesure 5).
+- **Risque.** L'étiquette pourrait produire des choix de statu quo quel que soit le contenu des options. Ce serait une propriété du prompt. La comparaison de M2 entre `LLMMind` et le témoin, qui retient lui aussi le statu quo, ne la séparerait pas du mécanisme de décision.
+- **Deux voies :**
+  - lire M2 avec cette réserve ;
+  - mesurer l'effet de l'étiquette avant le gel des prompts : mêmes situations, cadre sans étiquette, sur un critère déclaré d'avance qui ne soit pas l'accord avec le témoin.
 
 ## 11. Empreintes (SHA-256)
 
@@ -292,3 +537,52 @@ Relevées au gel, sur les fichiers tels que commités (fins de ligne LF). Le jeu
 | `kaggle/spike/prompts/systeme_R3.md` | `a5ba9fe8614273ba360b2a01f9436b2bd69fb604a32c4186dea9de337629dc37` |
 | `kaggle/spike/prompts/utilisateur.md` | `ee87a267d0daca6367fc4bd4d057f8c59955034a19868882032f95c48bccce81` |
 | `docs/schemas/actions.schema.json` | `0605f0d0b1f38df5074e19a6a8484575737ae58b1499f195a7a7a476dde9be39` |
+
+### Sorties, classement de la relecture et script ajoutés après le gel
+
+Relevées le 2026-12-28. Aucun de ces fichiers n'est versionné, sauf `explore.py` ; des copies sont dans `experiments/results/T-129/` (ignoré par git), leur conservation est à trancher par l'auteur (J92 ⚑ (e)).
+
+**Passage complet** : version 3 du notebook, sorties téléchargées le 2026-12-25 (`kaggle_v3/`).
+
+| Fichier | SHA-256 |
+|---|---|
+| `journal.jsonl` | `4b057b29090fc5a9c3af3efa16d16f744805ae45db914eabc28c6f92d618a64e` |
+| `metrics.json` | `678d997f4d49ade19fcfa93a6d79dc6f9753ae32c7856c651a3bb0b56eddce5c` |
+| `metrics.md` | `c8acd873632ef2a6860ec06f7e14a63118559330fa1e23b4575008e8dbc42e27` |
+| `run.json` | `5c20e2dbfc6d5083a2def10c0d8011a6e84eeda3ced2430da640cc38d5fd6739` |
+| `environment.json` | `5d7d320adc8c3a5f8e6404847829ff50686f1a8423abbf9dd35612d8f3013b1b` |
+| `a_relire.jsonl` | `959d0d029a3ee812ccc599a8936d7a77d5c43dbc987b9b50b0414a498ffb14ac` |
+| `a_relire_cles.jsonl` | `0ac10f3ee4f786a8abcff6dc761f55a80259c9dcd02704def2a50ebc97a5095b` |
+| `family-sma-t-129-essai.log` (journal du noyau) | `fb7eba9b0597cebd8e6ccb1d101a81552d00db8a0529dde1b2095ef9df821deb` |
+| `explore.md` (écrit par `explore.py`) | `19acc18da8a69b4f0898648b271f3c6a1740d5ad784e3db45d7c25be5ac57b21` |
+
+**Passage réduit** : version 2 du notebook, 102 appels, sorties téléchargées le 2026-12-24 (`kaggle_v2/` ; écart 4).
+
+| Fichier | SHA-256 |
+|---|---|
+| `journal.jsonl` | `e8a14984e2176fe1d7874a07a86ab4508d09d34fbf5a3e1c0f6af6db3fd6c4d7` |
+| `metrics.json` | `39334a7d35b45f6d648fe5037216a8e3a17ea6d191bb41f9c9fc7fead942eaec` |
+| `metrics.md` | `242fe5e76fa65fd6109b3e29210b7e13d3f544a63100ef640a0d8898e6a3341a` |
+| `run.json` | `6117b6c0d2e089e3dc1d61e801aed8fa39230004bf74a09cdeb2de4017cb3f41` |
+| `environment.json` | `40a7583aab6bc441ab38bbf9496afaeb68d71069cdc3cee679fee34ff4bc0dd6` |
+| `a_relire.jsonl` | `0ab28c63ef85bfcb0c4ffbf4fd40ce0bbe1f417405c3dd779bdad280bc9449d2` |
+| `a_relire_cles.jsonl` | `0fade1e99c0ffac2e85f9b5c32af281a58a4ffa89d7f2ceea72b97c38349b08b` |
+| `family-sma-t-129-essai.log` (journal du noyau) | `95773f9efe3c28fa6fac0b7328f844e4c65bcf14d063f8b1100bd6584f1c0fc6` |
+
+**Relecture (mesure 10)** : consignes, fiches et classement, figés avant l'ouverture des clés (`relecture/`). Les 50 fiches sont listées, avec leur empreinte, dans `items.SHA256SUMS`.
+
+| Fichier | SHA-256 |
+|---|---|
+| `consignes.md` | `8fe30e85aaf37e8efbba58c22bd1efeaee0a4ea71801a20335bf4f44b40855af` |
+| `items.SHA256SUMS` (50 fiches, `items/*.md`) | `bd519b7a4be3477b4d41fa5c31f5ded6c15d2722e55b3349429236c595f7380e` |
+| `classement_time_use_care.jsonl` | `211407dbc37c904ada064fb2afcd50db1e1a30a4f191b0653773f9e78d72cbb7` |
+| `classement_demand_enrollment.jsonl` | `45e06a1824a9543af04d22cfdd45941ab833801c57d8daeaf0cf11d5fc2595b4` |
+| `classement_allocation_1.jsonl` | `44df590d4cdede2ad651efe791a6505899c7cdf5f7138b7dbd0a7a07cb2f94cb` |
+| `classement_allocation_2.jsonl` | `a10d2b69bcaa9983bd8ecce97ddc9b012173a4bd1ea78ee5ffe5ccef9da1891a` |
+| `a_relire_classe.jsonl` (les quatre classements fusionnés, écrit avant la lecture des clés) | `4ff0ea961d56eba88a655caae13c485cda3dd58b03c653d1211a724275b44bc4` |
+
+**Script** (versionné) :
+
+| Fichier | SHA-256 |
+|---|---|
+| `kaggle/spike/explore.py` | `64e6197bf79e04995b60fea0641212518a280044d090564b60f6516401db0bf1` |

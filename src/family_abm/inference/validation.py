@@ -2,12 +2,14 @@
 T-122).
 
 La sortie est contrainte par un schéma JSON : un objet à deux clés, la raison puis le choix, l'une
-des options présentées, comme dans l'essai T-129. Le modèle de langage ne choisit qu'un
-identifiant d'option ; l'esprit en reprend l'action présentée, et aucun montant ne vient de lui
-(règle dure 4).
+des options présentées, comme dans l'essai T-129 ; pour la demande, trois clés, la raison puis un
+niveau par poste, chacun parmi les niveaux présentés (J99 (1)). Le modèle de langage ne choisit
+que des identifiants d'options ; l'esprit en reprend l'action présentée, et aucun montant ne
+vient de lui (règle dure 4).
 
 Une réponse est valide si elle est achevée (fin ``stop``), se lit en un objet JSON, porte
-exactement les deux clés, chacune une fois, une raison non vide et un choix pris dans la liste.
+exactement les clés demandées, chacune une fois, une raison non vide et des choix pris dans la
+liste.
 Sinon, une seule reprise : la conversation reprend avec la réponse invalide et un message qui
 nomme l'erreur, sous la graine de l'essai suivant (J98 (3)). Après le dernier essai, l'issue
 n'a pas de choix : ``LLMMind`` retombe alors sur le témoin (T-121). Une panne du serveur n'est
@@ -15,11 +17,10 @@ pas une sortie invalide : elle traverse la reprise et termine le run (J94 (3)).
 """
 
 import json
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from family_abm.config.inference import OutputPrompts, PromptTemplates
+from family_abm.config.inference import PromptTemplates
 from family_abm.core.errors import InferenceError
 from family_abm.core.types import OutputFault
 from family_abm.inference.client import InferenceClient
@@ -29,9 +30,10 @@ from family_abm.inference.prompts import Prompt, retry_messages
 
 @dataclass(frozen=True, slots=True)
 class Choice:
-    """Le choix lu dans une réponse valide, et sa raison."""
+    """Ce qu'on lit dans une réponse valide : une option par clé de choix, dans l'ordre des clés
+    (``Prompt.choice_keys``), et la raison."""
 
-    option: str
+    options: tuple[str, ...]
     reason: str
 
 
@@ -70,32 +72,31 @@ class Outcome:
         return self.attempts[-1].choice
 
 
-def output_schema(output: OutputPrompts, options: Sequence[str]) -> str:
-    """Schéma de la sortie contrainte, en JSON compact : la raison, puis le choix parmi les
+def output_schema(prompt: Prompt) -> str:
+    """Schéma de la sortie contrainte, en JSON compact : la raison, puis chaque choix parmi les
     options présentées, dans l'ordre montré. L'ordre des propriétés est celui de la génération
     sous décodage guidé (J98).
 
     Référence : ODD v2 SM18, bloc D (sortie, lecture et reprise)."""
+    choice = {"type": "string", "enum": list(prompt.options)}
     schema = {
         "type": "object",
         "properties": {
-            output.reason: {"type": "string"},
-            output.choice: {"type": "string", "enum": list(options)},
+            prompt.reason_key: {"type": "string"},
+            **dict.fromkeys(prompt.choice_keys, choice),
         },
-        "required": [output.reason, output.choice],
+        "required": [prompt.reason_key, *prompt.choice_keys],
         "additionalProperties": False,
     }
     return compact_json(schema)
 
 
-def read_choice(
-    response: LLMResponse, output: OutputPrompts, options: Sequence[str]
-) -> Choice | OutputFault:
+def read_choice(response: LLMResponse, prompt: Prompt) -> Choice | OutputFault:
     """Le choix d'une réponse, ou la première erreur trouvée, dans l'ordre : réponse inachevée
     (toute fin autre que ``stop`` : coupée à ``max_tokens``, filtrée, interrompue), pas un
-    objet JSON, clés (autres que les deux demandées, ou l'une en double), raison vide ou qui
-    n'est pas un texte, choix hors de la liste. Sous décodage guidé, seules les deux premières
-    peuvent arriver ; les autres gardent la lecture sûre sans lui.
+    objet JSON, clés (autres que celles demandées, ou l'une en double), raison vide ou qui
+    n'est pas un texte, un choix hors de la liste. Sous décodage guidé, seules les deux
+    premières peuvent arriver ; les autres gardent la lecture sûre sans lui.
 
     Référence : ODD v2 SM18, bloc D (sortie, lecture et reprise)."""
     if response.finish_reason != FINISH_STOP:
@@ -106,14 +107,18 @@ def read_choice(
         return OutputFault.NOT_JSON
     if not isinstance(content, _Object):
         return OutputFault.NOT_JSON
-    if content.repeated or content.keys() != {output.reason, output.choice}:
+    if content.repeated or content.keys() != {prompt.reason_key, *prompt.choice_keys}:
         return OutputFault.KEYS
-    reason, option = content[output.reason], content[output.choice]
+    reason = content[prompt.reason_key]
     if not isinstance(reason, str) or not reason.strip():
         return OutputFault.EMPTY_REASON
-    if not isinstance(option, str) or option not in options:
-        return OutputFault.NOT_IN_LIST
-    return Choice(option, reason)
+    chosen: list[str] = []
+    for key in prompt.choice_keys:
+        option = content[key]
+        if not isinstance(option, str) or option not in prompt.options:
+            return OutputFault.NOT_IN_LIST
+        chosen.append(option)
+    return Choice(tuple(chosen), reason)
 
 
 class _Object(dict[str, Any]):
@@ -138,7 +143,7 @@ async def choose(
     client
         Client d'inférence du run ; il donne le nombre d'essais.
     templates
-        Gabarits de ``config/prompts/`` : sortie demandée et messages de la reprise.
+        Gabarits de ``config/prompts/`` : messages de la reprise.
     prompt
         Messages de la délibération et options présentées.
     context
@@ -157,12 +162,12 @@ async def choose(
 
     Référence : ODD v2 SM18, bloc D ; J94 (3), J98 (3).
     """
-    schema = output_schema(templates.output, prompt.options)
+    schema = output_schema(prompt)
     messages = prompt.messages
     attempts: list[Attempt] = []
     for number in range(1, client.attempts + 1):
         response = await client.ask(replace(context, attempt=number), messages, schema)
-        reading = read_choice(response, templates.output, prompt.options)
+        reading = read_choice(response, prompt)
         attempts.append(Attempt(number, response, reading))
         if isinstance(reading, Choice):
             break

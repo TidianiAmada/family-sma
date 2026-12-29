@@ -6,14 +6,16 @@ Le modèle construit un collecteur par run et injecte sa méthode ``record`` dan
 vide et y joint les plans adoptés au pas, lus dans les plans en vigueur des foyers
 (``standing_plans``, ``adopted_at``) : seule trace des motifs d'une délibération. Le tout est
 remis à un observateur (``StepTraces``) ; sans observateur, rien n'est gardé, et rien ne
-s'accumule d'un pas à l'autre. ``tables_observer`` écrit ce que reçoit l'observateur dans les
+s'accumule d'un pas à l'autre. Les traces d'une sous-phase sont remises dans l'ordre de ses
+requêtes : avec ``LLMMind``, les délibérations lancées ensemble finissent dans l'ordre des
+réponses (J96 ⚑ (c), T-121). ``tables_observer`` écrit ce que reçoit l'observateur dans les
 tables ``mind_traces`` et ``plans`` (``io/parquet.py``) ; le rythme des blocs Parquet et la
 fermeture des tables restent à qui pilote le run (T-118).
 
 Seuls ``model/`` et ``io/`` lisent le collecteur (règle dure 7).
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from family_abm.agents.household import HouseholdAgent, PlanKey
@@ -34,6 +36,23 @@ class TraceCollector:
     def record(self, trace: MindTrace) -> None:
         """Le ``TraceSink`` injecté dans les esprits."""
         self._pending.append(trace)
+
+    def __len__(self) -> int:
+        """Nombre de traces en attente : la marque d'une résolution, pour ``order_since``."""
+        return len(self._pending)
+
+    def order_since(self, start: int, keys: Sequence[PlanKey]) -> None:
+        """Remet dans l'ordre des requêtes (``keys`` : décideur, domaine, membre concerné) les
+        traces inscrites depuis ``start``. Le tri est stable : le témoin, qui délibère dans
+        l'ordre des requêtes, garde son ordre ; une trace sans requête, qu'aucun esprit
+        n'inscrit (une trace par délibération, J76), reste après les autres (J96 ⚑ (c))."""
+        rank = {key: index for index, key in enumerate(keys)}
+        unknown = len(rank)
+
+        def place(trace: MindTrace) -> int:
+            return rank.get(PlanKey(trace.person_id, trace.domain, trace.member), unknown)
+
+        self._pending[start:] = sorted(self._pending[start:], key=place)
 
     def drain(self) -> tuple[MindTrace, ...]:
         """Les traces en attente, dans l'ordre d'inscription ; le collecteur est vidé."""

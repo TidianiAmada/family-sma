@@ -1,4 +1,5 @@
-"""Gabarits et prompts de ``LLMMind`` (ODD v2 SM18, bloc D ; J94, J95 (3), (4), J98 ; T-122).
+"""Gabarits et prompts de ``LLMMind`` (ODD v2 SM18, bloc D ; J94, J95 (3), (4), J98, J99 ;
+T-122, T-121).
 
 Critères d'acceptation :
 - les gabarits sont dans ``config/prompts/`` et validés à la lecture : emplacements exacts, un
@@ -6,13 +7,14 @@ Critères d'acceptation :
   écrit est refusé au chargement ;
 - deux messages : le rôle générique (J95 (3)), puis, dans l'ordre, la consigne du domaine et le
   sens des options dans l'ordre montré, la perception, la situation montrée, la liste au cadre
-  neutre suivie de la phrase du statu quo (J94 (1)), la consigne de sortie ;
+  neutre suivie de la phrase du statu quo (J94 (1)), la consigne de sortie : la raison puis le
+  choix, ou, pour la demande, la raison puis un niveau par poste (J99 (1)) ;
 - la situation montrée est le JSON canonique à deux changements près : projections regroupées
   pour l'allocation (J95 (4)), écart au revenu actuel pour l'usage du temps (J98 (4)) ;
 - la consigne des soins dit si le malade est le délibérant (J94 (2) (iii)) ; celle de
   l'allocation dit le sens de ``priority`` (J94 (2) (ii)) ;
-- la reprise ajoute la réponse invalide et un message qui nomme l'erreur et les clés demandées
-  (J98 (3)) ;
+- la reprise ajoute la réponse invalide et un message qui nomme l'erreur, sans clé ni
+  emplacement, le même pour tous les domaines (J98 (3), J99 (1)) ;
 - une situation illisible, une liste présentée vide, avec un doublon ou un statu quo hors de la
   liste, une allocation à structure libre (bras B et C, sans gabarit) sont refusées, avec le
   pas, le délibérant et le domaine ;
@@ -150,10 +152,30 @@ def test_an_option_without_meaning_is_refused(templates: PromptTemplates) -> Non
         build_prompt(templates, _situation("demand", ["norm", "max"], menu={}))
 
 
-def test_the_output_instruction_names_the_two_keys(templates: PromptTemplates) -> None:
-    user = _user(build_prompt(templates, _situation("demand", ["norm"], menu={})).messages)
+def test_the_output_instruction_asks_for_the_reason_then_the_choice(
+    templates: PromptTemplates,
+) -> None:
+    prompt = build_prompt(templates, _situation("enrollment", ["enroll", "not_enroll"], menu={}))
     output = templates.output
-    assert output.instruction.format(reason=output.reason, choice=output.choice) in user
+    assert output.instruction.format(reason=output.reason, choice=output.choice) in _user(
+        prompt.messages
+    )
+    assert (prompt.reason_key, prompt.choice_keys) == (output.reason, (output.choice,))
+
+
+def test_the_demand_asks_for_the_reason_then_one_level_per_item(
+    templates: PromptTemplates,
+) -> None:
+    """J99 (1) : un niveau pour l'alimentation et un pour les autres besoins."""
+    prompt = build_prompt(templates, _situation("demand", ["norm", "sub"], menu={}))
+    output, demand = templates.output, templates.output.demand
+    instruction = demand.instruction.format(
+        reason=output.reason, food=demand.food, other=demand.other
+    )
+    user = _user(prompt.messages)
+    assert instruction in user
+    assert output.instruction.format(reason=output.reason, choice=output.choice) not in user
+    assert (prompt.reason_key, prompt.choice_keys) == (output.reason, (demand.food, demand.other))
 
 
 # --- corrections des gabarits (J94 (2))
@@ -280,13 +302,19 @@ def test_the_retry_adds_the_invalid_answer_and_names_the_fault(templates: Prompt
     )
 
 
-def test_the_retry_names_the_keys_asked_for(templates: PromptTemplates) -> None:
-    prompt = build_prompt(templates, _situation("demand", ["norm"], menu={}))
-    correction = retry_messages(templates, prompt, '{"reason":"x"}', OutputFault.KEYS)[-1]
-    output = templates.output
-    assert f"`{output.reason}`" in correction.content
-    assert f"`{output.choice}`" in correction.content
-    assert "{" not in correction.content
+def test_the_retry_is_the_same_for_every_domain(templates: PromptTemplates) -> None:
+    """J99 (1) : le message de la reprise ne nomme aucune clé, et vaut pour la demande à trois
+    clés comme pour les autres domaines."""
+    demand = build_prompt(templates, _situation("demand", ["norm", "sub"], menu={}))
+    enrollment = build_prompt(templates, _situation("enrollment", ["enroll"], menu={}))
+    for fault in OutputFault:
+        corrections = {
+            retry_messages(templates, prompt, "{}", fault)[-1].content
+            for prompt in (demand, enrollment)
+        }
+        (correction,) = corrections
+        assert "{" not in correction
+        assert f"`{templates.output.reason}`" not in correction
 
 
 # --- situations refusées
@@ -372,7 +400,11 @@ def test_a_free_structure_has_no_template_yet(templates: PromptTemplates) -> Non
         ("prompts.listing", "{options:>{width}}", "format"),
         ("prompts.option_line", "- {option!r}", "format"),
         ("prompts.listing", "{options} }", "listing"),
-        ("prompts.retry.faults.keys", "Clés {reason}, {autre}", "emplacements"),
+        ("prompts.retry.faults.keys", "Clés {reason} et {choice}", "accolade"),
+        ("prompts.output.demand.food", "raison", "trois clés"),
+        ("prompts.output.demand.other", "alimentation", "trois clés"),
+        ("prompts.output.demand.instruction", "{reason} {food}", "emplacements"),
+        ("prompts.output.demand.instruction", "{reason} {food} {other} {choice}", "emplacements"),
     ],
 )
 def test_an_ill_formed_template_is_refused_when_loaded(
@@ -384,11 +416,6 @@ def test_an_ill_formed_template_is_refused_when_loaded(
 
 def test_placeholders_ignore_escaped_braces() -> None:
     assert placeholders('{{"{reason}": "…"}} {choice}') == {"reason", "choice"}
-
-
-def test_a_fault_message_may_name_the_keys_or_not() -> None:
-    for text in ("Sans clé.", "La clé {choice}.", "{reason} puis {choice}."):
-        load_config(CONFIG_DIR, {"prompts.retry.faults.keys": text})
 
 
 # --- run de référence

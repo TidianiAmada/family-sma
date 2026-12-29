@@ -9,7 +9,8 @@ des gabarits de ``config/prompts/``, remplis par ``str.format`` ; aucun texte de
 Deux messages : le message système (rôle générique, J95 (3)), puis le message de la
 délibération, qui donne dans l'ordre la consigne du domaine et le sens des options présentées,
 la description de la perception, la situation montrée, la liste au cadre neutre suivie de la
-phrase du statu quo (J94 (1)), et la consigne de sortie. La reprise unique ajoute la réponse
+phrase du statu quo (J94 (1)), et la consigne de sortie : la raison puis le choix, ou, pour la
+demande, la raison puis un niveau par poste (J99 (1)). La reprise unique ajoute la réponse
 invalide et un message qui nomme son erreur (J98 (3)).
 
 La situation montrée est le JSON canonique, à deux changements près (J94 (2), J95 (4)) :
@@ -54,12 +55,15 @@ _UNREADABLE = (KeyError, IndexError, TypeError, ValueError, ArithmeticError)
 
 @dataclass(frozen=True, slots=True)
 class Prompt:
-    """Les messages d'une délibération, et les options entre lesquelles choisir, dans l'ordre
-    présenté par le monde."""
+    """Les messages d'une délibération, les options entre lesquelles choisir, dans l'ordre
+    présenté par le monde, et les clés de la sortie demandée : la raison, puis un choix par clé
+    (un seul ; pour la demande, l'alimentation puis les autres besoins, J99 (1))."""
 
     domain: DecisionDomain
     messages: tuple[Message, ...]
     options: tuple[str, ...]
+    reason_key: str
+    choice_keys: tuple[str, ...]
 
 
 def build_prompt(templates: PromptTemplates, situation_json: str) -> Prompt:
@@ -99,12 +103,10 @@ def retry_messages(
     templates: PromptTemplates, prompt: Prompt, answer: str, fault: OutputFault
 ) -> tuple[Message, ...]:
     """Messages de la reprise unique : la conversation, la réponse invalide et un message qui
-    nomme son erreur, avec les clés demandées (J98 (3)).
+    nomme son erreur, le même pour tous les domaines (J98 (3), J99 (1)).
 
     Référence : ODD v2 SM18, bloc D (sortie, lecture et reprise)."""
-    output = templates.output
-    text = templates.retry.faults[fault].format(reason=output.reason, choice=output.choice)
-    correction = templates.retry.message.format(fault=text)
+    correction = templates.retry.message.format(fault=templates.retry.faults[fault])
     return (*prompt.messages, Message(ASSISTANT, answer), Message(USER, correction))
 
 
@@ -159,16 +161,30 @@ def _build(templates: PromptTemplates, situation: dict[str, Any], where: str) ->
         prompt.instructions[_variant(domain, situation)],
         _glossary(templates, prompt, options, where),
     )
-    output = templates.output
+    reason, choices, instruction = _output(templates, domain)
     user = templates.user.format(
         instructions=instructions,
         perception=templates.perception,
         situation=_shown(situation, where),
         listing=_listing(templates, domain, options, status_quo, where),
-        output=output.instruction.format(reason=output.reason, choice=output.choice),
+        output=instruction,
     )
     messages = (Message(SYSTEM, templates.system), Message(USER, user))
-    return Prompt(domain, messages, options)
+    return Prompt(domain, messages, options, reason, choices)
+
+
+def _output(templates: PromptTemplates, domain: DecisionDomain) -> tuple[str, tuple[str, ...], str]:
+    """Clé de la raison, clés des choix et consigne de sortie du domaine : un niveau par poste
+    pour la demande (J68 (2), J99 (1)), un choix pour les autres domaines."""
+    output = templates.output
+    if domain is DecisionDomain.DEMAND:
+        demand = output.demand
+        instruction = demand.instruction.format(
+            reason=output.reason, food=demand.food, other=demand.other
+        )
+        return output.reason, (demand.food, demand.other), instruction
+    instruction = output.instruction.format(reason=output.reason, choice=output.choice)
+    return output.reason, (output.choice,), instruction
 
 
 def _presented(situation: dict[str, Any], where: str) -> tuple[tuple[str, ...], tuple[str, ...]]:

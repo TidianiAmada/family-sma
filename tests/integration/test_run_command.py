@@ -159,7 +159,10 @@ def test_monthly_deliberations_are_the_traces_and_no_plan_applies_alone(monthly:
         assert count["deliberations"] == sum(r["domain"] == domain for r in traces)
         assert count["consultations"] == count["deliberations"]
         assert count["plan_applications"] == 0
+        assert sum(count["reasons"].values()) == count["deliberations"]  # une trace (J76, J99)
+        assert set(count["reasons"]) <= {"threshold", "fallback"}
     assert set(meta["deliberation"]) <= {d.value for d in DecisionDomain}
+    assert meta["inference"] is None
 
 
 def test_on_trigger_some_plans_apply_without_deliberation(tmp_path: Path) -> None:

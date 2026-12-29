@@ -1,17 +1,22 @@
 """Sortie contrainte, lecture et reprise unique de ``LLMMind`` (ODD v2 SM18, bloc D ; J94 (3),
-J98 (3) ; T-122).
+J98 (3), J99 (1) ; T-122, T-121).
 
 Critères d'acceptation :
 - le schéma de sortie est un objet à deux clés, la raison puis le choix parmi les options
-  présentées, dans l'ordre montré ; il garde cet ordre jusque dans la requête (J98) ;
+  présentées, dans l'ordre montré ; pour la demande, trois clés, la raison puis un niveau par
+  poste ; il garde cet ordre jusque dans la requête (J98) ;
 - une réponse est valide si elle est achevée (fin ``stop``), se lit en un objet JSON, porte
-  exactement les deux clés, chacune une fois, une raison non vide et un choix de la liste ;
-  sinon, l'erreur nommée est la première trouvée dans cet ordre ;
+  exactement les clés demandées, chacune une fois, une raison non vide et des choix de la
+  liste ; sinon, l'erreur nommée est la première trouvée dans cet ordre ;
 - une sortie invalide donne une seule reprise : la réponse invalide, un message qui nomme
   l'erreur, la graine de l'essai 2 ; après deux sorties invalides, pas de choix ;
 - une panne du serveur, ou un rejeu infidèle, traverse la reprise : aucun appel de plus ;
 - une délibération avec reprise, seule ou parmi d'autres lancées ensemble dont les réponses
   arrivent dans le désordre, se rejoue à l'identique (règle dure 8).
+
+Les règles de lecture ne dépendent pas du domaine : elles sont testées sur des prompts à un et
+à deux choix écrits directement, aux options abstraites, puis sur la demande telle que le
+constructeur la forme.
 """
 
 import asyncio
@@ -24,7 +29,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from tests.conftest import CONFIG_DIR
 
-from family_abm.config.inference import InferenceSettings, OutputPrompts, PromptTemplates
+from family_abm.config.inference import InferenceSettings, PromptTemplates
 from family_abm.config.loader import load_config
 from family_abm.core.errors import InferenceError, JournalError
 from family_abm.core.rng import RngStreams
@@ -33,6 +38,7 @@ from family_abm.inference.client import InferenceClient, bounded, inference_seed
 from family_abm.inference.journal import (
     ASSISTANT,
     FINISH_LENGTH,
+    SYSTEM,
     USER,
     Backend,
     CallContext,
@@ -40,6 +46,7 @@ from family_abm.inference.journal import (
     LLMCall,
     LLMRequest,
     LLMResponse,
+    Message,
     canonical_json,
 )
 from family_abm.inference.mock import ScriptedLLM
@@ -55,9 +62,13 @@ from family_abm.inference.validation import (
 OPTIONS = ("norm", "asp", "sub")
 PEOPLE = ("h0000-p1", "h0000-p2", "h0000-p3")
 CONTEXT = CallContext(
-    step=4, person_id=PEOPLE[0], domain=DecisionDomain.DEMAND, member=PEOPLE[0], attempt=1
+    step=4, person_id=PEOPLE[0], domain=DecisionDomain.TIME_USE, member=PEOPLE[0], attempt=1
 )
 STREAMS = RngStreams(42)
+READING = Prompt(DecisionDomain.TIME_USE, (), OPTIONS, "raison", ("choix",))
+"""Prompt à un choix, pour les seules règles de lecture."""
+READING_PAIR = Prompt(DecisionDomain.DEMAND, (), OPTIONS, "raison", ("a", "b"))
+"""Prompt à deux choix, pour les seules règles de lecture."""
 
 
 @pytest.fixture(scope="module")
@@ -71,10 +82,17 @@ def settings() -> InferenceSettings:
 
 
 def _prompt(templates: PromptTemplates, person: str = PEOPLE[0]) -> Prompt:
+    """Prompt à un choix parmi ``OPTIONS``, dont le message nomme la personne."""
+    output = templates.output
+    messages = (Message(SYSTEM, templates.system), Message(USER, f"Situation de {person}."))
+    return Prompt(DecisionDomain.TIME_USE, messages, OPTIONS, output.reason, (output.choice,))
+
+
+def _demand_prompt(templates: PromptTemplates) -> Prompt:
     situation = {
         "domain": "demand",
         "presented": {"options": list(OPTIONS), "status_quo": ["norm"]},
-        "percept": {"person_id": person, "step": 4},
+        "percept": {"person_id": PEOPLE[0], "step": 4},
         "menu": {},
     }
     return build_prompt(templates, canonical_json(situation))
@@ -85,8 +103,15 @@ def prompt(templates: PromptTemplates) -> Prompt:
     return _prompt(templates)
 
 
-def _answer(output: OutputPrompts, reason: object, choice: object) -> str:
+def _answer(templates: PromptTemplates, reason: object, choice: object) -> str:
+    output = templates.output
     return json.dumps({output.reason: reason, output.choice: choice}, ensure_ascii=False)
+
+
+def _demand_answer(templates: PromptTemplates, reason: object, food: object, other: object) -> str:
+    output, demand = templates.output, templates.output.demand
+    content = {output.reason: reason, demand.food: food, demand.other: other}
+    return json.dumps(content, ensure_ascii=False)
 
 
 def _response(text: str, finish: str = "stop") -> LLMResponse:
@@ -108,23 +133,58 @@ def _recording(
 
 
 def test_the_schema_asks_for_the_reason_then_a_presented_option(
-    templates: PromptTemplates,
+    templates: PromptTemplates, prompt: Prompt
 ) -> None:
     output = templates.output
-    schema = json.loads(output_schema(output, ("sub", "norm")))
+    schema = json.loads(output_schema(prompt))
     assert list(schema["properties"]) == [output.reason, output.choice]
-    assert schema["properties"][output.choice] == {"type": "string", "enum": ["sub", "norm"]}
+    assert schema["properties"][output.choice] == {"type": "string", "enum": list(OPTIONS)}
     assert schema["required"] == [output.reason, output.choice]
+    assert schema["additionalProperties"] is False
+
+
+def test_the_demand_schema_asks_for_the_reason_then_one_level_per_item(
+    templates: PromptTemplates,
+) -> None:
+    """J99 (1) : la raison, l'alimentation, puis les autres besoins, chacun dans la liste."""
+    output, demand = templates.output, templates.output.demand
+    schema = json.loads(output_schema(_demand_prompt(templates)))
+    assert list(schema["properties"]) == [output.reason, demand.food, demand.other]
+    level = {"type": "string", "enum": list(OPTIONS)}
+    assert schema["properties"][demand.food] == schema["properties"][demand.other] == level
+    assert schema["required"] == [output.reason, demand.food, demand.other]
     assert schema["additionalProperties"] is False
 
 
 # --- lecture
 
 
-def test_a_valid_answer_gives_its_choice_and_reason(templates: PromptTemplates) -> None:
+def test_a_valid_answer_gives_its_choice_and_reason(
+    templates: PromptTemplates, prompt: Prompt
+) -> None:
+    text = _answer(templates, "Le revenu baisse.", "sub")
+    assert read_choice(_response(text), prompt) == Choice(("sub",), "Le revenu baisse.")
+
+
+@pytest.mark.parametrize(("food", "other"), [("sub", "norm"), ("asp", "asp")])
+def test_a_valid_demand_gives_one_level_per_item(
+    templates: PromptTemplates, food: str, other: str
+) -> None:
+    text = _demand_answer(templates, "Le lait coûte cher.", food, other)
+    reading = read_choice(_response(text), _demand_prompt(templates))
+    assert reading == Choice((food, other), "Le lait coûte cher.")
+
+
+def test_an_invalid_demand_is_named_by_its_fault(templates: PromptTemplates) -> None:
+    prompt = _demand_prompt(templates)
     output = templates.output
-    text = _answer(output, "Le revenu baisse.", "sub")
-    assert read_choice(_response(text), output, OPTIONS) == Choice("sub", "Le revenu baisse.")
+    one_choice = json.dumps({output.reason: "x", output.choice: "sub"})
+    assert read_choice(_response(one_choice), prompt) is OutputFault.KEYS
+    out = _demand_answer(templates, "x", "sub", "max")
+    assert read_choice(_response(out), prompt) is OutputFault.NOT_IN_LIST
+    assert read_choice(_response(_demand_answer(templates, "x", "sub", None)), prompt) is (
+        OutputFault.NOT_IN_LIST
+    )
 
 
 @pytest.mark.parametrize(
@@ -149,9 +209,9 @@ def test_a_valid_answer_gives_its_choice_and_reason(templates: PromptTemplates) 
     ],
 )
 def test_an_invalid_answer_is_named_by_its_first_fault(
-    templates: PromptTemplates, text: str, finish: str, fault: OutputFault
+    text: str, finish: str, fault: OutputFault
 ) -> None:
-    assert read_choice(_response(text, finish), templates.output, OPTIONS) is fault
+    assert read_choice(_response(text, finish), READING) is fault
 
 
 VALUES = st.one_of(
@@ -161,8 +221,7 @@ VALUES = st.one_of(
 
 @given(st.dictionaries(st.sampled_from(["raison", "choix", "choice", "montant"]), VALUES))
 def test_an_object_is_valid_exactly_when_it_meets_every_rule(content: dict[str, Any]) -> None:
-    output = OutputPrompts(reason="raison", choice="choix", instruction="{reason} {choice}")
-    reading = read_choice(_response(json.dumps(content)), output, OPTIONS)
+    reading = read_choice(_response(json.dumps(content)), READING)
     reason, option = content.get("raison"), content.get("choix")
     valid = (
         content.keys() == {"raison", "choix"}
@@ -171,16 +230,32 @@ def test_an_object_is_valid_exactly_when_it_meets_every_rule(content: dict[str, 
         and option in OPTIONS
     )
     if valid:
-        assert reading == Choice(str(option), str(reason))
+        assert reading == Choice((str(option),), str(reason))
+    else:
+        assert isinstance(reading, OutputFault)
+
+
+@given(st.dictionaries(st.sampled_from(["raison", "a", "b", "montant"]), VALUES))
+def test_a_pair_is_valid_exactly_when_it_meets_every_rule(content: dict[str, Any]) -> None:
+    reading = read_choice(_response(json.dumps(content)), READING_PAIR)
+    reason, first, second = content.get("raison"), content.get("a"), content.get("b")
+    valid = (
+        content.keys() == {"raison", "a", "b"}
+        and isinstance(reason, str)
+        and bool(reason.strip())
+        and first in OPTIONS
+        and second in OPTIONS
+    )
+    if valid:
+        assert reading == Choice((str(first), str(second)), str(reason))
     else:
         assert isinstance(reading, OutputFault)
 
 
 @given(st.text(max_size=60))
 def test_any_text_is_read_as_a_choice_or_a_fault(text: str) -> None:
-    output = OutputPrompts(reason="raison", choice="choix", instruction="{reason} {choice}")
-    reading = read_choice(_response(text), output, OPTIONS)
-    assert isinstance(reading, OutputFault) or reading.option in OPTIONS
+    reading = read_choice(_response(text), READING)
+    assert isinstance(reading, OutputFault) or set(reading.options) <= set(OPTIONS)
 
 
 def test_an_outcome_has_at_least_one_attempt() -> None:
@@ -204,25 +279,25 @@ def _choose(
 def test_a_valid_first_answer_ends_the_deliberation(
     templates: PromptTemplates, settings: InferenceSettings, prompt: Prompt
 ) -> None:
-    answer = _answer(templates.output, "Rien ne change.", "norm")
+    answer = _answer(templates, "Rien ne change.", "norm")
     outcome, llm, calls = _choose(templates, settings, prompt, [answer])
-    assert outcome.choice == Choice("norm", "Rien ne change.")
+    assert outcome.choice == Choice(("norm",), "Rien ne change.")
     assert [a.number for a in outcome.attempts] == [1]
     (request,) = llm.requests
     assert request.messages == prompt.messages
-    assert request.response_schema == output_schema(templates.output, OPTIONS)
+    assert request.response_schema == output_schema(prompt)
     assert [c.context.attempt for c in calls] == [1]
 
 
 def test_an_invalid_answer_is_retried_once_with_a_correction(
     templates: PromptTemplates, settings: InferenceSettings, prompt: Prompt
 ) -> None:
-    invalid = _answer(templates.output, "Plus de lait.", "max")
-    valid = _answer(templates.output, "Plus de lait.", "asp")
+    invalid = _answer(templates, "Plus de lait.", "max")
+    valid = _answer(templates, "Plus de lait.", "asp")
     outcome, llm, calls = _choose(templates, settings, prompt, [invalid, valid])
     first, second = outcome.attempts
     assert (first.fault, first.choice) == (OutputFault.NOT_IN_LIST, None)
-    assert (second.fault, second.choice) == (None, Choice("asp", "Plus de lait."))
+    assert (second.fault, second.choice) == (None, Choice(("asp",), "Plus de lait."))
     retry = llm.requests[1].messages
     assert retry[: len(prompt.messages)] == prompt.messages
     assert (retry[-2].role, retry[-2].content) == (ASSISTANT, invalid)
@@ -233,6 +308,19 @@ def test_an_invalid_answer_is_retried_once_with_a_correction(
     )
     assert [c.context.attempt for c in calls] == [1, 2]
     assert calls[0].request.seed != calls[1].request.seed
+
+
+def test_a_demand_deliberation_reads_one_level_per_item(
+    templates: PromptTemplates, settings: InferenceSettings
+) -> None:
+    """J99 (1) : une réponse au format d'un choix unique est reprise ; la seconde, à trois clés,
+    donne les deux niveaux."""
+    prompt = _demand_prompt(templates)
+    replies = [_answer(templates, "x", "sub"), _demand_answer(templates, "Assez.", "norm", "sub")]
+    outcome, llm, _ = _choose(templates, settings, prompt, replies)
+    assert [a.fault for a in outcome.attempts] == [OutputFault.KEYS, None]
+    assert outcome.choice == Choice(("norm", "sub"), "Assez.")
+    assert llm.requests[0].response_schema == output_schema(prompt)
 
 
 def test_two_invalid_answers_give_no_choice(
@@ -305,7 +393,7 @@ def _replayed(
 def test_a_deliberation_with_a_retry_replays_identically(
     templates: PromptTemplates, settings: InferenceSettings, prompt: Prompt
 ) -> None:
-    replies = ["non", _answer(templates.output, "Le budget suffit.", "asp")]
+    replies = ["non", _answer(templates, "Le budget suffit.", "asp")]
     outcome, _, recorded = _choose(templates, settings, prompt, replies)
     client, journal, replayed = _replayed(settings, recorded)
     assert asyncio.run(choose(client, templates, prompt, CONTEXT)) == outcome
@@ -319,7 +407,7 @@ def test_deliberations_launched_together_replay_whatever_the_order_of_answers(
     """Trois délibérations ensemble, au plus deux appels à la fois ; les réponses arrivent
     d'autant plus tard que la graine est petite, et la deuxième personne répond d'abord hors
     de la liste. Le rejeu redonne les mêmes issues et les mêmes appels."""
-    valid = _answer(templates.output, "Le budget suffit.", "sub")
+    valid = _answer(templates, "Le budget suffit.", "sub")
     first_length = len(_prompt(templates).messages)
 
     async def server(request: LLMRequest) -> LLMResponse:
@@ -327,11 +415,11 @@ def test_deliberations_launched_together_replay_whatever_the_order_of_answers(
             await asyncio.sleep(0)
         first = len(request.messages) == first_length
         late = PEOPLE[1] in request.messages[1].content
-        return _response(_answer(templates.output, "x", "max") if first and late else valid)
+        return _response(_answer(templates, "x", "max") if first and late else valid)
 
     def deliberations() -> list[tuple[Prompt, CallContext]]:
         return [
-            (_prompt(templates, person), CallContext(4, person, DecisionDomain.DEMAND, person, 1))
+            (_prompt(templates, person), CallContext(4, person, DecisionDomain.TIME_USE, person, 1))
             for person in PEOPLE
         ]
 

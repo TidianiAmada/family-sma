@@ -6,6 +6,11 @@ sorties sous ``output.dir`` ou ``--out`` : tables Parquet, ``config.resolved.yam
 compte des consultations par domaine, déclencheurs par type compris, puis le total de la série
 et ses délibérations par foyer et par mois.
 
+``--mind llm`` (phase 2) rejoue un run enregistré de ``LLMMind``, sans réseau ni GPU (règle dure
+13) : ``--journal replay --source <run>`` relit la configuration résolue et la graine du run
+source, et les réponses de sa table ``llm_calls``. Le mode ``record`` n'a pas de commande avant
+le transport HTTP (T-130) : on enregistre par l'interface Python, sur le LLM simulé (J99).
+
 Codes de sortie : 0 si tous les runs sont complets ; 1 si un run est arrêté par une violation
 d'invariant (``failed``), ou si une autre erreur arrête la série, après le ``run.json`` du run
 fautif (J34) ; 2 pour une commande ou une configuration invalide (``argparse``), avant tout run.
@@ -14,6 +19,7 @@ Exemples ::
 
     python -m family_abm run --scenario baseline --seed 42 --mind rule
     python -m family_abm run --seeds 1000-1099 --regime on_trigger --out experiments/results
+    python -m family_abm run --mind llm --journal replay --source <répertoire du run>
 """
 
 import argparse
@@ -23,11 +29,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from family_abm.core.errors import ConfigError
-from family_abm.core.types import DeliberationRegime, MindKind
+from family_abm.core.types import DeliberationRegime, JournalMode, MindKind
 from family_abm.model.runner import (
     BASELINE,
     DomainSummary,
+    Replay,
     RunSummary,
+    read_replay,
+    replay_config,
     run_config,
     run_many,
     with_seed,
@@ -69,7 +78,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m family_abm")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="exécuter un run, ou un run par graine")
-    run.add_argument("--config", type=Path, default=Path("config"), help="répertoire config/")
+    run.add_argument("--config", type=Path, help="répertoire config/ (défaut : config)")
     run.add_argument("--scenario", default=BASELINE, help="scénario (seul baseline existe)")
     seeds = run.add_mutually_exclusive_group()
     seeds.add_argument("--seed", type=_seed, help="graine (défaut : celle de la configuration)")
@@ -79,8 +88,14 @@ def _parser() -> argparse.ArgumentParser:
         dest="mind_kind",
         choices=[kind.value for kind in MindKind],
         default=MindKind.RULE.value,
-        help="esprit des membres (llm : phase 2)",
+        help="esprit des membres (llm : rejeu d'un run enregistré, phase 2)",
     )
+    run.add_argument(
+        "--journal",
+        choices=[mode.value for mode in JournalMode],
+        help="journal des appels de llm : replay (record : T-130)",
+    )
+    run.add_argument("--source", type=Path, help="run enregistré à rejouer (--journal replay)")
     run.add_argument(
         "--regime",
         choices=[regime.value for regime in DeliberationRegime],
@@ -147,13 +162,14 @@ def _report_series(summaries: Sequence[RunSummary]) -> None:
 
 
 def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
-    mind = MindKind(args.mind_kind)
-    if mind is not MindKind.RULE:
-        parser.error(f"esprit {mind.value} non disponible avant la phase 2")
+    if MindKind(args.mind_kind) is MindKind.LLM:
+        return _replay(args, parser)
+    if args.journal is not None or args.source is not None:
+        parser.error("--journal et --source ne valent que pour --mind llm")
     regime = None if args.regime is None else DeliberationRegime(args.regime)
     try:
         config = run_config(
-            args.config,
+            Path("config") if args.config is None else args.config,
             scenario=args.scenario,
             seed=args.seed,
             regime=regime,
@@ -164,9 +180,42 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     except ConfigError as error:
         parser.error(str(error))
     results = Path(config.output.dir)
-    summaries = run_many(configs, results, scenario=args.scenario, mind=mind, on_run=_report)
+    summaries = run_many(configs, results, scenario=args.scenario, on_run=_report)
     if len(summaries) > 1:
         _report_series(summaries)
+    return int(any(summary.status == "failed" for summary in summaries))
+
+
+def _replay(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Rejeu d'un run enregistré de ``LLMMind`` : sa configuration, sa graine, ses réponses."""
+    if args.journal is None or JournalMode(args.journal) is JournalMode.RECORD:
+        parser.error(
+            "--mind llm : --journal replay --source <run> ; le mode record n'a pas de commande"
+            " avant le transport (T-130)"
+        )
+    if args.source is None:
+        parser.error("--journal replay : --source <run> requis")
+    fixed = [
+        name
+        for name in ("config", "seed", "seeds", "regime", "horizon")
+        if getattr(args, name) is not None
+    ]
+    if fixed:
+        given = ", ".join(f"--{name}" for name in fixed)
+        parser.error(f"{given} : un rejeu garde la configuration et la graine du run source")
+    try:  # avant tout run : configuration, run source et sa table llm_calls
+        config = replay_config(args.source, out=args.out)
+        read_replay(args.source, config, args.scenario)
+    except ConfigError as error:
+        parser.error(str(error))
+    summaries = run_many(
+        [config],
+        Path(config.output.dir),
+        scenario=args.scenario,
+        mind=MindKind.LLM,
+        journal=Replay(args.source),
+        on_run=_report,
+    )
     return int(any(summary.status == "failed" for summary in summaries))
 
 

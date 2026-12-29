@@ -191,10 +191,19 @@ name = "C11: L'interface Mind est une feuille : ni inférence, ni témoin, ni au
 type = "forbidden"
 source_modules = ["family_abm.minds.mind"]
 forbidden_modules = ["family_abm.inference", "family_abm.baseline", "family_abm.minds.*"]
-# J72 (1) : LLMMind (minds/llm_mind.py) importera l'inférence ; le constructeur de prompts ne lit
-# que le texte JSON des situations et n'importe aucun esprit (C23, J98). Un module interdit qui
-# n'existe pas encore est contrôlé dès qu'il existe ; une faute de frappe dans son nom passerait
-# donc sans message.
+# J72 (1) : LLMMind (minds/llm_mind.py) importe l'inférence (T-121) ; le constructeur de prompts
+# ne lit que le texte JSON des situations et n'importe aucun esprit (C23, J98). Un module interdit
+# qui n'existe pas encore est contrôlé dès qu'il existe ; une faute de frappe dans son nom
+# passerait donc sans message.
+
+[[tool.importlinter.contracts]]
+id = "C24"
+name = "C24: La compilation du plan de LLMMind ne dépend ni de l'inférence, ni du témoin, ni de LLMMind"
+type = "forbidden"
+source_modules = ["family_abm.minds.deliberation"]
+forbidden_modules = ["family_abm.inference", "family_abm.baseline", "family_abm.minds.llm_mind"]
+# J99 : des options choisies à l'action (SM16), sur la seule situation ; LLMMind (minds/llm_mind.py)
+# est le seul module des esprits qui importe l'inférence.
 
 [[tool.importlinter.contracts]]
 id = "C12"

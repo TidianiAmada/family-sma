@@ -7,7 +7,13 @@ les tables en un groupe de lignes Parquet à chaque année simulée (04 §1). En
 clôt les tables NTA et écrit ``run.json`` : les métadonnées de 04 §2.1, la provenance du code
 (dont ``git_dirty``), l'esprit et le régime de délibération, les durées, les lignes écrites par
 table, et le compte des consultations par domaine (délibérations, plans appliqués sans
-délibération, déclencheurs détectés par type).
+délibération, déclencheurs détectés par type, raisons des traces des esprits).
+
+Un run de ``LLMMind`` (phase 2) a un journal des appels (SM18 ; J99) : ``Record`` sur un serveur,
+le LLM simulé en phase 2, ou ``Replay`` sur la table ``llm_calls`` d'un run enregistré, dont
+l'esprit, l'empreinte de la configuration, la graine et le scénario doivent être les siens. La
+table ``llm_calls`` s'écrit pour tous les foyers, et ``run.json`` porte le modèle, sa révision,
+le mode du journal et le run source.
 
 Issue d'un run (J34) : ``run.json`` est toujours écrit. Une violation d'invariant arrête le
 run, rapporté ``failed``, et la série continue. Toute autre erreur, interruption comprise, est
@@ -26,29 +32,60 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from importlib import metadata
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict, assert_never
 
 import yaml
 
-from family_abm.config.loader import config_hash, is_illustrative, load_config
+from family_abm.config.loader import (
+    config_hash,
+    is_illustrative,
+    load_config,
+    load_hypotheses,
+    load_resolved_config,
+)
 from family_abm.config.schemas import CollectSettings, SimulationConfig
-from family_abm.core.errors import ConfigError, InvariantViolation
+from family_abm.core.errors import (
+    ConfigError,
+    InferenceError,
+    InvariantViolation,
+    OutputError,
+)
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
     DecisionDomain,
     DeliberationRegime,
     HouseholdId,
+    JournalMode,
     MindKind,
     RunId,
     household_of,
     make_household_id,
     make_run_id,
 )
-from family_abm.io.parquet import Row, RunWriter, run_dir, to_json
+from family_abm.inference.journal import Backend, Journal, LLMCall
+from family_abm.io.parquet import (
+    RESOLVED_CONFIG,
+    RUN_JSON,
+    Row,
+    RunWriter,
+    read_run_json,
+    run_dir,
+    to_json,
+)
+from family_abm.minds.traces import MindTrace
 from family_abm.model.events import ModelEvent
-from family_abm.model.family_model import FamilyModel, RunStatus
+from family_abm.model.family_model import (
+    FamilyModel,
+    JournalFactory,
+    RunStatus,
+    check_llm_config,
+    check_mind_journal,
+)
+from family_abm.model.llm_calls import TABLE as CALLS_TABLE
+from family_abm.model.llm_calls import CallObserver, call_rows, read_calls
 from family_abm.model.nta_tables import NTATables
 from family_abm.model.traces import StepTraces, tables_observer
 from family_abm.world.accounts import OPENING_STEP
@@ -82,12 +119,43 @@ class RunFailure(TypedDict):
 
 
 class DomainSummary(TypedDict):
-    """Compte d'un domaine dans ``run.json`` (J83)."""
+    """Compte d'un domaine dans ``run.json`` (J83) ; ``reasons`` : raisons des traces des
+    esprits, tous foyers, d'où se lit le taux de repli de ``LLMMind`` (J99)."""
 
     consultations: int
     deliberations: int
     plan_applications: int
     triggers: dict[str, int]
+    reasons: dict[str, int]
+
+
+class InferenceSummary(TypedDict):
+    """``inference`` de ``run.json`` pour un run de ``LLMMind`` (J99) ; None pour le témoin."""
+
+    model: str
+    revision: str
+    journal: Literal["record", "replay"]
+    source_run_id: str | None  # run rejoué ; None en record
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    """Journal ``record`` d'un run de ``LLMMind`` : chaque requête part à ``backend``, le LLM
+    simulé en phase 2 ; le transport HTTP vient avec T-130."""
+
+    backend: Backend
+
+
+@dataclass(frozen=True, slots=True)
+class Replay:
+    """Journal ``replay`` d'un run de ``LLMMind`` : les réponses de la table ``llm_calls`` du
+    run enregistré dont ``source`` est le répertoire, sans serveur."""
+
+    source: Path
+
+
+type JournalSource = Record | Replay
+"""Journal d'un run de ``LLMMind`` (SM18 ; J93, J99)."""
 
 
 # --- compte des consultations (SM6.3 ; J81, J83)
@@ -95,11 +163,13 @@ class DomainSummary(TypedDict):
 
 @dataclass(slots=True)
 class DomainCount:
-    """Consultations d'un domaine : délibérations, et déclencheurs détectés par type."""
+    """Consultations d'un domaine : délibérations, déclencheurs détectés par type, raisons des
+    traces des esprits."""
 
     consultations: int = 0
     deliberations: int = 0
     triggers: Counter[str] = field(default_factory=Counter)
+    reasons: Counter[str] = field(default_factory=Counter)
 
     @property
     def plan_applications(self) -> int:
@@ -120,15 +190,22 @@ class DeliberationCounter:
             count.deliberations += consultation.deliberated
             count.triggers.update(kind.value for kind in consultation.triggers)
 
+    def add_reasons(self, traces: Iterable[MindTrace]) -> None:
+        """Compte la raison de chaque trace, par domaine : ``threshold`` ou ``fallback`` pour le
+        témoin, ``llm_choice``, ``single_option`` ou ``rule_fallback`` pour ``LLMMind``."""
+        for trace in traces:
+            self._domains.setdefault(trace.domain, DomainCount()).reasons[trace.reason] += 1
+
     def summary(self) -> dict[str, DomainSummary]:
         """Compte de chaque domaine consulté, dans l'ordre de ``DecisionDomain`` ; types de
-        déclencheurs par ordre alphabétique."""
+        déclencheurs et raisons par ordre alphabétique."""
         return {
             domain.value: {
                 "consultations": count.consultations,
                 "deliberations": count.deliberations,
                 "plan_applications": count.plan_applications,
                 "triggers": dict(sorted(count.triggers.items())),
+                "reasons": dict(sorted(count.reasons.items())),
             }
             for domain in DecisionDomain
             if (count := self._domains.get(domain)) is not None
@@ -208,6 +285,7 @@ def run_config(
     regime: DeliberationRegime | None = None,
     horizon_months: int | None = None,
     out: Path | str | None = None,
+    mind: MindKind = MindKind.RULE,
 ) -> SimulationConfig:
     """Configuration d'un run, vérifiée avant tout run.
 
@@ -222,6 +300,9 @@ def run_config(
         valeur de la configuration.
     out
         Surcharge de ``output.dir``, le répertoire des résultats, hors de l'empreinte.
+    mind
+        Esprit des membres ; ``LLMMind`` n'admet que le bras A de M2, et aucune hypothèse
+        active, tant qu'aucune n'est injectée dans les prompts (J99).
 
     Returns
     -------
@@ -231,9 +312,10 @@ def run_config(
     Raises
     ------
     ConfigError
-        Scénario inconnu, configuration invalide, ou table sans producteur demandée.
+        Scénario inconnu, configuration invalide, table sans producteur demandée ; pour
+        ``LLMMind``, bras B ou C de M2, ou hypothèse active.
 
-    Référence : ``specs/04`` §1 ; ODD v2 §4.1 ; J83.
+    Référence : ``specs/04`` §1 ; ODD v2 §4.1, SM18 ; J83, J99.
     """
     check_scenario(scenario)
     overrides: dict[str, object] = {}
@@ -247,6 +329,32 @@ def run_config(
         overrides["output.dir"] = Path(out).as_posix()
     config = load_config(config_dir, overrides)
     output_tables(config.output.collect)
+    if mind is MindKind.LLM:
+        check_llm_config(config)
+        active = [h.id for h in load_hypotheses(config_dir).active()]
+        if active:
+            raise ConfigError(
+                f"esprit llm : hypothèses actives {', '.join(active)}, qu'aucun prompt"
+                " n'injecte encore (J98 ⚑ (f), J99)"
+            )
+    return config
+
+
+def replay_config(source: Path | str, *, out: Path | str | None = None) -> SimulationConfig:
+    """Configuration du rejeu d'un run enregistré : sa configuration résolue, graine comprise,
+    avec ``out`` pour répertoire des résultats, hors de l'empreinte.
+
+    Raises
+    ------
+    ConfigError
+        Configuration résolue absente ou invalide.
+
+    Référence : ODD v2 SM18 (Run) ; J99.
+    """
+    config = load_resolved_config(Path(source) / RESOLVED_CONFIG)
+    if out is not None:
+        output = config.output.model_copy(update={"dir": Path(out).as_posix()})
+        config = config.model_copy(update={"output": output})
     return config
 
 
@@ -334,6 +442,7 @@ def run_one(
     *,
     scenario: str = BASELINE,
     mind: MindKind = MindKind.RULE,
+    journal: JournalSource | None = None,
     run_id: RunId | None = None,
     code: CodeVersion | None = None,
 ) -> RunSummary:
@@ -342,13 +451,19 @@ def run_one(
     Parameters
     ----------
     config
-        Configuration résolue (``run_config``).
+        Configuration résolue : ``run_config`` (avec ``mind``), ou ``replay_config`` pour un
+        rejeu. Seul ``run_config`` refuse les hypothèses actives qu'aucun prompt n'injecte
+        (J98 ⚑ (f), J99 ⚑ (g)) : un enregistrement par une autre configuration ne les contrôle
+        pas.
     results_dir
         Répertoire des résultats.
     scenario
         Scénario, recopié dans ``run.json`` ; seul ``baseline`` existe (J83 ⚑).
     mind
-        Esprit des membres ; seul le témoin avant la phase 2.
+        Esprit des membres : le témoin, ou ``LLMMind`` (phase 2, bras A de M2).
+    journal
+        Journal des appels d'un run de ``LLMMind`` : ``Record`` ou ``Replay`` ; aucun pour le
+        témoin.
     run_id
         Identifiant ULID ; un nouveau par défaut.
     code
@@ -362,19 +477,20 @@ def run_one(
     Raises
     ------
     ConfigError
-        Scénario inconnu, esprit autre que le témoin, ou table sans producteur demandée.
+        Scénario inconnu, table sans producteur demandée ; esprit et journal incohérents,
+        ``LLMMind`` hors du bras A de M2 ; run source illisible, d'un autre esprit, d'une autre
+        configuration, graine ou scénario.
     OutputError
         Répertoire de run déjà utilisé.
     BaseException
         Toute autre erreur du run ou de la fermeture des tables, interruption comprise,
         relevée après l'écriture de ``run.json`` (J34).
 
-    Référence : ``specs/04`` §1, §2.1 ; ODD v2 §4.1, SM6.3 ; J34, J83.
+    Référence : ``specs/04`` §1, §2.1 ; ODD v2 §4.1, SM6.3, SM18 ; J34, J83, J99.
     """
     check_scenario(scenario)
-    if mind is not MindKind.RULE:
-        raise ConfigError(f"esprit {mind.value!r} non disponible avant la phase 2")
-    tables = output_tables(config.output.collect)
+    factory, inference = _journal(config, scenario, mind, journal)
+    tables = output_tables(config.output.collect) + (() if factory is None else (CALLS_TABLE,))
     run_id = make_run_id() if run_id is None else run_id
     created_at = datetime.now(UTC).isoformat(timespec="seconds")
     code = CodeVersion.current() if code is None else code
@@ -382,7 +498,7 @@ def run_one(
     counter = DeliberationCounter()
     nta = NTATables(writer, run_id) if config.output.collect.nta else None
     start = time.perf_counter()
-    model, error = _execute(config, writer, run_id, counter, nta)
+    model, error = _execute(config, writer, run_id, counter, nta, mind, factory)
     duration = time.perf_counter() - start
     closing = _close(nta, writer)
     failure = _failure(error, None if model is None else model.step_index, closing)
@@ -399,7 +515,7 @@ def run_one(
         deliberation=counter.summary(),
     )
     writer.write_run_json(
-        _run_json(summary, config, writer, model, scenario, mind, code, created_at)
+        _run_json(summary, config, writer, model, scenario, mind, inference, code, created_at)
     )
     if error is not None and not isinstance(error, InvariantViolation):
         raise error
@@ -408,12 +524,104 @@ def run_one(
     return summary
 
 
+def _journal(
+    config: SimulationConfig, scenario: str, mind: MindKind, source: JournalSource | None
+) -> tuple[JournalFactory | None, InferenceSummary | None]:
+    """Fabrique du journal et bloc ``inference`` de ``run.json`` ; ni l'un ni l'autre pour le
+    témoin. Lève ``ConfigError`` (voir ``run_one``) avant tout run."""
+    check_mind_journal(mind, has_journal=source is not None)
+    if source is None:
+        return None, None
+    check_llm_config(config)
+    factory: JournalFactory
+    match source:
+        case Record(backend=backend):
+            factory = partial(Journal.recording, backend)
+            mode, source_run_id = JournalMode.RECORD, None
+        case Replay(source=directory):
+            source_run_id, recorded = read_replay(directory, config, scenario)
+            factory = partial(Journal.replaying, recorded)
+            mode = JournalMode.REPLAY
+        case unreachable:
+            assert_never(unreachable)
+    settings = config.inference
+    inference: InferenceSummary = {
+        "model": settings.model,
+        "revision": settings.revision,
+        "journal": mode.value,
+        "source_run_id": source_run_id,
+    }
+    return factory, inference
+
+
+def read_replay(
+    source: Path, config: SimulationConfig, scenario: str = BASELINE
+) -> tuple[str, tuple[LLMCall, ...]]:
+    """Identifiant et appels du run à rejouer, lus avant tout run (SM18 ; J99).
+
+    Raises
+    ------
+    ConfigError
+        ``run.json`` ou table ``llm_calls`` absents ou illisibles ; run source d'un autre
+        esprit que ``llm``, d'une autre empreinte de configuration, graine ou scénario ; deux
+        appels de même empreinte et rang.
+
+    Référence : ODD v2 SM18 (règle de rejeu, Run) ; J99.
+    """
+    return _source_run(source, config, scenario), _recorded_calls(source)
+
+
+def _source_run(directory: Path, config: SimulationConfig, scenario: str) -> str:
+    """Identifiant du run à rejouer, après vérification de son ``run.json`` : esprit
+    ``llm``, empreinte de la configuration, graine et scénario du run (J99)."""
+    try:
+        meta = read_run_json(directory)
+    except OutputError as error:
+        raise ConfigError(f"rejeu : {error}") from error
+    if not isinstance(meta.get("run_id"), str):
+        raise ConfigError(f"rejeu : {directory / RUN_JSON} sans identifiant de run (run_id absent)")
+    expected = {
+        "mind": MindKind.LLM.value,
+        "config_hash": config_hash(config),
+        "seed": config.seed,
+        "scenario_id": scenario,
+    }
+    differing = [key for key, value in expected.items() if meta.get(key) != value]
+    if differing:
+        raise ConfigError(f"rejeu de {directory} : {', '.join(differing)} du run source différent")
+    return str(meta["run_id"])
+
+
+def _recorded_calls(directory: Path) -> tuple[LLMCall, ...]:
+    """Appels de la table ``llm_calls`` du run à rejouer, chacun d'une empreinte et d'un rang
+    qu'aucun autre ne porte (règle de rejeu, SM18)."""
+    try:
+        calls = read_calls(directory)
+    except (OutputError, InferenceError, ValueError, KeyError, TypeError) as error:
+        raise ConfigError(f"rejeu de {directory} : {CALLS_TABLE} illisible ({error})") from error
+    keys = [(call.fingerprint, call.rank) for call in calls]
+    if len(set(keys)) != len(keys):
+        raise ConfigError(f"rejeu de {directory} : deux appels de même empreinte et rang")
+    return calls
+
+
+def _calls_observer(writer: RunWriter, run_id: RunId) -> CallObserver:
+    """Écrit les appels de chaque pas dans la table ``llm_calls``, pour tous les foyers."""
+
+    def write(calls: tuple[LLMCall, ...]) -> None:
+        writer.table(CALLS_TABLE).extend(call_rows(run_id, calls))
+
+    return write
+
+
 def _execute(
     config: SimulationConfig,
     writer: RunWriter,
     run_id: RunId,
     counter: DeliberationCounter,
     nta: NTATables | None,
+    mind: MindKind,
+    journal: JournalFactory | None,
 ) -> tuple[FamilyModel | None, BaseException | None]:
     """Configuration résolue, construction du modèle et pas du run. Rend le modèle (None s'il
     n'a pas été construit) et l'erreur qui a arrêté le run, que ``run_one`` consigne puis
@@ -422,7 +630,16 @@ def _execute(
     try:
         writer.write_config(yaml.safe_dump(config.model_dump(mode="json"), allow_unicode=True))
         on_traces = _traces_observer(writer, run_id, config, counter)
-        model = FamilyModel(config, run_id=run_id, on_traces=on_traces, on_measure=nta)
+        on_calls = None if journal is None else _calls_observer(writer, run_id)
+        model = FamilyModel(
+            config,
+            run_id=run_id,
+            on_traces=on_traces,
+            on_measure=nta,
+            mind=mind,
+            journal=journal,
+            on_calls=on_calls,
+        )
         try:
             _steps(model, writer)
         finally:
@@ -489,6 +706,7 @@ def _traces_observer(
 
     def observe(collected: StepTraces) -> None:
         counter.add(collected.consultations)
+        counter.add_reasons(collected.traces)  # tous les foyers, avant l'échantillon
         if collect.decisions == "none":
             return
         if kept is not None:
@@ -540,11 +758,12 @@ def _run_json(
     model: FamilyModel | None,
     scenario: str,
     mind: MindKind,
+    inference: InferenceSummary | None,
     code: CodeVersion,
     created_at: str,
 ) -> dict[str, Any]:
-    """Métadonnées de 04 §2.1, puis ``git_dirty``, l'esprit, le régime, les durées, les lignes
-    par table et le compte des consultations (J83)."""
+    """Métadonnées de 04 §2.1, puis ``git_dirty``, l'esprit et son inférence (J99), le régime,
+    les durées, les lignes par table et le compte des consultations (J83)."""
     return {
         "run_id": summary.run_id,
         "created_at": created_at,
@@ -562,6 +781,7 @@ def _run_json(
         "data_source": config.data.source,
         "illustrative": is_illustrative(config),
         "mind": mind.value,
+        "inference": inference,
         "regime": summary.regime.value,
         "status": summary.status,
         "failure": summary.failure,
@@ -583,19 +803,29 @@ def run_many(
     *,
     scenario: str = BASELINE,
     mind: MindKind = MindKind.RULE,
+    journal: JournalSource | None = None,
     on_run: Callable[[RunSummary], None] | None = None,
 ) -> list[RunSummary]:
     """Un run par configuration, dans l'ordre, avec la même provenance du code.
 
     Un run arrêté par une violation d'invariant n'arrête pas la série ; toute autre erreur
-    l'arrête, après le ``run.json`` du run fautif (J34). ``on_run`` reçoit chaque issue.
+    l'arrête, après le ``run.json`` du run fautif (J34). ``on_run`` reçoit chaque issue. Un
+    journal des appels ne vaut que pour un run : avec un journal, une série de plusieurs
+    configurations est refusée (``ConfigError``) avant tout run.
 
-    Référence : ``specs/04`` §1 ; J34, J83.
+    Référence : ``specs/04`` §1 ; J34, J83, J99.
     """
+    if journal is not None and len(configs) > 1:
+        raise ConfigError(
+            f"journal des appels : un seul run, et non {len(configs)} (rejeu d'un run, ou"
+            " enregistrement d'un run par graine ; J99)"
+        )
     code = CodeVersion.current()
     summaries: list[RunSummary] = []
     for config in configs:
-        summary = run_one(config, results_dir, scenario=scenario, mind=mind, code=code)
+        summary = run_one(
+            config, results_dir, scenario=scenario, mind=mind, journal=journal, code=code
+        )
         summaries.append(summary)
         if on_run is not None:
             on_run(summary)

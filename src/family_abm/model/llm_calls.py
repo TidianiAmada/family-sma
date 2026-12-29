@@ -3,14 +3,14 @@ T-120).
 
 Le modèle construit un collecteur par run et injecte sa méthode ``record`` dans le journal
 (``inference.journal.CallSink``), comme le collecteur des traces des esprits
-(``model/traces.py``, T-115). À la collecte de chaque pas, il le vide vers la table
-``llm_calls``, une ligne par appel. Pour un rejeu, il relit cette table dans le run enregistré
-et en fait la source du journal (``read_calls``). Le branchement au run et à la commande
-``run`` (``--journal record|replay``) vient avec T-121 et T-122.
+(``model/traces.py``, T-115). À la collecte de chaque pas, il le vide vers l'observateur
+``on_calls``, que le pilote fait écrire dans la table ``llm_calls``, une ligne par appel, pour
+tous les foyers. Pour un rejeu, le pilote relit cette table dans le run enregistré et en fait
+la source du journal (``read_calls`` ; ``model/runner.py``, T-121).
 """
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from family_abm.core.errors import JournalError
@@ -21,6 +21,10 @@ from family_abm.io.parquet import Row, read_rows, to_json
 TABLE = "llm_calls"
 
 type CallOrder = tuple[int, str, str, str, int, str, int]
+
+type CallObserver = Callable[[tuple[LLMCall, ...]], None]
+"""Destinataire des appels de chaque pas, dans l'ordre de ``call_order`` : la table, ou un
+test."""
 
 
 def call_order(call: LLMCall) -> CallOrder:

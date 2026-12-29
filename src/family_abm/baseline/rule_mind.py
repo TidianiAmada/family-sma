@@ -49,6 +49,7 @@ from family_abm.minds.mind import (
     Mind,
     Situation,
     TimeUseSituation,
+    requested_grants,
 )
 from family_abm.minds.traces import JsonValue, MindTrace, TraceSink
 from family_abm.protocol.actions import (
@@ -56,7 +57,6 @@ from family_abm.protocol.actions import (
     CareAction,
     DemandAction,
     EnrollmentAction,
-    MemberGrant,
     TimeUseAction,
 )
 from family_abm.protocol.plans import Plan
@@ -169,10 +169,7 @@ class RuleMind(Mind):
             preferences=self._settings.allocation,
         )
         structure = self._decide(problem, situation).choice.structure
-        granted = tuple(
-            MemberGrant(member=r.person_id, food=r.action.food, other=r.action.other)
-            for r in situation.view.requests
-        )
+        granted = requested_grants(situation)
         return AllocationAction(kind="allocate", granted=granted, structure=structure)
 
     def _enroll(self, situation: EnrollmentSituation) -> EnrollmentAction:

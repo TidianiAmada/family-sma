@@ -11,9 +11,10 @@ le lit pas (règle dure 7) ; le statu quo, lui, est un fait du monde, tenu par l
 ce qui explique une délibération part dans le collecteur de traces injecté à la construction
 (``minds.traces``, J72 (2)).
 
-Deux implémentations : le témoin ``RuleMind`` (``baseline``, phase 1) et ``LLMMind`` (phase 2).
-``deliberate`` est une coroutine (J95 (1)) : le cycle de délibération lance ensemble les
-délibérations d'une sous-phase, et ``LLMMind`` y attendra la réponse du modèle de langage.
+Deux implémentations : le témoin ``RuleMind`` (``baseline``, phase 1) et ``LLMMind``
+(``minds.llm_mind``, phase 2). ``deliberate`` est une coroutine (J95 (1)) : le cycle de
+délibération lance ensemble les délibérations d'une sous-phase, et ``LLMMind`` y attend la
+réponse du modèle de langage.
 Ce module reste une feuille, sans dépendance vers l'une ou l'autre, pour que le témoin, les
 esprits et l'inférence puissent tous l'importer (contrat C10).
 
@@ -48,9 +49,14 @@ Toutes portent :
 - le membre que la décision concerne (``member``) : le délibérant, sauf pour les soins d'un
   mineur (J80) et pour l'inscription (J87).
 
-La persona s'ajoute en phase 2. Les faits du monde passent par la situation, projections
-comprises, pour que les deux esprits y aient le même accès ; seules les préférences du témoin
-restent dans sa configuration (J72 (4), J85).
+Aucune persona n'y figure : en phase 2, ``LLMMind`` n'a que le rôle générique de son message
+système (J95 (3)). Les faits du monde passent par la situation, projections comprises, pour que
+les deux esprits y aient le même accès ; seules les préférences du témoin restent dans sa
+configuration (J72 (4), J85).
+
+Une option de référence de l'allocation s'émet de la même façon par les deux esprits : sa
+structure, et pour chaque membre les niveaux qu'il a demandés (``requested_grants`` ; bras A de
+M2, J85 (5), J99).
 """
 
 from abc import ABC, abstractmethod
@@ -58,7 +64,13 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from family_abm.core.types import DecisionDomain, Money, PersonId
-from family_abm.protocol.actions import CareOption, DemandLevel, EnrollmentOption, TimeUseOption
+from family_abm.protocol.actions import (
+    CareOption,
+    DemandLevel,
+    EnrollmentOption,
+    MemberGrant,
+    TimeUseOption,
+)
 from family_abm.protocol.plans import Plan, Trigger
 from family_abm.world.allocation import FinancialConditions
 from family_abm.world.environment import TimeUseMenu
@@ -178,6 +190,18 @@ type Situation = (
     TimeUseSituation | DemandSituation | CareSituation | AllocationSituation | EnrollmentSituation
 )
 """Une situation de délibération, quel que soit son domaine."""
+
+
+def requested_grants(situation: AllocationSituation) -> tuple[MemberGrant, ...]:
+    """Niveaux accordés avec une option de référence : à chaque membre, dans l'ordre de la vue,
+    les niveaux qu'il a demandés, comme dans les projections (bras A de M2 ; J69 (3), J85 (5)).
+    Une allocation ainsi émise est toujours recevable.
+
+    Référence : ODD v2 SM13 (modules), SM16, SM21."""
+    return tuple(
+        MemberGrant(member=r.person_id, food=r.action.food, other=r.action.other)
+        for r in situation.view.requests
+    )
 
 
 class Mind(ABC):

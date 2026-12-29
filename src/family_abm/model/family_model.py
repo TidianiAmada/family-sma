@@ -25,15 +25,22 @@ attendues dans la boucle d'événements du modèle, ouverte à la première rés
 pour tout le run. ``run`` ferme le modèle, comme ``close`` ou la sortie d'un bloc ``with`` :
 un modèle fermé ne fait plus de pas (J96).
 
-Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
-(``baseline``, ODD v2 SM21 ; J70). Il ne tire rien au hasard : le monde lui présente ses
-options, tirées dans le flux ``attention`` de sa personne (SM13 ; J88). Il délibère quand le
-monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du run de référence
-(``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
+Chaque personne reçoit son esprit à la construction : le témoin ``RuleMind`` (``baseline``, ODD
+v2 SM21 ; J70), ou, pour un run de ``LLMMind`` (``mind``, phase 2), un ``LLMMind`` dont le repli
+est le témoin de la personne (SM13 ; J99). Le témoin ne tire rien au hasard : le monde lui
+présente ses options, tirées dans le flux ``attention`` de sa personne (SM13 ; J88). Un esprit
+délibère quand le monde repère un déclencheur, et chaque mois en régime ``monthly``, celui du
+run de référence (``deliberation.regime``, ODD v2 SM6.3 ; J71). Le modèle injecte dans chaque
 esprit le collecteur de traces du run, et le vide à la collecte de chaque pas vers
 l'observateur ``on_traces``, avec les plans adoptés au pas (``model/traces.py`` ; J72 (2)) et, si
 la configuration le demande, la situation de chaque délibération, en JSON canonique (T-127, J86).
 La mesure NTA du pas va de même à l'observateur ``on_measure`` (``model/nta_tables.py``).
+
+``LLMMind`` reçoit un client d'inférence dont la graine de chaque requête est tirée dans les
+flux de sa personne (J95 (2)). Tous les clients passent par le journal du run, que construit la
+fabrique ``journal`` sur le collecteur des appels du modèle ; celui-ci est vidé à chaque pas
+vers l'observateur ``on_calls`` (T-120, J93). Le journal est fermé à la fin du dernier pas de
+l'horizon : en rejeu, une réponse enregistrée non lue est alors une erreur dure (J99).
 """
 
 import asyncio
@@ -41,6 +48,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from types import TracebackType
 from typing import Any, Literal, Self
 
@@ -53,11 +61,12 @@ from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, 
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
 from family_abm.cognition.maturation import ProfileSchedule
 from family_abm.config.schemas import MemberSpec, SimulationConfig, StylizedHousehold
-from family_abm.core.errors import ConfigError, RunStateError
+from family_abm.core.errors import ConfigError, JournalError, RunStateError
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
     HouseholdId,
+    MindKind,
     Money,
     NeedKind,
     PersonId,
@@ -68,7 +77,12 @@ from family_abm.core.types import (
     make_run_id,
     q,
 )
+from family_abm.inference.client import InferenceClient, inference_seed
+from family_abm.inference.journal import CallSink, Journal
+from family_abm.minds.llm_mind import LLMMind
+from family_abm.minds.mind import Mind
 from family_abm.minds.situation_json import to_canonical_json
+from family_abm.minds.traces import TraceSink
 from family_abm.model import scheduler
 from family_abm.model.deliberation import (
     DeliberationRequest,
@@ -77,6 +91,7 @@ from family_abm.model.deliberation import (
     run_subphase,
 )
 from family_abm.model.events import ModelEvent
+from family_abm.model.llm_calls import CallCollector, CallObserver
 from family_abm.model.nta_tables import MeasureObserver
 from family_abm.model.scheduler import Phase
 from family_abm.model.traces import StepTraces, TraceCollector, TraceObserver, adopted_plans
@@ -94,6 +109,11 @@ type PhaseObserver = Callable[[Step, Phase, HouseholdId | None], None]
 """Observateur de l'ordonnancement : (pas, étape, foyer ou None pour une étape globale)."""
 
 STUDYING = frozenset({Status.PUPIL, Status.STUDENT, Status.STUDENT_WORKER})
+
+type JournalFactory = Callable[[CallSink], Journal]
+"""Fabrique du journal des appels d'un run de ``LLMMind``, sur le collecteur des appels du
+modèle : ``Journal.recording`` sur un serveur, ou ``Journal.replaying`` sur les appels d'un run
+enregistré (SM18 ; J93)."""
 
 
 type RunStatus = Literal["completed", "failed"]
@@ -124,6 +144,9 @@ class FamilyModel(mesa.Model):
         on_traces: TraceObserver | None = None,
         on_measure: MeasureObserver | None = None,
         resolver: Resolver = resolve_together,
+        mind: MindKind = MindKind.RULE,
+        journal: JournalFactory | None = None,
+        on_calls: CallObserver | None = None,
     ) -> None:
         super().__init__(rng=config.seed)
         self.config = config
@@ -150,6 +173,10 @@ class FamilyModel(mesa.Model):
         keeps_situations = on_traces is not None and config.output.collect.situations
         self._situations: dict[PlanKey, str] | None = {} if keeps_situations else None
         self._trace_collector = TraceCollector()  # injecté dans chaque esprit (J72 (2))
+        self.mind_kind = mind
+        self._call_collector = CallCollector()  # injecté dans le journal (J93)
+        self._on_calls = on_calls
+        self._journal = _open_journal(config, mind, journal, self._call_collector.record)
         self.households: list[HouseholdAgent] = [self._build_household(0)]
         checks = config.checks
         self.invariants = InvariantChecker(
@@ -264,11 +291,29 @@ class FamilyModel(mesa.Model):
             ),
             phys=self._initial_health(age_months / MONTHS_PER_YEAR),  # personne malade
             needs=NeedsState(),
-            mind=RuleMind(  # A_k = A₀(âge initial), fixes en V1 (J41) ; témoin (SM21)
+            mind=self._mind(aspiration, streams),
+        )
+
+    def _mind(self, aspiration: float, streams: RngStreams) -> Mind:
+        """Esprit d'une personne : le témoin, ou ``LLMMind`` avec le témoin pour repli, et un
+        client dont les graines sont tirées dans les flux de la personne (SM13 ; J95 (2), J99)."""
+
+        def witness(sink: TraceSink) -> RuleMind:
+            return RuleMind(  # A_k = A₀(âge initial), fixes en V1 (J41) ; témoin (SM21)
                 aspiration=dict.fromkeys(NeedKind, aspiration),
                 settings=self._mind_settings,
-                trace_sink=self._trace_collector.record,
-            ),
+                trace_sink=sink,
+            )
+
+        if self.mind_kind is MindKind.RULE:
+            return witness(self._trace_collector.record)
+        assert self._journal is not None  # ouvert à la construction (_open_journal)
+        seed_of = partial(inference_seed, streams)
+        return LLMMind(
+            client=InferenceClient(self.config.inference, self._journal, seed_of),
+            templates=self.config.prompts,
+            fallback=witness,
+            trace_sink=self._trace_collector.record,
         )
 
     def _initial_wage(self, member: MemberSpec, age: float) -> Money:
@@ -305,7 +350,21 @@ class FamilyModel(mesa.Model):
             self._advance(step)
         finally:
             self._collect(step)
+        if step + 1 == self.config.horizon_months:
+            self._close_journal(step)
         self.step_index += 1
+
+    def _close_journal(self, step: Step) -> None:
+        """Fin du dernier pas de l'horizon, après sa collecte : le journal est fermé, et en
+        rejeu une réponse enregistrée non lue est une erreur dure (``JournalError``), qui fait
+        échouer ce pas (SM18, J99). Un run arrêté plus tôt ne le vérifie pas."""
+        journal, self._journal = self._journal, None
+        if journal is None:
+            return
+        try:
+            journal.close()
+        except JournalError as error:
+            raise JournalError(f"pas {step}, fermeture du journal : {error}") from error
 
     def _advance(self, step: Step) -> None:
         """Le pas ``step``, de l'étape 0 à la mesure, puis l'annonce de la collecte."""
@@ -394,7 +453,11 @@ class FamilyModel(mesa.Model):
             )
         if self._runner is None:  # sans toucher à la boucle courante du processus
             self._runner = asyncio.Runner(loop_factory=asyncio.new_event_loop)
-        return self._runner.run(self._resolver(requests))
+        mark = len(self._trace_collector)
+        try:
+            return self._runner.run(self._resolver(requests))
+        finally:  # traces dans l'ordre des requêtes, même en échec (J96 ⚑ (c))
+            self._trace_collector.order_since(mark, [request.key for request in requests])
 
     def close(self) -> None:
         """Ferme le modèle : sa boucle d'événements, s'il en a ouvert une, et tout pas ultérieur
@@ -449,6 +512,7 @@ class FamilyModel(mesa.Model):
         demande, les situations remises (J86) ; l'observateur les reçoit s'il existe, sinon rien
         n'est gardé (J72 (2), J83, J84)."""
         traces = self._trace_collector.drain()
+        calls = self._call_collector.drain()
         consultations, self._consultations = tuple(self._consultations), []
         situations = self._situations
         if situations is not None:
@@ -459,6 +523,8 @@ class FamilyModel(mesa.Model):
         measured, self._measured = self._measured, None
         if self._on_measure is not None and measured is not None:
             self._on_measure(measured)
+        if self._on_calls is not None and calls:  # en dernier : son erreur n'en cache aucune
+            self._on_calls(calls)
 
     def _log(self, household: HouseholdAgent, events: list[MemberEvent]) -> None:
         self.events.extend(
@@ -494,3 +560,46 @@ def _event_loop_running() -> bool:
     except RuntimeError:
         return False
     return True
+
+
+def _open_journal(
+    config: SimulationConfig, mind: MindKind, journal: JournalFactory | None, sink: CallSink
+) -> Journal | None:
+    """Journal des appels d'un run de ``LLMMind`` ; None pour le témoin.
+
+    Raises
+    ------
+    ConfigError
+        Témoin avec un journal, ``LLMMind`` sans journal, ou ``LLMMind`` hors du bras A de M2.
+
+    Référence : ODD v2 SM13, SM18 (Run) ; J99.
+    """
+    check_mind_journal(mind, has_journal=journal is not None)
+    if journal is None:
+        return None
+    check_llm_config(config)
+    return journal(sink)
+
+
+def check_mind_journal(mind: MindKind, *, has_journal: bool) -> None:
+    """Refuse (``ConfigError``) un journal des appels pour le témoin, ou ``LLMMind`` sans
+    journal (J99).
+
+    Référence : ODD v2 SM18 (Run)."""
+    if mind is MindKind.RULE and has_journal:
+        raise ConfigError("esprit rule : aucun journal des appels au modèle de langage (J99)")
+    if mind is MindKind.LLM and not has_journal:
+        raise ConfigError("esprit llm : un journal des appels, en record ou en replay (J99)")
+
+
+def check_llm_config(config: SimulationConfig) -> None:
+    """Refuse (``ConfigError``) une configuration que ``LLMMind`` ne joue pas : les bras B et C
+    de M2 (``household.allocation.choice_set: free``), tant que l'auteur n'a pas choisi le bras
+    principal (choix de l'auteur, J99 (2) ; J92 ⚑ (b)).
+
+    Référence : ODD v2 §1.4, SM13."""
+    if config.household.allocation.choice_set != "reference":
+        raise ConfigError(
+            "esprit llm : bras A de M2 seulement (household.allocation.choice_set: reference),"
+            " tant que l'auteur n'a pas choisi le bras principal (J99 (2), J92 ⚑ (b))"
+        )

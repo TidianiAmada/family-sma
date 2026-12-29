@@ -96,14 +96,14 @@ def placeholders(template: str) -> frozenset[str]:
     return frozenset(names)
 
 
-def _expect(template: str, names: set[str], where: str, *, at_most: bool = False) -> None:
+def _expect(template: str, names: set[str], where: str) -> None:
     """Refuse (``ValueError``, qui nomme le gabarit) un gabarit dont les emplacements ne sont
-    pas ``names`` (ou sont hors de ``names``, si ``at_most``)."""
+    pas exactement ``names``."""
     try:
         found = placeholders(template)
     except ValueError as exc:
         raise ValueError(f"{where} : {exc}") from exc
-    if not found <= names if at_most else found != names:
+    if found != names:
         raise ValueError(f"{where} : emplacements {sorted(found)}, attendus {sorted(names)}")
 
 
@@ -140,19 +140,30 @@ class GlossaryPrompts(ConfigModel):
     separator: str
 
 
+class DemandOutputPrompts(ConfigModel):
+    """Sortie de la demande : la raison, puis un niveau pour l'alimentation et un pour les
+    autres besoins (J68 (2), J99 (1))."""
+
+    food: str = Field(pattern=r"^[a-z_]+$")
+    other: str = Field(pattern=r"^[a-z_]+$")
+    instruction: str  # {reason}, {food}, {other}
+
+
 class OutputPrompts(ConfigModel):
-    """Sortie demandée : un objet JSON à deux clés, la raison puis le choix."""
+    """Sortie demandée : un objet JSON, la raison puis le choix ; pour la demande, la raison
+    puis les deux niveaux."""
 
     reason: str = Field(pattern=r"^[a-z_]+$")
     choice: str = Field(pattern=r"^[a-z_]+$")
     instruction: str  # {reason}, {choice}
+    demand: DemandOutputPrompts
 
 
 class RetryPrompts(ConfigModel):
     """Message de la reprise unique : il nomme l'erreur de la réponse invalide (J98 (3))."""
 
     message: str  # {fault}
-    faults: dict[OutputFault, str]  # {reason} et {choice} permis : les clés demandées
+    faults: dict[OutputFault, str]
 
 
 class PromptTemplates(ConfigModel):
@@ -172,7 +183,6 @@ class PromptTemplates(ConfigModel):
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
         user = {"instructions", "perception", "situation", "listing", "output"}
-        keys = {"reason", "choice"}
         _plain(self.system, "prompts.system")
         _expect(self.user, user, "prompts.user")
         _plain(self.perception, "prompts.perception")
@@ -187,12 +197,17 @@ class PromptTemplates(ConfigModel):
         _expect(self.glossary.sentence, {"descriptions"}, "prompts.glossary.sentence")
         _expect(self.glossary.item, {"option", "meaning"}, "prompts.glossary.item")
         _plain(self.glossary.separator, "prompts.glossary.separator")
-        _expect(self.output.instruction, keys, "prompts.output")
-        if self.output.reason == self.output.choice:
+        output, demand = self.output, self.output.demand
+        _expect(output.instruction, {"reason", "choice"}, "prompts.output")
+        _expect(demand.instruction, {"reason", "food", "other"}, "prompts.output.demand")
+        if output.reason == output.choice:
             raise ValueError("prompts.output : la raison et le choix ont la même clé")
+        demand_keys = (output.reason, demand.food, demand.other)
+        if len(set(demand_keys)) != len(demand_keys):
+            raise ValueError("prompts.output.demand : la raison et les deux niveaux, trois clés")
         _expect(self.retry.message, {"fault"}, "prompts.retry.message")
         for fault, text in self.retry.faults.items():
-            _expect(text, keys, f"prompts.retry.faults.{fault}", at_most=True)
+            _plain(text, f"prompts.retry.faults.{fault}")
         self._complete()
         return self
 

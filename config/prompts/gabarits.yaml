@@ -3,8 +3,10 @@
 # emplacement, montré tel quel, n'a aucune accolade (J98 (1)).
 # Textes de l'essai T-129 (reformulation R1, cadre neutre ; kaggle/spike/prompts/), aux quatre
 # corrections de J94 (2) près : projections regroupées et sens de `priority` (allocation),
-# malade délibérant (soins), écart au revenu actuel (usage du temps) ; les messages de la
-# reprise sont nouveaux (J98 (3)). Textes provisoires, non
+# malade délibérant (soins), écart au revenu actuel (usage du temps). Textes nouveaux, que
+# l'essai n'a pas mesurés : les messages de la reprise (J98 (3)) ; pour la demande à deux choix
+# (J99 (1)), la dernière phrase de sa consigne, sa consigne de sortie (`output.demand`) et les
+# messages `keys` et `not_in_list`, réécrits pour tous les domaines. Textes provisoires, non
 # gelés : ils seront gelés et datés avant tout run de validation (règle dure 11), puis recopiés
 # in extenso dans l'Annexe E de l'ODD v2.
 
@@ -88,6 +90,8 @@ domains:
       study_work: "étudier en travaillant"
       drop_out: "quitter les études"
       light_work: "faire un petit travail à la retraite"
+  # Demande : la dernière phrase de la consigne est nouvelle (J99 (1)), les autres viennent de
+  # l'essai.
   demand:
     instructions:
       default: |-
@@ -95,7 +99,7 @@ domains:
 
         Dans la situation, `menu.amounts` donne, pour chaque niveau, les montants demandés par poste, et `menu.factors` le niveau rapporté au niveau normal ; `household_size` est le nombre de membres du foyer.
 
-        Le niveau choisi vaut pour l'alimentation et pour les autres besoins.
+        Vous choisissez un niveau pour l'alimentation et un niveau pour les autres besoins, chacun parmi les options de la liste : le même, ou deux différents.
     options:
       sub: "niveau de subsistance"
       norm: "niveau normal"
@@ -132,21 +136,30 @@ domains:
       enroll: "l'inscrire"
       not_enroll: "ne pas l'inscrire"
 
-# Sortie contrainte : la raison puis le choix (essai T-129, §4).
+# Sortie contrainte : la raison puis le choix (essai T-129, §4) ; pour la demande, la raison
+# puis un niveau par poste (J68 (2), J99 (1) ; texte nouveau, que l'essai n'a pas mesuré).
 output:
   reason: "raison"
   choice: "choix"
   instruction: >-
     Répondez par un objet JSON de la forme {{"{reason}": "…", "{choice}": "…"}} : `{reason}` en
     une ou deux phrases, `{choice}` égal à l'une des options de la liste.
+  demand:
+    food: "alimentation"
+    other: "autres"
+    instruction: >-
+      Répondez par un objet JSON de la forme {{"{reason}": "…", "{food}": "…", "{other}": "…"}} :
+      `{reason}` en une ou deux phrases, `{food}` le niveau choisi pour l'alimentation et
+      `{other}` le niveau choisi pour les autres besoins, chacun égal à l'une des options de la
+      liste.
 
 # Reprise unique : la conversation reprend avec la réponse invalide et ce message (J98 (3)).
-# Textes nouveaux (l'essai n'avait pas de reprise) ; {reason} et {choice} : les clés demandées.
+# Textes nouveaux (l'essai n'avait pas de reprise), communs à tous les domaines.
 retry:
   message: "{fault} Répondez de nouveau, uniquement par l'objet JSON demandé."
   faults:
     truncated: "Votre réponse a été interrompue avant la fin : donnez une raison plus courte."
     not_json: "Votre réponse n'est pas un objet JSON."
-    keys: "Votre réponse doit avoir exactement deux clés, `{reason}` puis `{choice}`, et aucune autre."
+    keys: "Votre réponse doit avoir exactement les clés de l'objet JSON demandé, chacune une fois, et aucune autre."
     empty_reason: "La raison de votre réponse est vide ou n'est pas un texte."
-    not_in_list: "Votre choix n'est pas l'une des options de la liste."
+    not_in_list: "Chaque choix de votre réponse doit être l'une des options de la liste."

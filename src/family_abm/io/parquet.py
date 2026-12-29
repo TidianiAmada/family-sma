@@ -347,6 +347,19 @@ def read_rows(run_dir: Path, table: str) -> list[dict[str, Any]]:
     return rows
 
 
+def read_run_json(run_dir: Path) -> dict[str, Any]:
+    """Métadonnées ``run.json`` d'un run écrit, que ``RunWriter.write_run_json`` a écrites.
+    Lève ``OutputError`` si le fichier manque, ne se lit pas en JSON ou n'est pas un objet."""
+    path = run_dir / RUN_JSON
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise OutputError(f"{path} illisible ({error})") from error
+    if not isinstance(meta, dict):
+        raise OutputError(f"{path} : un objet JSON attendu")
+    return meta
+
+
 class TableWriter:
     """Un fichier Parquet, écrit groupe de lignes par groupe de lignes."""
 

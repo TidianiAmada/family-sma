@@ -280,6 +280,28 @@ def load_config(
     return config
 
 
+def load_resolved_config(path: Path | str) -> SimulationConfig:
+    """Relit la configuration résolue d'un run (``config.resolved.yaml``), validée comme au
+    chargement : la même configuration, de même empreinte. Sert au rejeu d'un run enregistré.
+
+    Raises
+    ------
+    ConfigError
+        Fichier absent ou illisible, configuration invalide, chemin de provenance absent.
+
+    Référence : ODD v2 SM18 (Run) ; J99.
+    """
+    raw = _read_yaml(Path(path))
+    try:
+        config = SimulationConfig.model_validate_json(
+            json.dumps(raw, default=_json_scalar), strict=True
+        )
+    except ValidationError as exc:
+        raise ConfigError(f"{path} : {_format_validation_error(exc)}") from exc
+    _check_provenance_paths(config)
+    return config
+
+
 def load_registry(config_dir: Path | str, config: SimulationConfig) -> ParametersRegistry:
     """Charge le registre des paramètres (03 §12) ; chaque chemin d'un espace de noms chargé
     doit désigner au moins un paramètre de ``config``."""

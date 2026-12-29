@@ -18,7 +18,10 @@ Analyse statique du paquet :
 - les plans ne viennent que de ``Mind.deliberate`` : le modèle résout par ``resolve_together``,
   et aucun appel de ``src/`` ne lui passe d'autre résolveur (J84, J96) ;
 - le témoin ne tire rien au hasard : ``baseline/`` n'importe ni ``numpy``, ni ``random``, ni les
-  flux de tirage, ni la présentation des options, que le monde lui remet déjà faite (J88).
+  flux de tirage, ni la présentation des options, que le monde lui remet déjà faite (J88) ;
+- parmi les esprits, seul ``minds/llm_mind.py`` importe l'inférence (règle dure 15 ; J99) : les
+  contrats C11, C12, C21 et C24 le tiennent module par module, ce test vaut aussi pour les
+  modules à venir.
 """
 
 import ast
@@ -31,6 +34,7 @@ DELIBERATION_CYCLE = "model/deliberation.py"
 MODEL = "model/family_model.py"
 ABSTRACT_BASES = frozenset({"ABC", "ABCMeta", "Protocol"})
 MIND_OWNERS = frozenset({"minds", "baseline"})  # paquets des esprits
+INFERENCE = "family_abm.inference"
 REFLECTION = frozenset({"getattr", "setattr", "delattr", "hasattr"})
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -248,6 +252,16 @@ def test_the_witness_draws_nothing() -> None:
         "family_abm.core",
         "family_abm.core.rng",
     ]
+
+
+def test_among_the_minds_only_llm_mind_imports_the_inference() -> None:
+    reaching = {
+        module
+        for module, tree in _modules()
+        if module.split("/")[0] == "minds"
+        and any(name == INFERENCE or name.startswith(INFERENCE + ".") for name in _imports(tree))
+    }
+    assert reaching == {"minds/llm_mind.py"}
 
 
 def test_the_detector_sees_aliases_and_reflection() -> None:

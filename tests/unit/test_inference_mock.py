@@ -24,6 +24,7 @@ def _request(content: str) -> LLMRequest:
     return LLMRequest(
         model="simulé",
         revision="0",
+        thinking=False,
         messages=(Message("user", content),),
         temperature=0.7,
         top_p=0.8,

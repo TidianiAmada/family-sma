@@ -1,0 +1,41 @@
+# Inférence de LLMMind (ODD v2 SM18, bloc C ; J95, J98 ; T-122). Recopiée dans
+# config.resolved.yaml. La graine de chaque requête est tirée par délibération et par essai
+# dans le flux `inference` (J95 (2)) : elle n'est pas ici. L'adresse du serveur et la borne de
+# concurrence, réglages d'infrastructure, viendront avec le transport HTTP (T-130).
+provenance: FIX_LIT
+source: "Feuille de route v3 (Q9) et ODD v2 SM18 ; réglages de l'essai T-129 (docs/essais/essai_llm_T129.md, §4) ; détail valeur par valeur ci-dessous"
+
+model: "Qwen/Qwen3-8B"
+revision: "b968826d9c46dd6066d109eabc6255188de91218"   # révision de l'essai T-129 (J91)
+thinking: false                  # mode réflexion désactivé : seule valeur admise (SM18, bloc C)
+temperature: 0.7
+top_p: 0.8
+top_k: 20
+max_tokens: 384                  # jetons de la réponse : ceux du bras de référence de l'essai
+retries: 1                       # reprise unique après une sortie invalide (SM18)
+
+provenance_by_path:
+  model:
+    provenance: FIX_LIT
+    source: "Modèle principal à poids ouverts de la feuille de route v3 (Q9) ; Qwen3-8B, celui de l'essai T-129 (docs/essais/essai_llm_T129.md, §4)"
+  revision:
+    provenance: FIX_LIT
+    source: "Révision du modèle utilisée dans l'essai T-129 (J91 ; docs/essais/essai_llm_T129.md, §4)"
+  thinking:
+    provenance: FIX_LIT
+    source: "Feuille de route v3 (Q9) : Qwen3-8B sans mode réflexion ; ODD v2 SM18, bloc C"
+  temperature:
+    provenance: FIX_LIT
+    source: "Carte du modèle Qwen3-8B, réglages recommandés sans mode réflexion (température 0,7, top_p 0,8, top_k 20), repris de l'essai T-129 (§4) ; à vérifier par bibliothecaire avant toute citation"
+  top_p:
+    provenance: FIX_LIT
+    source: "Carte du modèle Qwen3-8B, comme la température ; à vérifier par bibliothecaire"
+  top_k:
+    provenance: FIX_LIT
+    source: "Carte du modèle Qwen3-8B, comme la température ; à vérifier par bibliothecaire"
+  max_tokens:
+    provenance: FIX_LIT
+    source: "Essai T-129, bras de référence (§4) : 384 jetons, sans réponse tronquée sur 1 555 appels"
+  retries:
+    provenance: FIX_LIT
+    source: "ODD v2 SM18, bloc D : reprise unique après une sortie invalide, puis repli sur le témoin (feuille de route v3) ; J98 (3)"

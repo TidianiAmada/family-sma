@@ -1,0 +1,218 @@
+"""Configuration de l'inférence et gabarits des prompts de ``LLMMind`` (``config/inference.yaml``,
+``config/prompts/gabarits.yaml`` ; ODD v2 SM18, blocs C et D ; J95, J98 ; T-122).
+
+Les textes de prompt vivent dans la configuration, jamais dans ``src/`` (règle dure 3). Ils sont
+remplis par ``str.format`` (J98 (1)) : chaque gabarit est validé à la lecture, sur les noms
+exacts de ses emplacements, pour qu'un gabarit mal écrit soit refusé au chargement et non au
+milieu d'un run. Un texte que ``str.format`` ne remplit pas ne porte aucune accolade : il serait
+montré tel quel, ``{{`` compris.
+
+L'adresse du serveur et la borne de concurrence, réglages d'infrastructure qui ne changent
+aucune réponse, viendront avec le transport HTTP (T-130), hors de l'empreinte du modèle (J98).
+"""
+
+from collections.abc import Mapping
+from enum import StrEnum
+from string import Formatter
+from types import MappingProxyType
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+
+from family_abm.config.base import ConfigModel, ValueProvenance
+from family_abm.core.types import DecisionDomain, OutputFault
+from family_abm.protocol.actions import CareOption, DemandLevel, EnrollmentOption, TimeUseOption
+
+
+class InferenceSettings(ConfigModel):
+    """Paramètres d'inférence de ``LLMMind`` (ODD v2 SM18, bloc C), recopiés dans
+    ``config.resolved.yaml``. La graine de chaque requête n'en fait pas partie : elle est tirée
+    par délibération et par essai (J95 (2))."""
+
+    model: str = Field(min_length=1)
+    revision: str = Field(min_length=1)
+    thinking: Literal[False]  # mode réflexion désactivé (SM18, bloc C)
+    temperature: float = Field(ge=0)
+    top_p: float = Field(gt=0, le=1)
+    top_k: int = Field(ge=-1)  # -1 : sans borne (convention de vLLM) ; 0 refusé
+    max_tokens: int = Field(ge=1)  # jetons de la réponse
+    retries: int = Field(ge=0, le=1)  # reprise unique après une sortie invalide (SM18)
+    provenance_by_path: dict[str, ValueProvenance] = Field(default_factory=dict)
+
+    @property
+    def attempts(self) -> int:
+        """Nombre d'essais d'une délibération : le premier, puis les reprises."""
+        return 1 + self.retries
+
+    @model_validator(mode="after")
+    def _one_way_to_say_unbounded(self) -> Self:
+        """« Sans borne » ne s'écrit que -1, pour qu'une même requête n'ait qu'une empreinte."""
+        if self.top_k == 0:
+            raise ValueError("inference.top_k : -1 (sans borne) ou au moins 1")
+        return self
+
+
+class Variant(StrEnum):
+    """Variante de la consigne d'un domaine : la consigne des soins dit si le malade est le
+    délibérant lui-même (J94 (2) (iii)) ; les autres domaines n'en ont qu'une."""
+
+    DEFAULT = "default"
+    SELF = "self"  # soins : le malade est le délibérant
+    OTHER = "other"  # soins : le malade est un autre membre, dont le délibérant décide
+
+
+OPTIONS_OF: Mapping[DecisionDomain, frozenset[str]] = MappingProxyType(
+    {
+        DecisionDomain.TIME_USE: frozenset(TimeUseOption),
+        DecisionDomain.DEMAND: frozenset(DemandLevel),
+        DecisionDomain.CARE: frozenset(CareOption),
+        DecisionDomain.ALLOCATION: frozenset(),  # structures décrites champ par champ
+        DecisionDomain.ENROLLMENT: frozenset(EnrollmentOption),
+    }
+)
+"""Options dont un domaine délibéré donne le sens, une phrase par option."""
+
+VARIANTS_OF: Mapping[DecisionDomain, frozenset[Variant]] = MappingProxyType(
+    {
+        domain: frozenset({Variant.SELF, Variant.OTHER})
+        if domain is DecisionDomain.CARE
+        else frozenset({Variant.DEFAULT})
+        for domain in OPTIONS_OF
+    }
+)
+
+
+def placeholders(template: str) -> frozenset[str]:
+    """Noms des emplacements ``{nom}`` d'un gabarit ; ``{{`` et ``}}`` sont des accolades.
+    ``ValueError`` pour une accolade seule, ou un emplacement avec conversion ou format
+    (``{nom!r}``, ``{nom:>5}``), qui pourrait cacher un autre emplacement."""
+    names: set[str] = set()
+    for _, name, spec, conversion in Formatter().parse(template):
+        if name is None:
+            continue
+        if spec or conversion:
+            raise ValueError(f"emplacement {{{name}}} avec conversion ou format")
+        names.add(name)
+    return frozenset(names)
+
+
+def _expect(template: str, names: set[str], where: str, *, at_most: bool = False) -> None:
+    """Refuse (``ValueError``, qui nomme le gabarit) un gabarit dont les emplacements ne sont
+    pas ``names`` (ou sont hors de ``names``, si ``at_most``)."""
+    try:
+        found = placeholders(template)
+    except ValueError as exc:
+        raise ValueError(f"{where} : {exc}") from exc
+    if not found <= names if at_most else found != names:
+        raise ValueError(f"{where} : emplacements {sorted(found)}, attendus {sorted(names)}")
+
+
+def _plain(text: str, where: str) -> None:
+    """Refuse une accolade dans un texte que ``str.format`` ne remplit pas : il serait montré
+    tel quel."""
+    if "{" in text or "}" in text:
+        raise ValueError(f"{where} : accolade dans un texte sans emplacement")
+
+
+class DomainPrompt(ConfigModel):
+    """Consigne d'un domaine, par variante, et sens de chacune de ses options."""
+
+    instructions: dict[Variant, str]
+    options: dict[str, str] = Field(default_factory=dict)
+
+
+class StatusQuoPrompts(ConfigModel):
+    """Phrase du statu quo, propre à chaque domaine (J94 (1)) : ``one`` pour une option,
+    ``two`` pour la demande dont les deux niveaux en cours diffèrent."""
+
+    label: str  # une option nommée dans la phrase : {option}
+    separator: str
+    last_separator: str
+    one: dict[DecisionDomain, str]
+    two: dict[DecisionDomain, str]
+
+
+class GlossaryPrompts(ConfigModel):
+    """Phrase qui donne le sens des options présentées, dans l'ordre montré."""
+
+    sentence: str  # {descriptions}
+    item: str  # {option}, {meaning}
+    separator: str
+
+
+class OutputPrompts(ConfigModel):
+    """Sortie demandée : un objet JSON à deux clés, la raison puis le choix."""
+
+    reason: str = Field(pattern=r"^[a-z_]+$")
+    choice: str = Field(pattern=r"^[a-z_]+$")
+    instruction: str  # {reason}, {choice}
+
+
+class RetryPrompts(ConfigModel):
+    """Message de la reprise unique : il nomme l'erreur de la réponse invalide (J98 (3))."""
+
+    message: str  # {fault}
+    faults: dict[OutputFault, str]  # {reason} et {choice} permis : les clés demandées
+
+
+class PromptTemplates(ConfigModel):
+    """Gabarits des deux messages d'une délibération de ``LLMMind`` (ODD v2 SM18, bloc D)."""
+
+    system: str
+    user: str  # {instructions}, {perception}, {situation}, {listing}, {output}
+    perception: str
+    listing: str  # {options}
+    option_line: str  # {option}
+    status_quo: StatusQuoPrompts
+    glossary: GlossaryPrompts
+    domains: dict[DecisionDomain, DomainPrompt]
+    output: OutputPrompts
+    retry: RetryPrompts
+
+    @model_validator(mode="after")
+    def _well_formed(self) -> Self:
+        user = {"instructions", "perception", "situation", "listing", "output"}
+        keys = {"reason", "choice"}
+        _plain(self.system, "prompts.system")
+        _expect(self.user, user, "prompts.user")
+        _plain(self.perception, "prompts.perception")
+        _expect(self.listing, {"options"}, "prompts.listing")
+        _expect(self.option_line, {"option"}, "prompts.option_line")
+        _expect(self.status_quo.label, {"option"}, "prompts.status_quo.label")
+        for word in (self.status_quo.separator, self.status_quo.last_separator):
+            _plain(word, "prompts.status_quo")
+        for kind, sentences in (("one", self.status_quo.one), ("two", self.status_quo.two)):
+            for domain, sentence in sentences.items():
+                _expect(sentence, {"labels"}, f"prompts.status_quo.{kind}.{domain}")
+        _expect(self.glossary.sentence, {"descriptions"}, "prompts.glossary.sentence")
+        _expect(self.glossary.item, {"option", "meaning"}, "prompts.glossary.item")
+        _plain(self.glossary.separator, "prompts.glossary.separator")
+        _expect(self.output.instruction, keys, "prompts.output")
+        if self.output.reason == self.output.choice:
+            raise ValueError("prompts.output : la raison et le choix ont la même clé")
+        _expect(self.retry.message, {"fault"}, "prompts.retry.message")
+        for fault, text in self.retry.faults.items():
+            _expect(text, keys, f"prompts.retry.faults.{fault}", at_most=True)
+        self._complete()
+        return self
+
+    def _complete(self) -> None:
+        """Un gabarit par domaine délibéré, par variante et par option ; une phrase de statu
+        quo par domaine ; un message par type d'erreur."""
+        if self.domains.keys() != OPTIONS_OF.keys():
+            raise ValueError(f"prompts.domains : domaines {sorted(self.domains)}")
+        for domain, prompt in self.domains.items():
+            if prompt.instructions.keys() != VARIANTS_OF[domain]:
+                raise ValueError(
+                    f"prompts.domains.{domain} : variantes {sorted(prompt.instructions)}"
+                )
+            if prompt.options.keys() != OPTIONS_OF[domain]:
+                raise ValueError(f"prompts.domains.{domain} : options {sorted(prompt.options)}")
+            for text in (*prompt.instructions.values(), *prompt.options.values()):
+                _plain(text, f"prompts.domains.{domain}")
+        if self.status_quo.one.keys() != OPTIONS_OF.keys():
+            raise ValueError(f"prompts.status_quo.one : domaines {sorted(self.status_quo.one)}")
+        if self.status_quo.two.keys() != {DecisionDomain.DEMAND}:
+            raise ValueError("prompts.status_quo.two : la demande seule a deux niveaux en cours")
+        if self.retry.faults.keys() != set(OutputFault):
+            raise ValueError(f"prompts.retry.faults : erreurs {sorted(self.retry.faults)}")

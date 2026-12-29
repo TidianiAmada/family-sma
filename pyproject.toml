@@ -191,9 +191,10 @@ name = "C11: L'interface Mind est une feuille : ni inférence, ni témoin, ni au
 type = "forbidden"
 source_modules = ["family_abm.minds.mind"]
 forbidden_modules = ["family_abm.inference", "family_abm.baseline", "family_abm.minds.*"]
-# J72 (1) : LLMMind (minds/llm_mind.py) importera l'inférence, dont le constructeur de prompts
-# importera les situations. Un module interdit qui n'existe pas encore est contrôlé dès qu'il
-# existe ; une faute de frappe dans son nom passerait donc sans message.
+# J72 (1) : LLMMind (minds/llm_mind.py) importera l'inférence ; le constructeur de prompts ne lit
+# que le texte JSON des situations et n'importe aucun esprit (C23, J98). Un module interdit qui
+# n'existe pas encore est contrôlé dès qu'il existe ; une faute de frappe dans son nom passerait
+# donc sans message.
 
 [[tool.importlinter.contracts]]
 id = "C12"
@@ -227,8 +228,8 @@ forbidden_modules = [
     "family_abm.minds.llm_mind",
     "family_abm.minds.deliberation",
 ]
-# J86 : le constructeur de prompts (inference/prompts.py, T-122) l'importera, et il ne doit
-# atteindre l'état d'aucun esprit. Un module pas encore écrit est contrôlé dès qu'il existe.
+# J86 : LLMMind (T-121) l'écrira, et la remettra en texte au constructeur de prompts, qui
+# n'importe aucun esprit (C23, J98). Un module pas encore écrit est contrôlé dès qu'il existe.
 
 [[tool.importlinter.contracts]]
 id = "C13"
@@ -335,14 +336,13 @@ forbidden_modules = [
     "family_abm.baseline",
     "family_abm.cognition",
     "family_abm.population",
-    "family_abm.minds.llm_mind",
-    "family_abm.minds.deliberation",
+    "family_abm.minds",
 ]
 # J93 : le modèle construit le journal et l'injecte ; model/llm_calls.py écrit et relit la
-# table llm_calls par io/. Le constructeur de prompts (T-122) lira la forme écrite des
-# situations (minds/situation_json.py, J86), permise. llm_mind et deliberation, pas encore écrits,
-# porteront l'état de LLMMind : contrôlés dès qu'ils existent. Monde, protocole, agents,
-# témoin, configuration et mesure n'importent pas l'inférence (C6, C9, C18, C22, C20, C15).
+# table llm_calls par io/. J98 : le constructeur de prompts ne reçoit la situation qu'en texte,
+# sa forme écrite (J86), et l'inférence n'importe aucun module des esprits : c'est LLMMind
+# (minds/, T-121) qui importe l'inférence. Monde, protocole, agents, témoin, configuration et
+# mesure n'importent pas l'inférence (C6, C9, C18, C22, C20, C15).
 
 [[tool.importlinter.contracts]]
 id = "C15"

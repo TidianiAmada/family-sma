@@ -83,7 +83,7 @@ async def resolve_together(requests: Sequence[DeliberationRequest]) -> list[Plan
     notes celles des requêtes suivantes. L'erreur relevée ne dépend donc pas de l'ordre dans
     lequel les délibérations finissent, et aucune ne se prolonge dans la sous-phase suivante
     (J96). Les esprits ne tirent rien ici : la liste présentée est tirée à la détection, et la
-    graine d'une requête au modèle de langage le sera par un générateur propre à la délibération
+    graine d'une requête au modèle de langage est tirée d'un générateur propre à la délibération
     (J95 (2), T-122) ; l'ordre des foyers ne change aucun tirage.
 
     Returns
@@ -94,7 +94,8 @@ async def resolve_together(requests: Sequence[DeliberationRequest]) -> list[Plan
     Raises
     ------
     Exception
-        L'erreur de la première délibération en échec, dans l'ordre des requêtes.
+        L'erreur de la première délibération en échec, dans l'ordre des requêtes ; une note
+        nomme cette délibération, et une note par autre délibération en échec.
 
     Référence : ODD v2 §3.2, SM6.3 ; J95 (1), J96.
     """
@@ -109,11 +110,17 @@ async def resolve_together(requests: Sequence[DeliberationRequest]) -> list[Plan
         else:
             plans.append(outcome)
     if failures:
-        (_, first), *others = failures
+        (first_key, first), *others = failures
+        first.add_note(f"délibération en échec : {_named(first_key)}")
         for key, error in others:
-            first.add_note(f"{key.domain.value} de {key.decider} pour {key.member} : {error!r}")
+            first.add_note(f"aussi en échec : {_named(key)} : {error!r}")
         raise first
     return plans
+
+
+def _named(key: PlanKey) -> str:
+    """Une délibération en clair : domaine, décideur, membre concerné."""
+    return f"{key.domain.value} de {key.decider} pour {key.member}"
 
 
 @dataclass(frozen=True, slots=True)

@@ -34,6 +34,7 @@ from family_abm.inference.journal import (
     LLMResponse,
     Message,
     canonical_json,
+    compact_json,
 )
 from family_abm.inference.mock import ScriptedLLM
 
@@ -44,6 +45,7 @@ def _request(content: str = "situation A", seed: int = 7, **changes: Any) -> LLM
     request = LLMRequest(
         model="Qwen/Qwen3-8B",
         revision="b968826d",
+        thinking=False,
         messages=(Message("system", "consigne"), Message("user", content)),
         temperature=0.7,
         top_p=0.8,
@@ -102,6 +104,7 @@ def test_equal_requests_have_the_same_fingerprint() -> None:
     [
         {"model": "Qwen/Qwen3-14B"},
         {"revision": "0000000"},
+        {"thinking": True},
         {"messages": (Message("user", "situation A"),)},
         {"temperature": 0.0},
         {"top_p": 1.0},
@@ -138,7 +141,8 @@ def test_canonical_json_sorts_keys_and_refuses_non_finite_numbers() -> None:
         {"seed": 2**63},  # hors de la colonne int64
         {"seed": -1},
         {"seed": True},
-        {"response_schema": '{"b": 1, "a": 2}'},  # JSON non canonique
+        {"thinking": 0},  # s'écrirait 0 et se relirait False
+        {"response_schema": '{"b": 1, "a": 2}'},  # JSON non compact
         {"response_schema": "pas du JSON"},
     ],
 )
@@ -342,3 +346,12 @@ def test_concurrent_calls_are_ranked_at_issue_and_replay_identically() -> None:
 
     assert asyncio.run(replay_both()) == ["émise 0", "émise 1"]
     replay.close()
+
+
+def test_the_output_schema_keeps_the_order_of_its_keys() -> None:
+    """Sous décodage guidé, l'ordre des propriétés fixe l'ordre de génération : deux ordres sont
+    deux requêtes (J98)."""
+    reason_first = _request(response_schema='{"raison":1,"choix":2}')
+    choice_first = _request(response_schema='{"choix":2,"raison":1}')
+    assert reason_first.response_schema == compact_json({"raison": 1, "choix": 2})
+    assert reason_first.fingerprint() != choice_first.fingerprint()

@@ -1,5 +1,5 @@
 """Inférence (ODD v2 SM18) : journal des appels au modèle de langage et LLM simulé (T-120) ;
-client, gabarits de prompts et validation des sorties à venir (T-122).
+client, prompts, lecture des sorties et reprise unique (T-122) ; transport HTTP à venir (T-130).
 
 Le paquet ne dépend ni du monde, ni des agents, ni du modèle, ni des sorties, ni du témoin
 (contrat C23) : le modèle construit le journal et l'injecte, et ``model/llm_calls.py`` écrit et

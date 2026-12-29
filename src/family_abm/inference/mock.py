@@ -18,10 +18,7 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 
 from family_abm.core.errors import InferenceError
-from family_abm.inference.journal import LLMRequest, LLMResponse
-
-FINISH_STOP = "stop"
-"""Raison de fin d'une réponse écrite en texte : arrêt normal du modèle."""
+from family_abm.inference.journal import FINISH_STOP, LLMRequest, LLMResponse
 
 type Reply = str | LLMResponse
 """Réponse écrite : un texte, ou une réponse complète (raison de fin, jetons)."""

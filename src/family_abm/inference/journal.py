@@ -20,8 +20,9 @@ fermeture, une réponse non lue sont des erreurs dures (``JournalError``) : ni r
 au serveur.
 
 Un échec du serveur se propage sans rien inscrire, et le rang de la requête reste pris : une
-reprise après une panne se fait dans le serveur injecté, sous le journal (T-122) ; refaite
-au-dessus du journal, la requête prendrait un nouveau rang et ne se rejouerait pas.
+reprise après une panne se ferait dans le serveur injecté, sous le journal (T-130) ; refaite
+au-dessus du journal, la requête prendrait un nouveau rang et ne se rejouerait pas. La reprise
+après une sortie invalide (T-122) est une autre requête, qui prend son propre rang.
 
 Le journal ne tire aucun aléa : la graine de chaque requête est tirée par l'appelant dans le
 flux ``inference`` (règle dure 8, T-122) et fait partie de l'empreinte.
@@ -41,9 +42,13 @@ import numpy as np
 from family_abm.core.errors import InferenceError, JournalError
 from family_abm.core.types import DecisionDomain, JournalMode, PersonId, Step
 
-_SEEDS = np.iinfo(np.int64)
-"""Graines admises : celles que la colonne ``seed`` (``int64``) de ``llm_calls`` relit telles
-quelles, positives."""
+MAX_SEED = int(np.iinfo(np.int64).max)
+"""Plus grande graine admise : les graines, positives, sont celles que la colonne ``seed``
+(``int64``) de ``llm_calls`` relit telles quelles."""
+
+SYSTEM, USER, ASSISTANT = "system", "user", "assistant"  # rôles des messages (API OpenAI)
+FINISH_STOP = "stop"  # raison de fin d'une réponse achevée (API OpenAI)
+FINISH_LENGTH = "length"  # raison de fin d'une réponse coupée à ``max_tokens``
 
 
 def canonical_json(value: object) -> str:
@@ -70,27 +75,32 @@ class LLMRequest:
     La construction refuse (``InferenceError``) ce qui ne se relirait pas à l'identique de la
     table ``llm_calls`` : température ou ``top_p`` qui n'est pas un flottant fini (un entier
     s'écrirait ``1`` dans l'empreinte et se relirait ``1.0``), graine hors de ``int64`` ou
-    négative, schéma de sortie qui n'est pas du JSON canonique.
+    négative, schéma de sortie qui n'est pas du JSON compact. Le schéma garde l'ordre de ses
+    clés : sous décodage guidé, l'ordre des propriétés fixe celui de leur génération, et la
+    raison est écrite avant le choix (SM18 ; J98).
     """
 
     model: str
     revision: str
+    thinking: bool  # mode réflexion : False, seule valeur admise (SM18, bloc C)
     messages: tuple[Message, ...]
     temperature: float
     top_p: float
     top_k: int
     max_tokens: int
     seed: int  # tirée dans le flux ``inference`` (règle dure 8)
-    response_schema: str | None  # schéma de la sortie contrainte, en JSON canonique ; None : libre
+    response_schema: str | None  # schéma de la sortie contrainte, en JSON compact ; None : libre
 
     def __post_init__(self) -> None:
         for name, value in (("temperature", self.temperature), ("top_p", self.top_p)):
             if not isinstance(value, float) or not math.isfinite(value):
                 raise InferenceError(f"requête : {name} doit être un flottant fini ({value!r})")
-        if isinstance(self.seed, bool) or not 0 <= self.seed <= _SEEDS.max:
+        if not isinstance(self.thinking, bool):
+            raise InferenceError(f"requête : thinking doit être un booléen ({self.thinking!r})")
+        if isinstance(self.seed, bool) or not 0 <= self.seed <= MAX_SEED:
             raise InferenceError(f"requête : graine hors de int64 positif ({self.seed!r})")
-        if self.response_schema is not None and not _is_canonical(self.response_schema):
-            raise InferenceError("requête : le schéma de sortie n'est pas du JSON canonique")
+        if self.response_schema is not None and not _is_compact(self.response_schema):
+            raise InferenceError("requête : le schéma de sortie n'est pas du JSON compact")
 
     def canonical(self) -> str:
         """Forme canonique de la requête (``canonical_json`` de ses champs)."""
@@ -101,9 +111,16 @@ class LLMRequest:
         return hashlib.sha256(self.canonical().encode("utf-8")).hexdigest()
 
 
-def _is_canonical(text: str) -> bool:
+def compact_json(value: object) -> str:
+    """Forme compacte d'une valeur JSON : sans espace, caractères non échappés, clés dans leur
+    ordre ; ``ValueError`` pour un nombre non fini. C'est celle du schéma de sortie, dont
+    l'ordre des propriétés compte (J98)."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _is_compact(text: str) -> bool:
     try:
-        return canonical_json(json.loads(text)) == text
+        return compact_json(json.loads(text)) == text
     except ValueError:
         return False
 
@@ -151,7 +168,8 @@ class LLMCall:
 
 
 type Backend = Callable[[LLMRequest], Awaitable[LLMResponse]]
-"""Serveur du modèle : client du serveur compatible OpenAI (T-122) ou LLM simulé (tests)."""
+"""Serveur du modèle : transport vers le serveur compatible OpenAI (T-130) ou LLM simulé
+(tests)."""
 
 type CallSink = Callable[[LLMCall], None]
 """Où le journal inscrit les appels : la méthode ``record`` du collecteur du modèle

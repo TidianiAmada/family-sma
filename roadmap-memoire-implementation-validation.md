@@ -48,7 +48,7 @@ Restent ouvertes (rapport n° 2) : objet du mémoire (Q2), périmètre (Q3), rè
 ```
 src/family_abm/
 ├── core/            # types, erreurs, RngStreams ; arrondi stochastique, générateurs par usage (J88)
-├── config/          # chargeur et schémas Pydantic ; nta.py et base.py à part (C15, J85)
+├── config/          # chargeur et schémas Pydantic ; nta.py et base.py à part (C15, J85) ; inference.py : réglages d'inférence et gabarits (T-122, J98)
 ├── world/           # monde déterministe
 │   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2), Cg (SM14, J78) ; usage du temps : options, issues, w_sub, menu chiffré (SM6.1, J79)
 │   ├── health.py        # SM3 ; recours aux soins : santé projetée, menu chiffré (SM6.1, J80)
@@ -82,9 +82,9 @@ src/family_abm/
 │   └── negotiation.py   # protocole du foyer (SM17)
 ├── baseline/        # esprit à règles témoin (SM21) : satisficing actuel adapté
 ├── inference/       # SM18
-│   ├── client.py        # client OpenAI-compatible asynchrone, concurrence bornée
-│   ├── prompts.py       # gabarits Jinja depuis config/prompts/, registre d'hypothèses
-│   ├── validation.py    # sortie JSON, reprise unique, repli sur l'esprit à règles
+│   ├── client.py        # requête, graine par délibération, concurrence bornée ; transport OpenAI-compatible asynchrone en T-130 (J98)
+│   ├── prompts.py       # gabarits texte (str.format) de config/prompts/, situation montrée (J98) ; hypothèses actives avec T-121
+│   ├── validation.py    # sortie JSON contrainte, lecture, reprise unique ; le repli sur l'esprit à règles est dans LLMMind (T-121)
 │   ├── journal.py       # modes record | replay, empreinte et rang de chaque appel (J93)
 │   └── mock.py          # LLM simulé : réponses écrites à l'avance, règle injectée (J93)
 ├── nta/             # lecture seule ; measure.py réunit accounts et imputation (C3, J78)
@@ -104,8 +104,8 @@ config/
 ├── institutions.yaml         # règles du foyer, règle de référence
 ├── kinship.yaml              # structure du réseau, tontines
 ├── hypotheses.yaml           # registre H-xx (C4)
-├── inference.yaml            # fournisseur, modèle, température, max tokens, graines
-└── prompts/*.j2              # gabarits versionnés
+├── inference.yaml            # modèle, révision, échantillonnage, jetons, reprise ; graines par délibération (J95 (2))
+└── prompts/gabarits.yaml     # gabarits versionnés, remplis par str.format (J98)
 kaggle/
 ├── run_simulation.ipynb      # notebook d'exécution
 ├── start_vllm.sh             # démarrage du serveur vLLM local
@@ -188,7 +188,7 @@ Tickets T-100 à T-103 faits.
 - la confirmation de la délégation du classement de la relecture (⚑ (d)) ;
 - la conservation des sorties de l'essai, qui ne se régénèrent pas au bit près (⚑ (e)).
 
-T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranché (a), cadre neutre, et (c), les quatre corrections des gabarits, ainsi que la panne du serveur : le run s'arrête (J94). Le même jour, l'auteur a choisi une interface `deliberate` asynchrone avec un résolveur commun, une graine par délibération, une persona au rôle générique en phase 2 et le regroupement des projections identiques (J95). Ordre proposé : T-123, T-122, puis T-121, chacun avec sa rédaction de l'ODD (SM13, SM16, SM18 ; règle dure 9). T-123 est fait (J96) : `deliberate` est une coroutine, et un résolveur commun lance ensemble les délibérations d'une sous-phase, sans changer le run de référence du témoin.
+T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranché (a), cadre neutre, et (c), les quatre corrections des gabarits, ainsi que la panne du serveur : le run s'arrête (J94). Le même jour, l'auteur a choisi une interface `deliberate` asynchrone avec un résolveur commun, une graine par délibération, une persona au rôle générique en phase 2 et le regroupement des projections identiques (J95). Ordre proposé : T-123, T-122, puis T-121, chacun avec sa rédaction de l'ODD (SM13, SM16, SM18 ; règle dure 9). T-123 est fait (J96) : `deliberate` est une coroutine, et un résolveur commun lance ensemble les délibérations d'une sous-phase, sans changer le run de référence du témoin. T-122 est fait (J98) : client d'inférence, gabarits en configuration (texte et `str.format`), situation montrée aux projections regroupées, sortie contrainte et reprise par message correctif ; le transport HTTP vient avec T-130. Reste T-121, après la question J96 ⚑ (b) à l'auteur.
 
 ### Phase 3 — Premier esprit réel sur Kaggle
 
@@ -347,7 +347,7 @@ Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) est un point de dépar
 | T-129 | 2 | *Proposé (J81)* — Essai Qwen3-8B sur Kaggle, hors moteur (`kaggle/spike/`) : validité, accord avec le témoin, débit, jetons par situation (J86 (5)) ; situations tirées d'un run avec `output.collect.situations: true` (J86 (4)) ; avant : ce que le prompt dit de la liste présentée, sur un critère déclaré d'avance, jamais l'accord avec le témoin (J88 ⚑ (a)) ; avant T-120 — protocole gelé le 2026-12-24 (J91, `docs/essais/essai_llm_T129.md`) ; exécuté le 2026-12-25 ; résultats, relecture faite par Claude et propositions le 2026-12-28 (J92) — **exécuté** ; décisions de l'auteur en attente (J92 ⚑ (a) à (f)) : cadre de la liste (règle de J91 (9)), bras principal de M2, corrections des gabarits pour T-122, délégation du classement de la relecture, conservation des sorties, réserve sur l'étiquette du statu quo pour M2 |
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 ; table `llm_calls` écrite et relue ; branchement à la commande `run` avec T-121 et T-122 (J93) — **fait** |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée : règle de décision fixée avant T-129 (J88 ⚑ (a), J91 (9)), cadre neutre retenu par l'auteur sur les résultats de l'essai (J94 (1)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
-| T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` ; corrections des gabarits retenues par l'auteur (J94 (2)) : moins de projections dans le prompt, sens de `priority`, malade délibérant dans les soins, écarts de revenu du menu de l'usage du temps ; critère : la fidélité de lecture, non l'accord avec le témoin ; panne du serveur : le run s'arrête (J94 (3)) |
+| T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` ; corrections des gabarits retenues par l'auteur (J94 (2)) : moins de projections dans le prompt, sens de `priority`, malade délibérant dans les soins, écarts de revenu du menu de l'usage du temps ; critère : la fidélité de lecture, non l'accord avec le témoin ; panne du serveur : le run s'arrête (J94 (3)) ; gabarits en texte (`str.format`), reprise par message correctif, écart au revenu actuel, transport HTTP en T-130 (J98) — **fait** |
 | T-123 | 2 | Ordonnancement par lots dans `model/` : `Mind.deliberate` asynchrone, résolveur commun aux deux esprits qui lance ensemble les délibérations d'une sous-phase (J95 (1)) ; avant T-122 et T-121 (J95 (5)) ; une boucle d'événements par run (J96) — **fait** |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise ; retours de T-129 (section 6) ; le notebook lance la commande `run` dans un sous-processus, le modèle refusant un pas depuis une boucle d'événements en cours (J96 (4)) |
 | T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |

@@ -229,13 +229,14 @@ SCHEMAS: Mapping[str, pa.Schema] = MappingProxyType(
             ("rank", I32),  # rang parmi les requêtes de même empreinte du run (J93 (2))
             ("model", STR),
             ("revision", STR),
+            ("thinking", BOOL),  # mode réflexion (SM18, bloc C)
             ("messages", JSON),
             ("temperature", F64),
             ("top_p", F64),
             ("top_k", I32),
             ("max_tokens", I32),
             ("seed", I64),
-            ("response_schema", JSON),  # JSON canonique ; nul sans sortie contrainte
+            ("response_schema", JSON),  # JSON compact, clés dans leur ordre (J98) ; nul : libre
             ("text", STR),
             ("finish_reason", CAT),
             ("prompt_tokens", I32),

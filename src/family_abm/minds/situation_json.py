@@ -31,7 +31,7 @@ from enum import Enum
 from pydantic import BaseModel
 
 from family_abm.core.errors import DecisionError
-from family_abm.core.types import q
+from family_abm.core.types import money_text, q
 from family_abm.minds.mind import Situation
 
 
@@ -122,4 +122,4 @@ def _amount(value: Decimal, path: str) -> str:
         raise DecisionError(f"situation non sérialisable : montant {value} en {path}") from exc
     if cents != value:
         raise DecisionError(f"situation non sérialisable : montant {value} en {path}")
-    return format(cents.copy_abs() if cents.is_zero() else cents, "f")
+    return money_text(cents)

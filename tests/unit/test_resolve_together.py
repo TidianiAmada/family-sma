@@ -163,9 +163,9 @@ def test_the_error_of_the_first_failing_request_is_raised_with_the_others_in_not
 
     with pytest.raises(DecisionError, match="requête 0") as raised:
         _resolve([_request(0, late_failure), _request(1, early_failure)])
-    notes = raised.value.__notes__
-    assert len(notes) == 1
-    assert "demand de h0000-p1" in notes[0] and "requête 1" in notes[0]
+    first, other = raised.value.__notes__
+    assert first == "délibération en échec : demand de h0000-p0 pour h0000-p0"
+    assert "demand de h0000-p1" in other and "requête 1" in other
 
 
 def test_a_mind_that_does_not_wait_deliberates_in_the_order_of_the_requests() -> None:

@@ -27,6 +27,7 @@ from family_abm.config.base import (
     ValueProvenance,
     checked_table,
 )
+from family_abm.config.inference import InferenceSettings, PromptTemplates
 from family_abm.config.nta import NTAConventions
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
@@ -713,6 +714,8 @@ class SimulationConfig(ConfigModel):
     economic_params: EconomicParams
     needs: Needs
     nta: NTAConventions
+    inference: InferenceSettings  # LLMMind (ODD v2 SM18, bloc C ; T-122)
+    prompts: PromptTemplates  # gabarits de LLMMind (SM18, bloc D ; J98)
 
     @model_validator(mode="after")
     def _reconsideration_active_on_trigger(self) -> Self:

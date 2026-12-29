@@ -45,6 +45,7 @@ def _request(content: str, schema: bool = True) -> LLMRequest:
     return LLMRequest(
         model="Qwen/Qwen3-8B",
         revision="b968826d",
+        thinking=False,
         messages=(Message("system", "consigne"), Message("user", content)),
         temperature=0.7,
         top_p=0.8,
@@ -193,6 +194,7 @@ def test_finite_floats_and_int64_seeds_read_back_identically(
     request = LLMRequest(
         model="m",
         revision="r",
+        thinking=False,
         messages=(Message("user", "x"),),
         temperature=temperature,
         top_p=top_p,

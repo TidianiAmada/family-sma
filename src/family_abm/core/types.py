@@ -63,6 +63,12 @@ def q(value: Decimal | int | float | str) -> Decimal:
         raise ValueError(f"montant illisible ou hors précision : {value!r}") from exc
 
 
+def money_text(cents: Decimal) -> str:
+    """Un montant au centime (``q``) en texte, sans exposant, zéro sans signe : la graphie
+    unique des montants dans la forme écrite des situations et dans les prompts (J86)."""
+    return format(cents.copy_abs() if cents.is_zero() else cents, "f")
+
+
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ULID_TIME_BITS = 48
 _ULID_RANDOM_BYTES = 10
@@ -212,6 +218,17 @@ class DeliberationRegime(StrEnum):
 
     MONTHLY = "monthly"  # échéance au pas suivant : délibération chaque mois (v1.0)
     ON_TRIGGER = "on_trigger"  # échéance R du profil d'échafaudage, ou déclencheur avant
+
+
+class OutputFault(StrEnum):
+    """Pourquoi une réponse du modèle de langage n'est pas valide (ODD v2 SM18, bloc D ; J98) :
+    elle déclenche la reprise unique, puis le repli sur le témoin."""
+
+    TRUNCATED = "truncated"  # inachevée : coupée à max_tokens, ou toute fin autre que « stop »
+    NOT_JSON = "not_json"  # pas un objet JSON
+    KEYS = "keys"  # clés autres que la raison et le choix, ou l'une en double
+    EMPTY_REASON = "empty_reason"  # raison vide, ou qui n'est pas un texte
+    NOT_IN_LIST = "not_in_list"  # choix hors de la liste présentée
 
 
 class JournalMode(StrEnum):

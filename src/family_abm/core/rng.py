@@ -37,6 +37,7 @@ class RngStreams:
         "health",  # chocs de santé et gravité, guérison (SM2, SM3)
         "attention",  # options présentées à l'esprit : mélange, ι, arrondi de K (v2 SM13, J88)
         "plans",  # échéance R d'un plan compilé en régime on_trigger (ODD v2 SM6.3, J71)
+        "inference",  # graine d'une requête au modèle de langage, par délibération et essai (J95)
         "scenario",  # tirages des scénarios (SM2)
         "transfers",  # transferts reçus d'autres ménages (SM2 ; ODD §4.1, amendement J50)
         "scheduling",  # ordre du TEMPS 3, sans effet sur le résultat (ODD §3.2, J39)

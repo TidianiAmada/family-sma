@@ -38,7 +38,7 @@ from family_abm.agents.person import PersonAgent
 from family_abm.core.types import NeedKind, RoleLabel
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "family_abm"
-PROMPT_FREE = ("minds", "inference")  # paquets où un texte de prompt serait écrit en dur
+PROMPT_FREE = ("minds", "inference", "config/inference.py")  # où un prompt serait écrit en dur
 MAX_STRING = 80  # au-delà, une chaîne est une phrase de prompt, pas un message ou une clé
 TRIVIAL = frozenset({"0", "1", "-1", "0.0", "1.0", "-1.0"})  # neutre, unité, dernier élément
 NUMBER_PARSERS = frozenset({"Decimal", "float", "int", "Fraction"})
@@ -371,10 +371,24 @@ def test_no_prompt_text_is_written_in_the_minds_or_the_inference() -> None:
     offenders = [
         (module, line, start)
         for module, tree in _modules()
-        if module.split("/")[0] in PROMPT_FREE
+        if any(module == place or module.startswith(f"{place}/") for place in PROMPT_FREE)
         for line, start in _long_strings(tree)
     ]
     assert offenders == [], "règle dure 3 : un texte de prompt va dans config/prompts/"
+
+
+def test_only_the_inference_client_calls_the_journal() -> None:
+    """Règle dure 15 : tout appel au modèle de langage passe par ``inference/client.py``, seul
+    module qui nomme ``complete``, la méthode du journal qui envoie une requête (J98)."""
+    offenders = [
+        (module, node.lineno)
+        for module, tree in _modules()
+        if module != "inference/client.py"
+        for node in ast.walk(tree)
+        if (isinstance(node, ast.Attribute) and node.attr == "complete")
+        or (isinstance(node, ast.Constant) and node.value == "complete")
+    ]
+    assert offenders == [], "règle dure 15 : un appel au modèle passe par inference/client.py"
 
 
 def test_the_prompt_detector_sees_long_multiline_templated_and_assembled_texts() -> None:

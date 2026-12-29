@@ -1,0 +1,152 @@
+# Gabarits des prompts de LLMMind (ODD v2 SM18, bloc D ; J94, J95, J98 ; T-122).
+# Remplis par str.format : {nom} est un emplacement, {{ et }} des accolades ; un texte sans
+# emplacement, montré tel quel, n'a aucune accolade (J98 (1)).
+# Textes de l'essai T-129 (reformulation R1, cadre neutre ; kaggle/spike/prompts/), aux quatre
+# corrections de J94 (2) près : projections regroupées et sens de `priority` (allocation),
+# malade délibérant (soins), écart au revenu actuel (usage du temps) ; les messages de la
+# reprise sont nouveaux (J98 (3)). Textes provisoires, non
+# gelés : ils seront gelés et datés avant tout run de validation (règle dure 11), puis recopiés
+# in extenso dans l'Annexe E de l'ODD v2.
+
+# Message système : rôle générique, persona de la phase 2 (J95 (3)).
+system: >-
+  Vous êtes membre d'un ménage de six personnes au Sénégal et vous avez une décision à prendre
+  ce mois-ci. On vous donne votre situation, telle que vous la percevez, et les options qui
+  s'offrent à vous. Choisissez celle que vous retenez. Répondez uniquement par l'objet JSON
+  demandé.
+
+# Message utilisateur, dans l'ordre : consigne du domaine et sens des options, perception,
+# situation montrée, liste au cadre neutre et statu quo, consigne de sortie.
+user: |-
+  {instructions}
+
+  {perception}
+
+  Situation (JSON ; montants en francs CFA : revenus, dépenses, besoins, frais et budget par mois ; trésorerie, actifs, dettes, arriérés, plafond d'emprunt et bourse à la date du mois) :
+  {situation}
+
+  {listing}
+
+  {output}
+
+perception: >-
+  Dans la situation, `percept` décrit ce que vous percevez de vous-même et du foyer : votre
+  identifiant (`person_id`), votre âge (`age_years`), si vous êtes chef de ménage (`is_head`),
+  votre statut d'activité (`status`), votre secteur (`sector`), vos années d'études
+  (`educ_years`) et votre inscription (`enrolled`), votre santé (`health`, de 0 à 1), votre
+  maladie (`sick`) et sa gravité (`severity`, de 0 à 1), votre capacité de travail
+  (`work_capacity`, de 0 à 1), le budget du foyer (`budget`), la part de votre demande servie le
+  mois dernier (`ration_ratio`), vos besoins par poste (`requirements` : alimentation `food`,
+  santé `health`, autres `other`), votre bourse (`purse`), votre dette (`personal_debt`) et
+  celle du foyer (`household_debt`), l'indice des prix (`price_index`) et le mois (`step`).
+  `horizon` est le nombre de mois sur lesquels vous anticipez ; `triggers` dit ce qui vous amène
+  à décider ; `plan` est votre plan en vigueur, s'il y en a un.
+
+# Liste au cadre neutre (J94 (1)) : options dans l'ordre présenté par le monde.
+listing: |-
+  Options possibles (l'ordre ne vaut ni rang ni recommandation) :
+  {options}
+option_line: "- {option}"
+
+# Statu quo désigné comme un fait, par une phrase propre à chaque domaine (J94 (1)).
+status_quo:
+  label: "« {option} »"
+  separator: ", "
+  last_separator: " et "
+  one:
+    time_use: "L'option {labels} est votre occupation actuelle."
+    demand: "L'option {labels} est le niveau de votre demande en cours."
+    care: "L'option {labels} est votre dernière décision de soins pour ce malade."
+    allocation: "L'option {labels} a la structure de votre dernière allocation."
+    enrollment: "L'option {labels} correspond à sa situation actuelle."
+  two:
+    demand: >-
+      Les options {labels} sont les niveaux de votre demande en cours, pour l'alimentation et
+      pour les autres besoins.
+
+# Sens des options présentées, dans l'ordre montré.
+glossary:
+  sentence: "Les options : {descriptions}."
+  item: "`{option}` {meaning}"
+  separator: " ; "
+
+domains:
+  time_use:
+    instructions:
+      default: |-
+        Décision : l'usage de votre temps ce mois-ci.
+
+        Dans la situation, `menu` donne, pour chaque option (`entries`), le revenu du travail qu'elle vous rapporterait ce mois-ci (`income`), l'écart entre ce revenu et celui de votre occupation actuelle (`income_change`, négatif quand il est plus faible) et si elle poursuit des études (`studying`) ; votre option actuelle (`current`) et son revenu (`current_income`) ; votre capacité de travail (`work_capacity`). `pooling` est la part de vos revenus mise en commun dans le foyer ; `household_requirements`, la somme des besoins des membres du foyer ce mois-ci ; `reference_health`, la santé de référence à votre âge.
+    options:
+      full: "travailler à plein temps"
+      reduced: "travailler à temps réduit"
+      rest: "ne pas travailler ce mois-ci en gardant votre emploi"
+      search: "chercher un emploi"
+      inactive: "rester inactif"
+      subsistence: "faire un travail de subsistance"
+      study: "étudier"
+      study_work: "étudier en travaillant"
+      drop_out: "quitter les études"
+      light_work: "faire un petit travail à la retraite"
+  demand:
+    instructions:
+      default: |-
+        Décision : ce que vous demandez au foyer ce mois-ci pour votre consommation d'alimentation (`food`) et d'autres besoins (`other`) ; votre demande de santé suit vos besoins.
+
+        Dans la situation, `menu.amounts` donne, pour chaque niveau, les montants demandés par poste, et `menu.factors` le niveau rapporté au niveau normal ; `household_size` est le nombre de membres du foyer.
+
+        Le niveau choisi vaut pour l'alimentation et pour les autres besoins.
+    options:
+      sub: "niveau de subsistance"
+      norm: "niveau normal"
+      asp: "niveau d'aspiration"
+  care:
+    instructions:
+      self: |-
+        Décision : vous faire soigner ce mois-ci, ou reporter vos soins. Le malade est vous-même : `menu.patient` est votre identifiant, et « le malade » vous désigne dans ce qui suit.
+
+        Dans la situation, `menu` décrit le malade (`patient`) : sa santé (`health`, de 0 à 1), la gravité de son épisode (`severity`), son statut d'activité (`status`), la part de sa demande servie le mois dernier (`ration_ratio`) et sa santé de référence à son âge (`reference_health`) ; pour chaque option (`entries`), sa demande du mois (montants par poste et part vitale) et sa santé projetée au mois suivant (`health`). `household_size` est le nombre de membres du foyer.
+      other: |-
+        Décision : faire soigner un malade ce mois-ci, ou reporter les soins. Le malade est un autre membre du foyer, dont vous décidez les soins (`menu.patient`).
+
+        Dans la situation, `menu` décrit le malade (`patient`) : sa santé (`health`, de 0 à 1), la gravité de son épisode (`severity`), son statut d'activité (`status`), la part de sa demande servie le mois dernier (`ration_ratio`) et sa santé de référence à son âge (`reference_health`) ; pour chaque option (`entries`), sa demande du mois (montants par poste et part vitale) et sa santé projetée au mois suivant (`health`). `household_size` est le nombre de membres du foyer.
+    options:
+      seek: "faire soigner le malade, avec la dépense de santé que montre sa demande"
+      postpone: "reporter les soins"
+  allocation:
+    instructions:
+      default: |-
+        Décision : comment répartir les ressources du foyer ce mois-ci ; vous êtes le chef de ménage.
+
+        Dans la situation, `view` décrit le foyer : son état financier (`finances` : trésorerie, actifs, dette, intérêts dus, arriérés, plafond d'emprunt), le revenu mis en commun (`income`), le coût du logement (`housing`), la dépense de référence (`reference_spending`), la demande de chaque membre (`requests` : niveaux, montants, part vitale, âge) et l'état de chaque membre (`members` : malade ou non, gravité, statut d'activité, part de sa demande servie le mois dernier). `conditions` donne les taux mensuels de la dette et des actifs, le coussin de trésorerie, le remboursement minimal et supplémentaire de la dette et la réserve d'épargne. `outlooks` donne la structure de chaque option (`option_id`, `structure`). `projections` donne la projection de chaque option, mois par mois, du mois en cours à la fin de votre horizon (`months`) ; des options dont les projections sont identiques n'en ont qu'une, avec la liste de ces options (`options`). Chaque mois donne la part de la demande vitale servie à chaque membre (`vital`), part des frais d'études couverte (`schooling`, et par élève `schooling_by_member`), dette rapportée au revenu (`debt_to_income`), réserves en mois de dépense (`reserve_months`), part couverte de vos propres besoins (`head_needs`).
+
+        Chaque option est une structure d'allocation : servir les besoins par paliers successifs (`tiers`) ou tous au prorata (`prorata`) ; payer les études dans un palier propre (`own_tier`, avec un ordre de paiement entre élèves, `priority`, et un emprunt ou non pour les payer, `borrow`) ou avec le reste (`in_remainder`) ; rembourser ou non davantage de dette (`extra_repayment`) ; garder ou non une réserve d'épargne (`savings_reserve`). `priority` règle seulement l'ordre dans lequel les frais d'études des élèves sont payés dans ce palier : les plus jeunes élèves d'abord (`younger_first`), les plus âgés d'abord (`eldest_first`) ou tous au prorata (`proportional`). Elle ne touche ni l'alimentation, ni la santé, ni les autres besoins des membres.
+    options: {}
+  enrollment:
+    instructions:
+      default: |-
+        Décision : inscrire ou non un membre du foyer (`menu.member`) à la rentrée qui vient ; vous êtes le chef de ménage.
+
+        Dans la situation, `menu.entries` donne, pour chaque membre concerné, son âge et ses années d'études validées à la rentrée, s'il est inscrit aujourd'hui (`enrolled`), ses frais mensuels à la rentrée (`cost`) et la part de ces frais que l'allocation du mois couvrirait (`coverage`).
+    options:
+      enroll: "l'inscrire"
+      not_enroll: "ne pas l'inscrire"
+
+# Sortie contrainte : la raison puis le choix (essai T-129, §4).
+output:
+  reason: "raison"
+  choice: "choix"
+  instruction: >-
+    Répondez par un objet JSON de la forme {{"{reason}": "…", "{choice}": "…"}} : `{reason}` en
+    une ou deux phrases, `{choice}` égal à l'une des options de la liste.
+
+# Reprise unique : la conversation reprend avec la réponse invalide et ce message (J98 (3)).
+# Textes nouveaux (l'essai n'avait pas de reprise) ; {reason} et {choice} : les clés demandées.
+retry:
+  message: "{fault} Répondez de nouveau, uniquement par l'objet JSON demandé."
+  faults:
+    truncated: "Votre réponse a été interrompue avant la fin : donnez une raison plus courte."
+    not_json: "Votre réponse n'est pas un objet JSON."
+    keys: "Votre réponse doit avoir exactement deux clés, `{reason}` puis `{choice}`, et aucune autre."
+    empty_reason: "La raison de votre réponse est vide ou n'est pas un texte."
+    not_in_list: "Votre choix n'est pas l'une des options de la liste."

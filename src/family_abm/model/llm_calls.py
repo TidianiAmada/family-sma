@@ -74,6 +74,7 @@ def _row(run_id: RunId, call: LLMCall) -> Row:
         "rank": call.rank,
         "model": request.model,
         "revision": request.revision,
+        "thinking": request.thinking,
         "messages": to_json(messages, where=f"{TABLE}, pas {context.step}"),
         "temperature": request.temperature,
         "top_p": request.top_p,
@@ -115,6 +116,7 @@ def _call(row: Row) -> LLMCall:
     request = LLMRequest(
         model=row["model"],
         revision=row["revision"],
+        thinking=row["thinking"],
         messages=tuple(Message(m["role"], m["content"]) for m in json.loads(row["messages"])),
         temperature=row["temperature"],
         top_p=row["top_p"],

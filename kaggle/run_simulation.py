@@ -25,6 +25,9 @@ Le noyau ne porte aucune logique du modèle (CLAUDE.md) :
 
 Le serveur écoute l'adresse de ``config/infrastructure.yaml``, celle où la commande l'appelle.
 
+Le noyau date ses étapes (installation, poids, serveur, run) dans ``session.json``, écrit à la
+fin : le coût d'une session sur Kaggle dépasse la durée du run (J102).
+
 Paramètres : ``kaggle/simulation.json`` du code (graine, régime, horizon : ``null`` garde la
 configuration ; durée d'une session et marge). Procédure : ``kaggle/README.md``.
 """
@@ -38,6 +41,7 @@ import subprocess
 import sys
 import tarfile
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -235,8 +239,26 @@ def environment(
     }
 
 
+def session_record(marks: dict[str, float], run_exit: int) -> dict[str, Any]:
+    """``session.json`` : début et fin de la session (UTC), durée de chaque étape depuis la
+    précédente, dans l'ordre de ``marks`` (secondes), durée totale et code de sortie du run."""
+    names = list(marks)
+    if not names or names[0] != "start":
+        raise ValueError("marks : « start » attendu en premier")
+    pairs = zip(names[:-1], names[1:], strict=True)
+    stages = {name: round(marks[name] - marks[prev], 1) for prev, name in pairs}
+    return {
+        "started_at": datetime.fromtimestamp(marks["start"], UTC).isoformat(),
+        "ended_at": datetime.fromtimestamp(marks[names[-1]], UTC).isoformat(),
+        "stages_s": stages,
+        "total_s": round(marks[names[-1]] - marks["start"], 1),
+        "run_exit": run_exit,
+    }
+
+
 def main() -> None:
     start = time.time()
+    marks = {"start": start}
     archive, commit = code_archive(INPUTS)
     resume = resume_source(INPUTS)
     preflight()
@@ -248,7 +270,9 @@ def main() -> None:
     config = arm_a(CODE / "config", WORK / "config")
     host, port = server_of(config)
     vllm, engine = install(CODE)
+    marks["install"] = time.time()
     _hub().snapshot_download(model, revision=revision, local_dir=str(WEIGHTS))
+    marks["weights"] = time.time()
     OUT.mkdir(parents=True, exist_ok=True)
     server_log = OUT / "vllm.log"
     script = str(CODE / "kaggle" / "start_vllm.sh")
@@ -256,10 +280,14 @@ def main() -> None:
     print(f"serveur vLLM : processus {pid}", flush=True)
     meta = environment(vllm, engine, model, revision, commit, resume)
     (OUT / "environment.json").write_text(json.dumps(meta, indent=1), "utf-8", newline="\n")
+    marks["server_started"] = time.time()
     run = run_command(engine, config, OUT, params, resume)
     command = timed(run, time_left(start, params, time.time()))
     print("+", " ".join(command), flush=True)
     code = subprocess.run(command, cwd=CODE, env=os.environ | {"PYTHONIOENCODING": "utf-8"})
+    marks["run"] = time.time()  # attente du serveur comprise (commande)
+    session = json.dumps(session_record(marks, code.returncode), indent=1)
+    (OUT / "session.json").write_text(session, "utf-8", newline="\n")
     if code.returncode == TIMED_OUT:
         print("run interrompu avant la fin de la session : à reprendre (--resume)", flush=True)
     elif code.returncode != 0:

@@ -17,7 +17,7 @@ Procédure de la feuille de route v3 (§6), avec les retours de l'essai T-129 et
 2. `python kaggle/bundle.py <répertoire> --username <compte>` : refuse un arbre modifié sous `src/`, `config/` ou `kaggle/`.
 3. Téléverser le répertoire comme jeu de données privé `family-sma-code` (`kaggle datasets create -p <répertoire>`, puis `kaggle datasets version` aux fois suivantes).
 4. Copier `run_simulation.py` et `kernel-metadata.template.json` (en `kernel-metadata.json`, `{username}` remplacé) dans un répertoire, puis `kaggle kernels push -p <répertoire>`. Le compte doit être vérifié par téléphone (accès à internet).
-5. À la fin : `kaggle kernels output <compte>/family-sma-t130-simulation -p <destination>`. Les sorties ne se régénèrent pas au bit près : copies hors dépôt, avec leurs empreintes (comme T-129).
+5. À la fin : `kaggle kernels output <compte>/family-sma-t130-simulation -p <destination>` : le run (`runs/run_id=<ULID>/`), `environment.json` (versions, GPU, réglages du serveur, commit du code) et `session.json` (heures de début et de fin, durée de chaque étape : installation, poids, démarrage du serveur, run). Les sorties ne se régénèrent pas au bit près : copies hors dépôt, avec leurs empreintes (comme T-129), y compris celles des sessions coupées.
 
 Le noyau lance la commande :
 
@@ -36,6 +36,14 @@ Le noyau interrompt le run (SIGINT) avant la fin de la session, à la durée de 
 3. Le noyau trouve le run coupé (le seul run des entrées qui a un journal et se reprend) et lance `--journal record --resume <run coupé>`. Se reprend un run sans `run.json` (arrêt brutal), ou arrêté par une panne du serveur (`InferenceError`) ou une interruption (`KeyboardInterrupt`) ; un run complet est ignoré ; un run arrêté par une autre erreur, violation d'invariant comprise, arrête le noyau avant toute installation : une autre réponse du serveur au pas en échec pourrait effacer l'échec (règle dure 5). Un nouveau run relit les pas achevés depuis le journal, sans appeler le serveur, puis continue sur le serveur. Ses tables sont celles d'un run d'une traite, hors la durée des appels faits après la reprise.
 
 Une reprise exige le même modèle, à la même révision : une requête qui ne serait plus identique à l'octet près arrête le run au premier écart, avant tout appel au serveur.
+
+## Mesurer le run (phase 3)
+
+```bash
+python scripts/check_phase3.py <run complet> <résultats> --sessions <sorties des sessions précédentes> ...
+```
+
+Le script lit le run complet et les runs coupés de sa chaîne de reprise, dans les sorties gardées de chaque session : il lui faut, pour chacune, `run.json`, `config.resolved.yaml`, `llm_calls.parquet` et le journal du run, avec `environment.json` et `session.json`. Il rejoue ensuite le run complet par la commande, sans serveur, et écrit `<résultats>/phase3_measures.json`. Définitions des mesures, critères, arrêts et alertes : ODD v2, SM18, bloc E ; J102. Code de sortie : 0 critères verts sans arrêt ; 3 arrêt demandé, question à l'auteur (taux de repli au-delà de 1 %, rejeu différent ou non fait) ; 1 critère en écart sans arrêt ; 2 entrée refusée. Un run que le noyau tue faute de s'être arrêté après l'interruption n'a pas de `run.json` : il se reprend, mais sa chaîne reste incomplète pour les mesures (⚑ J102 (d)).
 
 ## À vérifier au premier lancement
 

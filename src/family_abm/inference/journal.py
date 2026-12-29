@@ -160,7 +160,9 @@ class LLMCall:
     request: LLMRequest
     rank: int  # rang parmi les requêtes de même empreinte du run, à partir de 0
     response: LLMResponse
-    latency_s: float  # durée de l'appel au serveur, en secondes ; hors de l'empreinte
+    # durée de l'appel, en secondes, attente sous la borne de concurrence et délai de la boucle
+    # d'événements compris (SM18, bloc E) ; hors de l'empreinte
+    latency_s: float
 
     @property
     def fingerprint(self) -> str:

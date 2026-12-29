@@ -135,6 +135,21 @@ def test_the_run_stops_before_the_end_of_the_session() -> None:
         kernel.timed(["run"], late)
 
 
+def test_the_session_record_times_each_stage() -> None:
+    marks = {"start": 0.0, "install": 600.0, "weights": 900.0, "server_started": 960.0}
+    record = kernel.session_record(marks | {"run": 4560.0}, 124)
+    assert record["stages_s"] == {
+        "install": 600.0,
+        "weights": 300.0,
+        "server_started": 60.0,
+        "run": 3600.0,
+    }
+    assert (record["total_s"], record["run_exit"]) == (4560.0, 124)
+    assert record["started_at"] == "1970-01-01T00:00:00+00:00"
+    with pytest.raises(ValueError, match="start"):
+        kernel.session_record({"install": 1.0}, 0)
+
+
 def test_the_server_listens_where_the_command_calls_it() -> None:
     assert kernel.server_of(CONFIG_DIR) == ("127.0.0.1", "8000")
 

@@ -339,6 +339,9 @@ class StylizedHousehold(ConfigModel):
     head: str  # clé du chef de ménage (convention NTA)
     members: tuple[MemberSpec, ...] = Field(min_length=1)
     initial_stocks: InitialStocks
+    # clés des membres qui ont LLMMind dans un run --mind llm ; les autres ont le témoin
+    # (ODD v2 SM13, Esprit par membre ; J101 (1)) : par identifiant, jamais par rôle
+    llm_members: tuple[str, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _references(self) -> Self:
@@ -346,6 +349,10 @@ class StylizedHousehold(ConfigModel):
         _unique(keys)
         if self.head not in keys:
             raise ValueError(f"head {self.head!r} n'est pas un membre ({list(keys)})")
+        _unique(self.llm_members)
+        unknown = [key for key in self.llm_members if key not in keys]
+        if unknown:
+            raise ValueError(f"llm_members {unknown} : pas des membres ({list(keys)})")
         return self
 
 

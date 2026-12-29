@@ -2,7 +2,7 @@
 
 **Mémoire :** « La cellule familiale comme système multi-agents génératif : agents pilotés par des modèles de langage et mesure des conséquences socio-économiques via les National Transfer Accounts »
 **Auteur :** Cheikh Ahmadou Tidiani TOP — Master 2 MSDA — IIA, Université Iba Der Thiam de Thiès
-**Date :** 5 décembre 2026, dernière mise à jour le 28 décembre 2026 (T-129, J92) — remplace la v2 du 17 septembre 2026 ; la v2 et les états intermédiaires restent lisibles dans l'historique git de ce fichier
+**Date :** 5 décembre 2026, dernière mise à jour le 29 décembre 2026 (T-130, J101) — remplace la v2 du 17 septembre 2026 ; la v2 et les états intermédiaires restent lisibles dans l'historique git de ce fichier
 **Référence de conception :** rapport de pré-soutenance n° 2 (5 décembre 2026) et document de travail « LLM et architecture de l'agent familial »
 
 Cette feuille de route ne fixe pas de dates. Elle fixe un ordre, des livrables et des critères de passage. Une phase ne commence que lorsque les critères de la précédente sont verts.
@@ -48,7 +48,7 @@ Restent ouvertes (rapport n° 2) : objet du mémoire (Q2), périmètre (Q3), rè
 ```
 src/family_abm/
 ├── core/            # types, erreurs, RngStreams ; arrondi stochastique, générateurs par usage (J88)
-├── config/          # chargeur et schémas Pydantic ; nta.py et base.py à part (C15, J85) ; inference.py : réglages d'inférence et gabarits (T-122, J98)
+├── config/          # chargeur et schémas Pydantic ; nta.py et base.py à part (C15, J85) ; inference.py : réglages d'inférence et gabarits (T-122, J98) ; infrastructure.py : réglages du transport, hors de l'empreinte (T-130, J101 (4))
 ├── world/           # monde déterministe
 │   ├── environment.py   # emploi, chocs, prix, transferts publics (SM2), Cg (SM14, J78) ; usage du temps : options, issues, w_sub, menu chiffré (SM6.1, J79)
 │   ├── health.py        # SM3 ; recours aux soins : santé projetée, menu chiffré (SM6.1, J80)
@@ -82,7 +82,7 @@ src/family_abm/
 │   └── negotiation.py   # protocole du foyer (SM17)
 ├── baseline/        # esprit à règles témoin (SM21) : satisficing actuel adapté
 ├── inference/       # SM18
-│   ├── client.py        # requête, graine par délibération, concurrence bornée ; transport OpenAI-compatible asynchrone en T-130 (J98)
+│   ├── client.py        # requête, graine par délibération, concurrence bornée (J98) ; transport HTTP vers un serveur compatible OpenAI, attente du serveur, seul accès au réseau (T-130, J101)
 │   ├── prompts.py       # gabarits texte (str.format) de config/prompts/, situation montrée (J98) ; demande à trois clés (J99)
 │   ├── validation.py    # sortie JSON contrainte, lecture, reprise unique ; le repli sur l'esprit à règles est dans LLMMind (J99)
 │   ├── journal.py       # modes record | replay, empreinte et rang de chaque appel (J93)
@@ -95,7 +95,7 @@ src/family_abm/
 │   ├── llm_calls.py     # collecteur des appels au LLM, table llm_calls, relecture (J93)
 │   ├── nta_tables.py    # observateur de la mesure NTA, tables nta_* (J78)
 │   └── runner.py        # pilote d'un run : tables, run.json, compte des délibérations (J83)
-├── __main__.py      # commande run (T-118)
+├── __main__.py      # commande run (T-118) ; rejeu (T-121), enregistrement et reprise (T-130, J101)
 └── io/              # Parquet, run.json, catalogue
 config/
 ├── simulation.yaml, economic_params.yaml, needs.yaml, household.yaml
@@ -105,9 +105,12 @@ config/
 ├── kinship.yaml              # structure du réseau, tontines
 ├── hypotheses.yaml           # registre H-xx (C4)
 ├── inference.yaml            # modèle, révision, échantillonnage, jetons, reprise ; graines par délibération (J95 (2))
+├── infrastructure.yaml       # adresse du serveur, concurrence, délais ; hors de l'empreinte, recopié dans run.json (J101 (4))
 └── prompts/gabarits.yaml     # gabarits versionnés, remplis par str.format (J98)
 kaggle/
-├── run_simulation.ipynb      # notebook d'exécution
+├── run_simulation.py         # noyau d'exécution (script plutôt que notebook, J101 (10)) : installe, lance, exporte
+├── bundle.py                 # archive git d'un commit, jeu de données privé du code
+├── simulation.json           # graine, régime, horizon, durée d'une session
 ├── start_vllm.sh             # démarrage du serveur vLLM local
 ├── spike/                    # essai T-129 hors moteur (J91, J92) : n'importe rien de src/ ; rapport dans docs/essais/, sorties hors dépôt (experiments/results/T-129/)
 └── README.md                 # procédure, reprise après coupure
@@ -196,11 +199,13 @@ T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranch�
 
 **Objectif.** Le père piloté par un vrai LLM, les autres membres par `RuleMind`.
 
-- Notebook `kaggle/run_simulation.ipynb` : installation, démarrage de vLLM en arrière-plan, simulation, export du journal et des sorties.
+- Noyau `kaggle/run_simulation.py` (un script plutôt qu'un notebook, J101 (10)) : installation, démarrage de vLLM en arrière-plan, simulation, export du journal et des sorties.
 - Qwen3-8B en float16 sur les deux T4 (parallélisme de tenseurs), ou en AWQ 4 bits avec une instance par GPU.
-- Sauvegarde de l'état à chaque mois simulé et reprise depuis le journal après une coupure de session.
+- Journal écrit à chaque mois simulé et reprise depuis le journal après une coupure de session : le run repart du pas 0 et relit les appels enregistrés, sans sauvegarde de l'état (écart déclaré, J101 (2)).
 
 **Critères de sortie.** Un run complet de 240 mois. Mesures enregistrées : requêtes par seconde, taux de sorties valides au premier essai, taux de repli, durée d'un run. Ces mesures remplacent les estimations de coût du document de travail.
+
+**État (2026-12-29).** T-130 est fait sans GPU (J101) : un esprit par membre désigné en configuration, le père seul sur `LLMMind` ; transport HTTP sans nouvel essai ; commande `run --mind llm --journal record`, reprise d'un run coupé par son journal (`--resume`) ; garde réseau ; noyau Kaggle. Tout est testé sur un serveur simulé. Le run de 240 mois sur Kaggle n'est pas lancé : il attend l'accord de l'auteur, et ses mesures un script à écrire avant la porte (J101 ⚑ (d)). Il se fera en bras A tant que le bras principal de M2 n'est pas choisi (J101 ⚑ (b)).
 
 **Premières mesures, hors moteur** (T-129 ; J92 (2) ; rapport de l'essai, §10.4). Sous les conditions de RV-08 (un appel par délibération retenue, sans reprise, sans mémoire, réflexion ni négociation), un run du foyer stylisé durerait de 1,3 à 3,4 h en régime `monthly` et de 0,6 à 1,6 h en `on_trigger`. vLLM y était servi hors ligne, par lots d'un domaine et d'un bras : ce débit ne se transpose pas tel quel au serveur qu'interrogera `inference/client.py`. Ces chiffres ne remplacent pas les mesures du run de cette phase. Le compte des délibérations retenues (1 387 en `on_trigger`, 2 990 en `monthly`) éclaire la décision D4, toujours ouverte.
 
@@ -265,12 +270,14 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 
 ## 6. Procédure Kaggle
 
-1. Paramètres du notebook : accélérateur **GPU T4 × 2**, accès Internet activé.
-2. Installer le paquet du dépôt et vLLM ; télécharger les poids dans un répertoire temporaire, pas dans le répertoire de sortie du notebook.
+Procédure détaillée : `kaggle/README.md` (T-130, J101 (10)).
+
+1. Paramètres du noyau : accélérateur **GPU T4 × 2**, accès Internet activé.
+2. Installer le paquet du dépôt et vLLM ; télécharger les poids dans un répertoire temporaire, pas dans le répertoire de sortie du noyau.
 3. Lancer `kaggle/start_vllm.sh` (serveur compatible OpenAI sur `localhost:8000`, float16, mode réflexion désactivé par le gabarit de conversation).
-4. Lancer la simulation avec `config/inference.yaml` pointant vers `localhost:8000`, mode `record`.
+4. Lancer la simulation, mode `record` : `python -m family_abm run --mind llm --journal record`, l'adresse du serveur venant de `config/infrastructure.yaml` (`localhost:8000`), ou de `--server` (J101 (4), (8)).
 5. À la fin ou avant la limite de session : exporter le journal, l'état et les sorties Parquet comme jeu de données Kaggle.
-6. Reprise : charger l'état et le journal, relancer en mode `record` à partir du dernier mois terminé.
+6. Reprise : relancer en mode `record` avec `--resume <run coupé>` ; le nouveau run repart du pas 0, relit sans serveur les appels des mois terminés, puis appelle le serveur. Pas de sauvegarde de l'état : écart déclaré à la version initiale de cette étape (« charger l'état », J101 (2)).
 
 À éviter sur T4 : les modèles Gemma (instables en float16) et gpt-oss (architecture SM80 requise).
 
@@ -282,7 +289,7 @@ API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population d
 - le jeu de données téléversé n'accepte pas la licence `copyright-authors` ;
 - les sorties d'un notebook ne se régénèrent pas au bit près : copies hors dépôt avec empreintes, conservation à trancher par l'auteur (J92 ⚑ (e)).
 
-Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) est un point de départ possible pour T-130.
+Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) a servi de point de départ à celui de T-130.
 
 ---
 
@@ -351,7 +358,7 @@ Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) est un point de dépar
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée : règle de décision fixée avant T-129 (J88 ⚑ (a), J91 (9)), cadre neutre retenu par l'auteur sur les résultats de l'essai (J94 (1)) ; test : une trace par `deliberate`, pour les deux esprits (J76) ; demande à un niveau par poste, bras A seul, pas de verrou avant la mémoire, pas d'appel pour une option seule (J99 (1)–(4)) ; `scaffold.py` et `persona.py` non créés (J99 (13)) — **fait** |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` ; corrections des gabarits retenues par l'auteur (J94 (2)) : moins de projections dans le prompt, sens de `priority`, malade délibérant dans les soins, écarts de revenu du menu de l'usage du temps ; critère : la fidélité de lecture, non l'accord avec le témoin ; panne du serveur : le run s'arrête (J94 (3)) ; gabarits en texte (`str.format`), reprise par message correctif, écart au revenu actuel, transport HTTP en T-130 (J98) — **fait** |
 | T-123 | 2 | Ordonnancement par lots dans `model/` : `Mind.deliberate` asynchrone, résolveur commun aux deux esprits qui lance ensemble les délibérations d'une sous-phase (J95 (1)) ; avant T-122 et T-121 (J95 (5)) ; une boucle d'événements par run (J96) — **fait** |
-| T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise ; retours de T-129 (section 6) ; le notebook lance la commande `run` dans un sous-processus, le modèle refusant un pas depuis une boucle d'événements en cours (J96 (4)) |
+| T-130 | 3 | `kaggle/` : noyau (un script plutôt qu'un notebook), script vLLM, procédure de reprise ; retours de T-129 (section 6) ; le noyau lance la commande `run` dans un sous-processus, le modèle refusant un pas depuis une boucle d'événements en cours (J96 (4)). Fait avec, dans le moteur : un esprit par membre désigné en configuration, le transport HTTP sans nouvel essai, la commande `record`, la reprise par le journal, les réglages d'infrastructure et la garde réseau (J101) ; run sur Kaggle à lancer avec l'accord de l'auteur — **fait** |
 | T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |
 
 **Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129 (exécuté, J92), puis T-120 (fait, J93). Les décisions J92 ⚑ (a) et (c), à prendre avant T-121 et T-122, sont prises (J94). T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).

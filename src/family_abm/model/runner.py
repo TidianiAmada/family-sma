@@ -9,11 +9,14 @@ clôt les tables NTA et écrit ``run.json`` : les métadonnées de 04 §2.1, la 
 table, et le compte des consultations par domaine (délibérations, plans appliqués sans
 délibération, déclencheurs détectés par type, raisons des traces des esprits).
 
-Un run de ``LLMMind`` (phase 2) a un journal des appels (SM18 ; J99) : ``Record`` sur un serveur,
-le LLM simulé en phase 2, ou ``Replay`` sur la table ``llm_calls`` d'un run enregistré, dont
-l'esprit, l'empreinte de la configuration, la graine et le scénario doivent être les siens. La
-table ``llm_calls`` s'écrit pour tous les foyers, et ``run.json`` porte le modèle, sa révision,
-le mode du journal et le run source.
+Un run de ``LLMMind`` a un journal des appels (SM18 ; J99) : ``Record`` sur un serveur, le
+transport HTTP (T-130) ou le LLM simulé des tests, ou ``Replay`` sur la table ``llm_calls``
+d'un run enregistré, dont l'esprit, l'empreinte de la configuration, la graine et le scénario
+doivent être les siens. La table ``llm_calls`` s'écrit pour tous les foyers, et ``run.json``
+porte le modèle, sa révision, le mode du journal et le run source. En ``record``, les appels de
+chaque pas achevé s'écrivent aussi dans le journal du run (``journal/step=NNNN.parquet``), d'où
+un run coupé se reprend : ``Record(resume=…)`` relit les pas achevés du run coupé avant le
+premier appel au serveur (SM18, *Reprise d'un run coupé* ; J101 (2)).
 
 Issue d'un run (J34) : ``run.json`` est toujours écrit. Une violation d'invariant arrête le
 run, rapporté ``failed``, et la série continue. Toute autre erreur, interruption comprise, est
@@ -40,6 +43,7 @@ from typing import Any, Literal, TypedDict, assert_never
 import yaml
 
 from family_abm.config.loader import (
+    active_hypotheses_hash,
     config_hash,
     is_illustrative,
     load_config,
@@ -61,6 +65,7 @@ from family_abm.core.types import (
     JournalMode,
     MindKind,
     RunId,
+    Step,
     household_of,
     make_household_id,
     make_run_id,
@@ -71,8 +76,10 @@ from family_abm.io.parquet import (
     RUN_JSON,
     Row,
     RunWriter,
+    read_journal,
     read_run_json,
     run_dir,
+    run_id_of,
     to_json,
 )
 from family_abm.minds.traces import MindTrace
@@ -85,7 +92,7 @@ from family_abm.model.family_model import (
     check_mind_journal,
 )
 from family_abm.model.llm_calls import TABLE as CALLS_TABLE
-from family_abm.model.llm_calls import CallObserver, call_rows, read_calls
+from family_abm.model.llm_calls import call_rows, calls_from_rows, read_calls
 from family_abm.model.nta_tables import NTATables
 from family_abm.model.traces import StepTraces, tables_observer
 from family_abm.world.accounts import OPENING_STEP
@@ -95,6 +102,9 @@ from family_abm.world.triggers import Consultation
 BASELINE = "baseline"
 """Seul scénario : la configuration telle quelle. Les scénarios de l'ODD v1.0 (SM2) n'ont pas
 encore de ticket dans la feuille de route v3 (J83 ⚑)."""
+
+RESUMABLE = (InferenceError.__name__, KeyboardInterrupt.__name__)
+"""Erreurs après lesquelles un run coupé se reprend : panne du serveur, interruption (J101 (2))."""
 
 PACKAGE = "family-abm"
 GIT_TIMEOUT_S = 10
@@ -129,21 +139,48 @@ class DomainSummary(TypedDict):
     reasons: dict[str, int]
 
 
+class ResumedFrom(TypedDict):
+    """Run coupé qu'un enregistrement reprend (SM18, *Reprise d'un run coupé* ; J101 (2))."""
+
+    run_id: str
+    steps: int  # pas achevés du run coupé, relus avant le premier appel au serveur
+
+
 class InferenceSummary(TypedDict):
-    """``inference`` de ``run.json`` pour un run de ``LLMMind`` (J99) ; None pour le témoin."""
+    """``inference`` de ``run.json`` pour un run de ``LLMMind`` (J99, J101) ; None pour le
+    témoin."""
 
     model: str
     revision: str
     journal: Literal["record", "replay"]
+    llm_members: list[str]  # membres qui ont LLMMind, les autres ayant le témoin (J101 (1))
     source_run_id: str | None  # run rejoué ; None en record
+    resumed_from: ResumedFrom | None  # run coupé repris ; None hors d'une reprise
+    infrastructure: dict[str, Any] | None  # réglages du transport ; None hors de la commande
+    active_hypotheses: list[str] | None  # Annexe C ; None hors de la commande record
+    active_hypotheses_hash: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveHypotheses:
+    """Hypothèses actives d'un enregistrement et leur empreinte (Annexe C ; J99 ⚑ (g))."""
+
+    ids: tuple[str, ...]
+    hash: str
 
 
 @dataclass(frozen=True, slots=True)
 class Record:
-    """Journal ``record`` d'un run de ``LLMMind`` : chaque requête part à ``backend``, le LLM
-    simulé en phase 2 ; le transport HTTP vient avec T-130."""
+    """Journal ``record`` d'un run de ``LLMMind`` : chaque requête part à ``backend``, le
+    transport HTTP (T-130) ou le LLM simulé des tests. ``resume`` : répertoire d'un run coupé,
+    dont les appels des pas achevés sont relus avant le premier appel au serveur (J101 (2)).
+    ``infrastructure`` et ``hypotheses`` sont recopiés dans ``run.json`` (commande ``record``,
+    J101 (8))."""
 
     backend: Backend
+    resume: Path | None = None
+    infrastructure: Mapping[str, Any] | None = None
+    hypotheses: ActiveHypotheses | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,13 +368,29 @@ def run_config(
     output_tables(config.output.collect)
     if mind is MindKind.LLM:
         check_llm_config(config)
-        active = [h.id for h in load_hypotheses(config_dir).active()]
-        if active:
-            raise ConfigError(
-                f"esprit llm : hypothèses actives {', '.join(active)}, qu'aucun prompt"
-                " n'injecte encore (J98 ⚑ (f), J99)"
-            )
+        llm_hypotheses(config_dir)
     return config
+
+
+def llm_hypotheses(config_dir: Path | str) -> ActiveHypotheses:
+    """Hypothèses actives du registre et leur empreinte, que ``run.json`` recopie (Annexe C) :
+    aucune, tant qu'aucune n'est injectée dans les prompts.
+
+    Raises
+    ------
+    ConfigError
+        Registre illisible, ou une hypothèse active (J98 ⚑ (f), J99).
+
+    Référence : ODD v2 SM18 (Run), Annexe C ; J99 ⚑ (g), J101 (8).
+    """
+    registry = load_hypotheses(config_dir)
+    active = tuple(hypothesis.id for hypothesis in registry.active())
+    if active:
+        raise ConfigError(
+            f"esprit llm : hypothèses actives {', '.join(active)}, qu'aucun prompt"
+            " n'injecte encore (J98 ⚑ (f), J99)"
+        )
+    return ActiveHypotheses(active, active_hypotheses_hash(registry))
 
 
 def replay_config(source: Path | str, *, out: Path | str | None = None) -> SimulationConfig:
@@ -462,8 +515,8 @@ def run_one(
     mind
         Esprit des membres : le témoin, ou ``LLMMind`` (phase 2, bras A de M2).
     journal
-        Journal des appels d'un run de ``LLMMind`` : ``Record`` ou ``Replay`` ; aucun pour le
-        témoin.
+        Journal des appels d'un run de ``LLMMind`` : ``Record``, éventuellement repris d'un
+        run coupé, ou ``Replay`` ; aucun pour le témoin.
     run_id
         Identifiant ULID ; un nouveau par défaut.
     code
@@ -479,14 +532,15 @@ def run_one(
     ConfigError
         Scénario inconnu, table sans producteur demandée ; esprit et journal incohérents,
         ``LLMMind`` hors du bras A de M2 ; run source illisible, d'un autre esprit, d'une autre
-        configuration, graine ou scénario.
+        configuration, graine ou scénario ; run coupé sans journal lisible et sans trou, ou
+        d'une autre configuration.
     OutputError
         Répertoire de run déjà utilisé.
     BaseException
         Toute autre erreur du run ou de la fermeture des tables, interruption comprise,
         relevée après l'écriture de ``run.json`` (J34).
 
-    Référence : ``specs/04`` §1, §2.1 ; ODD v2 §4.1, SM6.3, SM18 ; J34, J83, J99.
+    Référence : ``specs/04`` §1, §2.1 ; ODD v2 §4.1, SM6.3, SM18 ; J34, J83, J99, J101.
     """
     check_scenario(scenario)
     factory, inference = _journal(config, scenario, mind, journal)
@@ -497,8 +551,9 @@ def run_one(
     writer = RunWriter(run_dir(results_dir, run_id), tables)
     counter = DeliberationCounter()
     nta = NTATables(writer, run_id) if config.output.collect.nta else None
+    journal_steps = inference is not None and inference["journal"] == JournalMode.RECORD.value
     start = time.perf_counter()
-    model, error = _execute(config, writer, run_id, counter, nta, mind, factory)
+    model, error = _execute(config, writer, run_id, counter, nta, mind, factory, journal_steps)
     duration = time.perf_counter() - start
     closing = _close(nta, writer)
     failure = _failure(error, None if model is None else model.step_index, closing)
@@ -534,10 +589,21 @@ def _journal(
         return None, None
     check_llm_config(config)
     factory: JournalFactory
+    resumed: ResumedFrom | None = None
+    infrastructure: dict[str, Any] | None = None
+    hypotheses: ActiveHypotheses | None = None
     match source:
-        case Record(backend=backend):
-            factory = partial(Journal.recording, backend)
+        case Record(backend=backend, resume=cut_dir):
             mode, source_run_id = JournalMode.RECORD, None
+            if cut_dir is None:
+                factory = partial(Journal.recording, backend)
+            else:
+                cut, steps, done = read_resume(cut_dir, config, scenario)
+                factory = partial(Journal.resuming, done, backend, from_step=steps)
+                resumed = {"run_id": cut, "steps": steps}
+            if source.infrastructure is not None:
+                infrastructure = dict(source.infrastructure)
+            hypotheses = source.hypotheses
         case Replay(source=directory):
             source_run_id, recorded = read_replay(directory, config, scenario)
             factory = partial(Journal.replaying, recorded)
@@ -549,7 +615,12 @@ def _journal(
         "model": settings.model,
         "revision": settings.revision,
         "journal": mode.value,
+        "llm_members": list(config.household.stylized.llm_members),
         "source_run_id": source_run_id,
+        "resumed_from": resumed,
+        "infrastructure": infrastructure,
+        "active_hypotheses": None if hypotheses is None else list(hypotheses.ids),
+        "active_hypotheses_hash": None if hypotheses is None else hypotheses.hash,
     }
     return factory, inference
 
@@ -599,19 +670,100 @@ def _recorded_calls(directory: Path) -> tuple[LLMCall, ...]:
         calls = read_calls(directory)
     except (OutputError, InferenceError, ValueError, KeyError, TypeError) as error:
         raise ConfigError(f"rejeu de {directory} : {CALLS_TABLE} illisible ({error})") from error
+    return _distinct(calls, f"rejeu de {directory}")
+
+
+def _distinct(calls: tuple[LLMCall, ...], what: str) -> tuple[LLMCall, ...]:
+    """``calls``, si aucun n'a l'empreinte et le rang d'un autre ; ``ConfigError`` sinon."""
     keys = [(call.fingerprint, call.rank) for call in calls]
     if len(set(keys)) != len(keys):
-        raise ConfigError(f"rejeu de {directory} : deux appels de même empreinte et rang")
+        raise ConfigError(f"{what} : deux appels de même empreinte et rang")
     return calls
 
 
-def _calls_observer(writer: RunWriter, run_id: RunId) -> CallObserver:
-    """Écrit les appels de chaque pas dans la table ``llm_calls``, pour tous les foyers."""
+def read_resume(
+    source: Path, config: SimulationConfig, scenario: str = BASELINE
+) -> tuple[RunId, int, tuple[LLMCall, ...]]:
+    """Identifiant du run coupé ``source``, nombre de ses pas achevés et leurs appels, lus
+    avant tout run, dans son journal (``journal/step=NNNN.parquet``).
 
-    def write(calls: tuple[LLMCall, ...]) -> None:
-        writer.table(CALLS_TABLE).extend(call_rows(run_id, calls))
+    Raises
+    ------
+    ConfigError
+        Répertoire qui n'est pas celui d'un run ; run complet, ou arrêté par autre chose
+        qu'une panne du serveur ou une interruption (voir ``_check_cut``) ; configuration
+        résolue absente, ou d'une autre empreinte ou graine que ``config`` ; journal absent,
+        troué ou illisible ; deux appels de même empreinte et rang.
 
-    return write
+    Référence : ODD v2 SM18, *Reprise d'un run coupé* ; J101 (2), (7).
+    """
+    try:
+        cut = run_id_of(source)
+        _check_cut(source, scenario)
+        steps, rows = read_journal(source)
+    except OutputError as error:
+        raise ConfigError(f"reprise : {error}") from error
+    resolved = load_resolved_config(source / RESOLVED_CONFIG)
+    if config_hash(resolved) != config_hash(config) or resolved.seed != config.seed:
+        raise ConfigError(f"reprise de {source} : configuration ou graine du run coupé différente")
+    try:
+        calls = calls_from_rows(rows)
+    except (InferenceError, ValueError, KeyError, TypeError) as error:
+        raise ConfigError(f"reprise de {source} : journal illisible ({error})") from error
+    return cut, steps, _distinct(calls, f"reprise de {source}")
+
+
+def _check_cut(source: Path, scenario: str) -> None:
+    """Le run coupé ``source`` se reprend s'il n'a pas de ``run.json`` (arrêt brutal), ou si
+    son ``run.json`` dit qu'un run de ``LLMMind`` de ce scénario a été arrêté par une panne du
+    serveur ou une interruption. Un run complet n'a rien à reprendre. Un run arrêté par une autre
+    erreur, violation d'invariant comprise, est refusé : une autre réponse du serveur au pas en
+    échec pourrait effacer l'échec (règle dure 5 ; J101 (2)). Lève ``OutputError`` si
+    ``run.json`` ne se lit pas, ``ConfigError`` sinon."""
+    if not (source / RUN_JSON).exists():
+        return
+    meta = read_run_json(source)
+    where = f"reprise de {source}"
+    if meta.get("mind") != MindKind.LLM.value or meta.get("scenario_id") != scenario:
+        raise ConfigError(f"{where} : esprit ou scénario du run coupé différent")
+    if meta.get("status") == "completed":
+        raise ConfigError(f"{where} : run complet, rien à reprendre")
+    failure = meta.get("failure")
+    kind = failure.get("type") if isinstance(failure, dict) else None
+    if kind not in RESUMABLE:
+        raise ConfigError(
+            f"{where} : run arrêté par {kind}, ni panne du serveur ni interruption ; une autre "
+            "réponse du serveur au pas en échec pourrait effacer l'échec (règle dure 5)"
+        )
+
+
+class _CallsWriter:
+    """Écrit les appels de chaque pas dans la table ``llm_calls``, pour tous les foyers ; en
+    ``record``, aussi, après chaque pas achevé, dans le journal du run : un fichier par pas,
+    même sans appel, jamais pour un pas en échec ; le journal existe, vide, dès l'ouverture
+    (SM18, *Reprise d'un run coupé* ; J101 (7))."""
+
+    __slots__ = ("_journal_steps", "_pending", "_run_id", "_writer")
+
+    def __init__(self, writer: RunWriter, run_id: RunId, *, journal_steps: bool) -> None:
+        self._writer = writer
+        self._run_id = run_id
+        self._journal_steps = journal_steps
+        self._pending: list[Row] = []  # appels du pas en cours, pour le journal
+        if journal_steps:
+            writer.open_journal()
+
+    def __call__(self, calls: tuple[LLMCall, ...]) -> None:
+        rows = call_rows(self._run_id, calls)
+        self._writer.table(CALLS_TABLE).extend(rows)
+        if self._journal_steps:
+            self._pending.extend(rows)
+
+    def step_done(self, step: Step) -> None:
+        """Le pas ``step`` est achevé : ses appels vont au journal du run."""
+        if self._journal_steps:
+            rows, self._pending = self._pending, []
+            self._writer.write_journal_step(step, rows)
 
 
 def _execute(
@@ -622,15 +774,19 @@ def _execute(
     nta: NTATables | None,
     mind: MindKind,
     journal: JournalFactory | None,
+    journal_steps: bool,
 ) -> tuple[FamilyModel | None, BaseException | None]:
     """Configuration résolue, construction du modèle et pas du run. Rend le modèle (None s'il
     n'a pas été construit) et l'erreur qui a arrêté le run, que ``run_one`` consigne puis
-    relève s'il le faut, après ``run.json``."""
+    relève s'il le faut, après ``run.json``. ``journal_steps`` : en ``record``, les appels de
+    chaque pas achevé vont aussi au journal du run (J101 (7))."""
     model: FamilyModel | None = None
     try:
         writer.write_config(yaml.safe_dump(config.model_dump(mode="json"), allow_unicode=True))
         on_traces = _traces_observer(writer, run_id, config, counter)
-        on_calls = None if journal is None else _calls_observer(writer, run_id)
+        on_calls = (
+            None if journal is None else _CallsWriter(writer, run_id, journal_steps=journal_steps)
+        )
         model = FamilyModel(
             config,
             run_id=run_id,
@@ -641,7 +797,7 @@ def _execute(
             on_calls=on_calls,
         )
         try:
-            _steps(model, writer)
+            _steps(model, writer, None if on_calls is None else on_calls.step_done)
         finally:
             model.close()  # boucle d'événements du run (J96)
     except BaseException as error:  # interruption comprise : run.json d'abord (J34)
@@ -725,9 +881,11 @@ def _sample(collected: StepTraces, kept: frozenset[HouseholdId]) -> StepTraces:
     )
 
 
-def _steps(model: FamilyModel, writer: RunWriter) -> None:
+def _steps(
+    model: FamilyModel, writer: RunWriter, step_done: Callable[[Step], None] | None = None
+) -> None:
     """Les pas du run, après les écritures d'ouverture (pas −1) ; après chaque pas, même en
-    échec, ses écritures et ses événements."""
+    échec, ses écritures et ses événements ; après chaque pas achevé, ``step_done``."""
     _write_ledger(model, writer, OPENING_STEP)
     written_events = 0
     for _ in range(model.config.horizon_months):
@@ -740,6 +898,8 @@ def _steps(model: FamilyModel, writer: RunWriter) -> None:
                 event_row(model.run_id, e) for e in model.events[written_events:]
             )
             written_events = len(model.events)
+        if step_done is not None:
+            step_done(step)
         if model.step_index % MONTHS_PER_YEAR == 0:
             writer.flush()
 

@@ -16,6 +16,10 @@ stylized:
     - { key: adolescent, role: adolescent, age: 15, sex: F, status: pupil,      sector: none,     educ_years: 8,  hours: 0.0, pooling: 0.0 }
     - { key: child,      role: child,      age: 8,  sex: M, status: pupil,      sector: none,     educ_years: 2,  hours: 0.0, pooling: 0.0 }
     - { key: baby,       role: baby,       age: 1,  sex: F, status: too_young,  sector: none,     educ_years: 0,  hours: 0.0, pooling: 0.0 }
+  # Membres qui ont LLMMind dans un run --mind llm, par leur clé ; les autres ont le témoin.
+  # Phase 3 : le père seul (feuille de route v3 ; choix de l'auteur, J101 (1)). Un run --mind rule
+  # donne le témoin à tous, sur cette même configuration (règle dure 2 ; ODD v2 SM13).
+  llm_members: [father]
   initial_stocks:
     cash_months: 1.0             # trésorerie = un mois de dépenses de référence (ODD §5.1)
     assets: 150000               # médiane EHCVM des ménages comparables (non disponible : J36)

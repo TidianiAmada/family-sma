@@ -20,6 +20,7 @@ import yaml
 from pydantic import ValidationError
 
 from family_abm.config.base import Provenance
+from family_abm.config.infrastructure import InfrastructureSettings
 from family_abm.config.schemas import HypothesisRegistry, ParametersRegistry, SimulationConfig
 from family_abm.core.errors import ConfigError
 from family_abm.core.types import ConfigHash
@@ -48,6 +49,9 @@ HYPOTHESES_FILE = "hypotheses.yaml"
 """Registre des hypothèses comportementales (C4, J59, J65), chargé hors de l'arbre de
 simulation : il est lu par le constructeur de prompts (phase 2) ; ses hypothèses actives
 sont enregistrées dans chaque run avec leur empreinte (``active_hypotheses_hash``)."""
+INFRASTRUCTURE_FILE = "infrastructure.yaml"
+"""Réglages du transport, lus par la commande ``record`` seule, hors de l'empreinte de la
+configuration (J98 (2), J101 (4))."""
 GATES_FILE = Path("docs") / "GATES.md"
 GATE_V1_PASSED = re.compile(r"^\s*gate_v1:\s*passed\s*$", re.MULTILINE)
 HASH_EXCLUDED_ROOT_KEYS = frozenset({"seed"})
@@ -344,6 +348,25 @@ def load_hypotheses(config_dir: Path | str) -> HypothesisRegistry:
         )
     except ValidationError as exc:
         raise ConfigError(f"{HYPOTHESES_FILE} : {_format_validation_error(exc)}") from exc
+
+
+def load_infrastructure(path: Path | str) -> InfrastructureSettings:
+    """Charge et valide les réglages d'infrastructure du transport (``infrastructure.yaml``),
+    hors de ``SimulationConfig`` et de l'empreinte de la configuration.
+
+    Raises
+    ------
+    ConfigError
+        Fichier absent, illisible ou invalide.
+
+    Référence : ODD v2 SM18, *Réglages d'infrastructure* ; J101 (4).
+    """
+    path = Path(path)
+    raw = _read_yaml(path)
+    try:
+        return InfrastructureSettings.model_validate_json(json.dumps(raw), strict=True)
+    except ValidationError as exc:
+        raise ConfigError(f"{path.name} : {_format_validation_error(exc)}") from exc
 
 
 def active_hypotheses_hash(registry: HypothesisRegistry) -> ConfigHash:

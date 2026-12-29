@@ -8,6 +8,11 @@ refusée (``OutputError``) : aucune colonne ne devient nulle par mégarde. Un fi
 sous ``<table>.parquet.partial`` et ne prend son nom définitif qu'une fois fermé : le
 catalogue ne voit jamais de fichier inachevé, même pendant une campagne en parallèle.
 ``json`` = chaîne contenant du JSON ; ``cat`` = dictionnaire Arrow.
+
+Le journal d'un enregistrement (``journal/step=NNNN.parquet``, schéma de ``llm_calls``) s'écrit
+pas par pas, chaque fichier sous un nom provisoire puis renommé : un fichier présent est
+complet, et un run coupé se reprend depuis ses pas achevés (``read_journal`` ; ODD v2 SM18,
+*Reprise d'un run coupé* ; J101 (7)).
 """
 
 import json
@@ -290,6 +295,9 @@ RESOLVED_CONFIG = "config.resolved.yaml"
 RUNS_DIR = "runs"
 PARTIAL_SUFFIX = ".partial"
 _RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+RUN_DIR_PREFIX = "run_id="
+JOURNAL_DIR = "journal"  # journal d'un enregistrement, un fichier par pas achevé (J101 (7))
+JOURNAL_TABLE = "llm_calls"  # schéma des fichiers du journal
 
 type Row = Mapping[str, Any]
 
@@ -328,7 +336,66 @@ def run_dir(results_dir: Path, run_id: RunId) -> Path:
     qui n'est pas un ULID, qui pourrait sortir de ``runs/``."""
     if not _RUN_ID.fullmatch(run_id):
         raise OutputError(f"identifiant de run invalide (ULID attendu) : {run_id!r}")
-    return results_dir / RUNS_DIR / f"run_id={run_id}"
+    return results_dir / RUNS_DIR / f"{RUN_DIR_PREFIX}{run_id}"
+
+
+def run_id_of(directory: Path) -> RunId:
+    """Identifiant du run dont ``directory`` est le répertoire (``run_id=<ULID>``) ; lève
+    ``OutputError`` pour un autre nom."""
+    run_id = directory.name.removeprefix(RUN_DIR_PREFIX)
+    if not directory.name.startswith(RUN_DIR_PREFIX) or not _RUN_ID.fullmatch(run_id):
+        raise OutputError(f"{directory} : pas un répertoire de run (run_id=<ULID>)")
+    return run_id
+
+
+def journal_step_path(run_dir: Path, step: int) -> Path:
+    """Fichier du journal d'un pas : ``journal/step=NNNN.parquet``."""
+    return run_dir / JOURNAL_DIR / f"step={step:04d}.parquet"
+
+
+def read_journal(run_dir: Path) -> tuple[int, list[dict[str, Any]]]:
+    """Nombre m de pas achevés d'un enregistrement et leurs appels, dans l'ordre des pas : les
+    fichiers du journal des pas 0 à m − 1. Un fichier provisoire (pas en cours d'écriture à la
+    coupure) est ignoré.
+
+    Raises
+    ------
+    OutputError
+        Pas de journal ; fichier qui n'est pas celui d'un pas ; journal troué ; fichier
+        illisible, d'un autre schéma que ``llm_calls``, ou qui porte un appel d'un autre pas.
+
+    Référence : ODD v2 SM18, *Reprise d'un run coupé* ; J101 (2), (7).
+    """
+    directory = run_dir / JOURNAL_DIR
+    if not directory.is_dir():
+        raise OutputError(f"pas de journal des appels : {directory}")
+    paths: dict[int, Path] = {}
+    for path in directory.iterdir():
+        if path.name.endswith(PARTIAL_SUFFIX):
+            continue
+        number = path.name.removeprefix("step=").removesuffix(".parquet")
+        if not number.isdecimal() or path != journal_step_path(run_dir, int(number)):
+            raise OutputError(f"{path} : pas un fichier du journal (step=NNNN.parquet)")
+        paths[int(number)] = path
+    steps = 0
+    while steps in paths:
+        steps += 1
+    if len(paths) != steps:
+        later = min(set(paths) - set(range(steps)))
+        raise OutputError(f"{directory} : journal troué, pas {later} sans le pas {steps}")
+    rows: list[dict[str, Any]] = []
+    for step in range(steps):
+        try:
+            data = pq.read_table(paths[step])
+        except (OSError, pa.ArrowException) as error:
+            raise OutputError(f"{paths[step]} : fichier du journal illisible ({error})") from error
+        if not data.schema.equals(SCHEMAS[JOURNAL_TABLE], check_metadata=False):
+            raise OutputError(f"{paths[step]} : schéma différent de celui de {JOURNAL_TABLE}")
+        found: list[dict[str, Any]] = data.to_pylist()
+        if any(row["step"] != step for row in found):
+            raise OutputError(f"{paths[step]} : appel d'un autre pas que {step}")
+        rows.extend(found)
+    return steps, rows
 
 
 def read_rows(run_dir: Path, table: str) -> list[dict[str, Any]]:
@@ -360,6 +427,17 @@ def read_run_json(run_dir: Path) -> dict[str, Any]:
     return meta
 
 
+def check_row(name: str, keys: frozenset[str], row: Row) -> None:
+    """Lève ``OutputError`` si les clés de ``row`` diffèrent de ``keys``, colonnes de la table
+    ``name``."""
+    if row.keys() != keys:
+        missing = sorted(keys - row.keys())
+        unknown = sorted(row.keys() - keys)
+        raise OutputError(
+            f"{name} : ligne non conforme (manquantes {missing}, inconnues {unknown})"
+        )
+
+
 class TableWriter:
     """Un fichier Parquet, écrit groupe de lignes par groupe de lignes."""
 
@@ -376,12 +454,7 @@ class TableWriter:
 
     def check(self, row: Row) -> None:
         """Lève ``OutputError`` si les clés de ``row`` diffèrent des colonnes du schéma."""
-        if row.keys() != self._keys:
-            missing = sorted(self._keys - row.keys())
-            unknown = sorted(row.keys() - self._keys)
-            raise OutputError(
-                f"{self.path.name} : ligne non conforme (manquantes {missing}, inconnues {unknown})"
-            )
+        check_row(self.path.name, self._keys, row)
 
     def add(self, row: Row) -> None:
         self.check(row)
@@ -458,6 +531,26 @@ class RunWriter:
 
     def write_config(self, text: str) -> None:
         (self.run_dir / RESOLVED_CONFIG).write_text(text, encoding="utf-8")
+
+    def open_journal(self) -> None:
+        """Crée le journal du run, vide : un run coupé avant la fin de son premier pas se
+        reprend alors depuis le pas 0 (J101 (2))."""
+        (self.run_dir / JOURNAL_DIR).mkdir(exist_ok=True)
+
+    def write_journal_step(self, step: int, rows: Sequence[Row]) -> None:
+        """Appels du pas achevé ``step`` dans le journal du run, même sans appel : écrit sous
+        un nom provisoire, renommé une fois complet (J101 (7)). Lève ``OutputError`` pour une
+        ligne dont les clés diffèrent du schéma de ``llm_calls``."""
+        path = journal_step_path(self.run_dir, step)
+        schema = SCHEMAS[JOURNAL_TABLE]
+        keys = frozenset(schema.names)
+        for row in rows:
+            check_row(path.name, keys, row)
+        columns = {name: [row[name] for row in rows] for name in schema.names}
+        path.parent.mkdir(exist_ok=True)
+        partial = path.with_name(path.name + PARTIAL_SUFFIX)
+        pq.write_table(pa.Table.from_pydict(columns, schema=schema), partial)
+        os.replace(partial, path)
 
     def write_run_json(self, metadata: Mapping[str, Any]) -> None:
         text = json.dumps(metadata, ensure_ascii=False, indent=2)

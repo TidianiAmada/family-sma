@@ -2,9 +2,10 @@
 
 Pour chaque graine et chaque régime : un run de ``LLMMind`` sur le LLM simulé, enregistré par
 l'interface Python, puis rejoué par la commande ``run --mind llm --journal replay --source``,
-sans serveur. Avant le transport (T-130), la commande n'a pas de mode ``record`` : la
-configuration passe par ``run_config(mind=llm)``, comme elle le fera, sur une copie de
-``config/`` en bras A de M2 (``choice_set: reference`` ; J99 (2)).
+sans serveur. La configuration passe par ``run_config(mind=llm)``, comme pour la commande
+``record`` (T-130), sur une copie de ``config/`` en bras A de M2 (``choice_set: reference`` ;
+J99 (2)), avec ``LLMMind`` pour les six membres, comme à la porte (J100) : depuis la phase 3,
+la configuration de référence ne le donne qu'au père (J101 (1)).
 
 Critères :
 
@@ -40,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
+import yaml
 
 from family_abm.core.types import DeliberationRegime, MindKind
 from family_abm.inference.journal import LLMRequest
@@ -70,16 +72,23 @@ def answer(request: LLMRequest) -> str:
 
 
 def arm_a_config(source: Path, into: Path) -> Path:
-    """Copie de ``source`` en bras A de M2."""
+    """Copie de ``source`` en bras A de M2, avec ``LLMMind`` pour tous les membres (J100)."""
     config = into / "config"
     if config.exists():
         shutil.rmtree(config)
     shutil.copytree(source, config)
     household = config / "household.yaml"
     text = household.read_bytes().decode()
-    if text.count("choice_set: free") != 1:
-        raise ValueError(f"{household} : choice_set: free attendu une fois")
-    household.write_bytes(text.replace("choice_set: free", "choice_set: reference").encode())
+    members = [member["key"] for member in yaml.safe_load(text)["stylized"]["members"]]
+    replaced = {
+        "choice_set: free": "choice_set: reference",
+        "llm_members: [father]": f"llm_members: [{', '.join(members)}]",
+    }
+    for old, new in replaced.items():
+        if text.count(old) != 1:
+            raise ValueError(f"{household} : {old} attendu une fois")
+        text = text.replace(old, new)
+    household.write_bytes(text.encode())
     return config
 
 

@@ -20,7 +20,9 @@ Critères d'acceptation :
 Le LLM simulé répond d'après le schéma de chaque requête : une option tirée de sa graine, et
 une réponse qui n'est pas du JSON pour une graine sur sept, d'où des reprises et des replis.
 Les critères de sortie portent sur un run de 240 mois (tests ``slow``) ; la commande et les
-refus, sur un run de 24 mois.
+refus, sur un run de 24 mois. Comme à la porte de la phase 2 (J100), les six membres ont
+``LLMMind`` (``household.stylized.llm_members``) ; la désignation d'un seul membre (phase 3,
+J101 (1)) est testée dans ``test_llm_record.py``.
 """
 
 import asyncio
@@ -65,6 +67,8 @@ TABLES = (
     "nta_transfer_matrix",
 )
 ARM_A = {"household.allocation.choice_set": "reference"}
+ALL_MEMBERS = [member.key for member in load_config(CONFIG_DIR).household.stylized.members]
+PHASE_2 = {**ARM_A, "household.stylized.llm_members": ALL_MEMBERS}  # les six, comme J100
 INVALID_EVERY = 7  # une graine sur sept donne une réponse qui n'est pas du JSON
 
 
@@ -99,7 +103,7 @@ def _assert_same_tables(first: Path, second: Path) -> None:
 
 @pytest.fixture(scope="module")
 def config() -> SimulationConfig:
-    return load_config(CONFIG_DIR, ARM_A)
+    return load_config(CONFIG_DIR, PHASE_2)
 
 
 @pytest.fixture(scope="module")
@@ -155,7 +159,12 @@ def test_a_240_month_run_with_the_simulated_llm_completes(
         "model": config.inference.model,
         "revision": config.inference.revision,
         "journal": "record",
+        "llm_members": list(ALL_MEMBERS),  # les six, comme à la porte de la phase 2 (J100)
         "source_run_id": None,
+        "resumed_from": None,
+        "infrastructure": None,  # hors de la commande record (J101 (8))
+        "active_hypotheses": None,
+        "active_hypotheses_hash": None,
     }
     assert meta["tables"]["llm_calls"] > 0
 
@@ -344,7 +353,7 @@ def test_llm_calls_are_written_even_without_decision_tables(
     tmp_path: Path,
 ) -> None:
     config = load_config(
-        CONFIG_DIR, {**ARM_A, "output.collect.decisions": "none", "horizon_months": 3}
+        CONFIG_DIR, {**PHASE_2, "output.collect.decisions": "none", "horizon_months": 3}
     )
     run = run_one(config, tmp_path, mind=MindKind.LLM, journal=Record(_llm()))
     tables = _meta(run.run_dir)["tables"]

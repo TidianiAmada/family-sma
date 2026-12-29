@@ -355,3 +355,65 @@ def test_the_output_schema_keeps_the_order_of_its_keys() -> None:
     choice_first = _request(response_schema='{"choix":2,"raison":1}')
     assert reason_first.response_schema == compact_json({"raison": 1, "choix": 2})
     assert reason_first.fingerprint() != choice_first.fingerprint()
+
+
+# --- reprise d'un run coupé (J101 (2) ; T-130) ------------------------------------------------
+
+
+def _cut(steps: Sequence[int], answers: Sequence[str]) -> list[LLMCall]:
+    """Appels enregistrés d'un run, un par pas de ``steps``, de même requête."""
+    journal, calls = _recording(ScriptedLLM(in_order=answers))
+    for step in steps:
+        _run(journal.complete(_context(step=step), _request("A")))
+    return calls
+
+
+def test_a_resumed_journal_replays_the_finished_steps_then_calls_the_server() -> None:
+    """Les pas 0 et 1 viennent du journal ; le pas 2 part au serveur, au rang suivant."""
+    done = _cut([0, 1], ["a0", "a1"])
+    server = ScriptedLLM(in_order=("a2",))
+    sunk: list[LLMCall] = []
+    journal = Journal.resuming(done, server, sunk.append, from_step=2, clock=_Clock())
+    assert journal.mode is JournalMode.RECORD
+    texts = [_run(journal.complete(_context(step=s), _request("A"))).text for s in range(3)]
+    assert texts == ["a0", "a1", "a2"]
+    assert server.requests == (_request("A"),)
+    assert sunk[:2] == done  # appels relus, durées comprises
+    assert (sunk[2].rank, sunk[2].context.step) == (2, 2)
+    journal.close()
+
+
+def test_a_resumed_journal_must_read_every_finished_step_before_the_server() -> None:
+    done = _cut([0, 1], ["a0", "a1"])
+    server = ScriptedLLM(in_order=("x",))
+    journal = Journal.resuming(done, server, lambda call: None, from_step=2)
+    _run(journal.complete(_context(step=0), _request("A")))
+    with pytest.raises(JournalError, match="1 réponse.* non lue.* avant le pas 2"):
+        _run(journal.complete(_context(step=2), _request("B")))
+    assert server.requests == ()
+
+
+def test_a_finished_step_that_diverges_is_a_hard_error_without_the_server() -> None:
+    done = _cut([0], ["a0"])
+    server = ScriptedLLM(in_order=("x",))
+    journal = Journal.resuming(done, server, lambda call: None, from_step=1)
+    with pytest.raises(JournalError, match="absente"):
+        _run(journal.complete(_context(step=0), _request("autre situation")))
+    with pytest.raises(JournalError, match="contexte"):
+        _run(journal.complete(_context(P1, step=0), _request("A")))
+    assert server.requests == ()
+
+
+def test_a_resume_with_calls_from_its_resumption_step_on_is_refused() -> None:
+    done = _cut([0, 1], ["a0", "a1"])
+    with pytest.raises(InferenceError, match="reprise au pas 1"):
+        Journal.resuming(done, ScriptedLLM(), lambda call: None, from_step=1)
+    with pytest.raises(InferenceError, match="pas de reprise"):
+        Journal(JournalMode.REPLAY, lambda call: None, None, done, _Clock(), resume_step=2)
+
+
+def test_a_resume_from_step_zero_is_a_plain_record() -> None:
+    server = ScriptedLLM(in_order=("a",))
+    journal = Journal.resuming((), server, lambda call: None, from_step=0)
+    assert _run(journal.complete(_context(step=0), _request("A"))).text == "a"
+    journal.close()

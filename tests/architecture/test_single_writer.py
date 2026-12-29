@@ -9,8 +9,8 @@ Deux contrôles complémentaires :
 - **statique** : dans l'arbre syntaxique de chaque module de ``src/family_abm`` autre que
   l'exécuteur et le Ledger, aucune référence à un attribut ``post`` (appelé ou non, ce qui
   couvre ``partial(ledger.post, …)`` et les alias), aucun ``getattr(…, "post")``, aucun accès
-  aux stocks internes du Ledger. Un ``.post`` sans rapport avec le Ledger (client HTTP de
-  ``inference/``, phase 2) fera échouer ce test : il faudra l'exclure par une liste explicite ;
+  aux stocks internes du Ledger. Un ``.post`` sans rapport avec le Ledger est exclu par une
+  liste explicite, au compte près (``HTTP_POSTS`` : le transport HTTP de T-130) ;
 - **dynamique** : pendant quelques mois du run de référence, chaque appel de ``Ledger.post``
   vient du module de l'exécuteur.
 """
@@ -31,6 +31,10 @@ PACKAGE = Path(__file__).resolve().parents[2] / "src" / "family_abm"
 WRITER = PACKAGE / "world" / "executor.py"
 LEDGER = PACKAGE / "world" / "ledger.py"
 LEDGER_INTERNALS = frozenset({"_entries", "_by_step", "_balances"})
+HTTP_POSTS: dict[str, tuple[int, str]] = {
+    "inference/client.py": (1, "POST /v1/chat/completions du transport HTTP (T-130, J101)"),
+}
+"""``.post`` sans rapport avec le Ledger, par module : compte exact et raison."""
 WRITER_MODULE = "family_abm.world.executor"
 
 
@@ -55,13 +59,30 @@ def test_package_is_found() -> None:
     assert WRITER.is_file() and LEDGER.is_file()
 
 
+def _unexcused(path: Path) -> list[tuple[int, str]]:
+    """Écritures possibles de ``path``, moins ses ``.post`` HTTP, s'ils sont au compte exact
+    de ``HTTP_POSTS``."""
+    found = list(_writes(path))
+    relative = path.relative_to(PACKAGE).as_posix()
+    posts = [write for write in found if write[1] == ".post"]
+    if relative in HTTP_POSTS and len(posts) == HTTP_POSTS[relative][0]:
+        return [write for write in found if write[1] != ".post"]
+    return found
+
+
 def test_no_module_but_the_executor_writes_to_the_ledger() -> None:
     offenders = {
         str(path.relative_to(PACKAGE)): found
         for path in sorted(PACKAGE.rglob("*.py"))
-        if path not in {WRITER, LEDGER} and (found := list(_writes(path)))
+        if path not in {WRITER, LEDGER} and (found := _unexcused(path))
     }
     assert offenders == {}, f"écritures possibles hors de world/executor.py : {offenders}"
+
+
+def test_every_excused_http_post_is_still_there() -> None:
+    for relative, (count, _) in HTTP_POSTS.items():
+        posts = [write for write in _writes(PACKAGE / relative) if write[1] == ".post"]
+        assert len(posts) == count, f"{relative} : {len(posts)} .post au lieu de {count}"
 
 
 def test_the_static_scan_sees_the_executor_writes() -> None:

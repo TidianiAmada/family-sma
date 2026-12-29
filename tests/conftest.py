@@ -1,9 +1,14 @@
-"""Fixtures partagées."""
+"""Fixtures partagées, et garde réseau de toute la suite (règles dures 15 et 16 ; J101 (9))."""
 
+import asyncio.proactor_events
+import asyncio.selector_events
+import ipaddress
+import socket
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from family_abm.config.loader import load_config
@@ -100,6 +105,92 @@ def traces_of(
 ) -> list[MindTrace]:
     """Traces d'une personne, dans un domaine ou dans tous, dans l'ordre des délibérations."""
     return [t for t in traces if t.person_id == person and domain in (None, t.domain)]
+
+
+LOOPBACK_NAMES = frozenset({"localhost", "::1"})
+
+
+class NetworkBlockedError(RuntimeError):
+    """Un test a tenté de joindre une machine autre que la sienne (règle dure 16)."""
+
+
+def _local(host: object) -> bool:
+    """Vrai pour la boucle locale : ``localhost``, ``::1``, une adresse de ``127.0.0.0/8`` ;
+    jamais pour un nom, même s'il commence par ``127.``."""
+    if not isinstance(host, str):
+        return False
+    if host in LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host.partition("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_network() -> Iterator[None]:
+    """Garde réseau de toute la suite : aucune connexion ni résolution de nom hors de la machine
+    (règles dures 15 et 16 ; J93 ⚑ (d), J101 (9)). La boucle locale et les sockets Unix restent
+    admises : la boucle d'événements de Windows s'en sert (``socket.socketpair``). Les boucles
+    d'événements sont gardées aussi : sous Windows, ``sock_connect`` ne passe pas par
+    ``socket.connect``. Les transports réels de ``httpx`` sont refusés, boucle locale comprise,
+    où écouterait un vrai serveur : un test passe par un transport simulé
+    (``httpx.MockTransport``)."""
+    connect, connect_ex, getaddrinfo = (
+        socket.socket.connect,
+        socket.socket.connect_ex,
+        socket.getaddrinfo,
+    )
+    unix = getattr(socket, "AF_UNIX", None)
+
+    def check(sock: socket.socket, address: Any) -> None:
+        host = address[0] if isinstance(address, tuple) else address
+        if sock.family != unix and not _local(host):
+            raise NetworkBlockedError(f"connexion refusée par le garde des tests : {address!r}")
+
+    def guarded_connect(self: socket.socket, address: Any) -> None:
+        check(self, address)
+        connect(self, address)
+
+    def guarded_connect_ex(self: socket.socket, address: Any) -> int:
+        check(self, address)
+        return connect_ex(self, address)
+
+    def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host is not None and not _local(host if isinstance(host, str) else None):
+            raise NetworkBlockedError(f"résolution refusée par le garde des tests : {host!r}")
+        return getaddrinfo(host, *args, **kwargs)
+
+    def guarded_loop(original: Callable[..., Any]) -> Callable[..., Any]:
+        async def sock_connect(self: object, sock: socket.socket, address: Any) -> Any:
+            check(sock, address)
+            return await original(self, sock, address)
+
+        return sock_connect
+
+    loops = (
+        asyncio.proactor_events.BaseProactorEventLoop,
+        asyncio.selector_events.BaseSelectorEventLoop,
+    )
+
+    def refused(self: object, request: httpx.Request) -> httpx.Response:
+        raise NetworkBlockedError(
+            f"transport HTTP réel refusé par le garde des tests : {request.url}"
+        )
+
+    async def refused_async(self: object, request: httpx.Request) -> httpx.Response:
+        refused(self, request)
+        raise AssertionError  # pragma: no cover
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket.socket, "connect", guarded_connect)
+        patch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+        patch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+        for loop in loops:
+            patch.setattr(loop, "sock_connect", guarded_loop(loop.sock_connect))
+        patch.setattr(httpx.HTTPTransport, "handle_request", refused)
+        patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refused_async)
+        yield
 
 
 @pytest.fixture(autouse=True)

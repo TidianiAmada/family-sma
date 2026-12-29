@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 import pytest
 from tests.conftest import CONFIG_DIR
 
+from family_abm.config.loader import load_config
 from family_abm.inference.journal import LLMRequest, Message, compact_json
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_phase2.py"
@@ -71,6 +72,8 @@ def test_the_configuration_is_copied_in_arm_a(tmp_path: Path) -> None:
     text = (config / "household.yaml").read_text(encoding="utf-8")
     assert "choice_set: reference" in text
     assert "choice_set: free" not in text
+    stylized = load_config(config).household.stylized
+    assert stylized.llm_members == tuple(member.key for member in stylized.members)
     with pytest.raises(ValueError, match="choice_set: free"):
         check.arm_a_config(config, tmp_path / "again")
 

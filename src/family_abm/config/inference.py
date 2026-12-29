@@ -7,8 +7,9 @@ exacts de ses emplacements, pour qu'un gabarit mal écrit soit refusé au charge
 milieu d'un run. Un texte que ``str.format`` ne remplit pas ne porte aucune accolade : il serait
 montré tel quel, ``{{`` compris.
 
-L'adresse du serveur et la borne de concurrence, réglages d'infrastructure qui ne changent
-aucune réponse, viendront avec le transport HTTP (T-130), hors de l'empreinte du modèle (J98).
+L'adresse du serveur, la borne de concurrence et les délais, réglages d'infrastructure qui ne
+changent aucune réponse, sont hors de l'empreinte du modèle : ``config/infrastructure.yaml``,
+lu par ``config/infrastructure.py`` pour le transport de ``inference/client.py`` (J98 ; J101 (4)).
 """
 
 from collections.abc import Mapping

@@ -19,9 +19,10 @@ enregistrées pour son empreinte, un contexte qui diffère de l'enregistrement e
 fermeture, une réponse non lue sont des erreurs dures (``JournalError``) : ni repli ni appel
 au serveur.
 
-Un échec du serveur se propage sans rien inscrire, et le rang de la requête reste pris : une
-reprise après une panne se ferait dans le serveur injecté, sous le journal (T-130) ; refaite
-au-dessus du journal, la requête prendrait un nouveau rang et ne se rejouerait pas. La reprise
+Un échec du serveur se propage sans rien inscrire, et le rang de la requête reste pris : refaite
+au-dessus du journal, la requête prendrait un nouveau rang et ne se rejouerait pas. Le
+transport ne réessaie pas (J101 (3)) : un run coupé se reprend par le journal (``resuming``,
+mode ``record`` qui relit d'abord les pas déjà enregistrés ; J101 (2), T-130). La reprise
 après une sortie invalide (T-122) est une autre requête, qui prend son propre rang.
 
 Le journal ne tire aucun aléa : la graine de chaque requête est tirée par l'appelant dans le
@@ -181,9 +182,9 @@ type Clock = Callable[[], float]
 
 class Journal:
     """Passage obligé de tout appel au modèle de langage (règle dure 15). Se construit par
-    ``recording`` ou ``replaying`` ; le constructeur refuse (``InferenceError``) un mode
-    ``record`` sans serveur ou avec des appels enregistrés, et un mode ``replay`` avec un
-    serveur."""
+    ``recording``, ``resuming`` ou ``replaying`` ; le constructeur refuse (``InferenceError``)
+    un mode ``record`` sans serveur, ou avec des appels enregistrés hors d'une reprise ou d'un
+    pas postérieur à elle, et un mode ``replay`` avec un serveur ou un pas de reprise."""
 
     def __init__(
         self,
@@ -192,11 +193,13 @@ class Journal:
         backend: Backend | None,
         recorded: Iterable[LLMCall],
         clock: Clock,
+        resume_step: Step | None = None,
     ) -> None:
         self._mode = mode
         self._sink = sink
         self._backend = backend
         self._clock = clock
+        self._resume_step = resume_step
         self._issued: Counter[str] = Counter()
         self._recorded: dict[tuple[str, int], LLMCall] = {}
         for call in recorded:
@@ -207,8 +210,15 @@ class Journal:
         self._counts = Counter(fingerprint for fingerprint, _ in self._recorded)
         if (mode is JournalMode.RECORD) != (backend is not None):
             raise InferenceError(f"journal {mode} : serveur {backend!r} incohérent avec le mode")
-        if mode is JournalMode.RECORD and self._recorded:
-            raise InferenceError("journal record : aucun appel enregistré n'est admis")
+        if mode is JournalMode.REPLAY and resume_step is not None:
+            raise InferenceError("journal replay : pas de reprise")
+        if mode is JournalMode.RECORD and self._recorded and resume_step is None:
+            raise InferenceError("journal record : aucun appel enregistré hors d'une reprise")
+        if mode is JournalMode.RECORD and resume_step is not None:
+            late = [c for c in self._recorded.values() if c.context.step >= resume_step]
+            if late:
+                where = late[0].context.where()
+                raise InferenceError(f"reprise au pas {resume_step} : appel enregistré au {where}")
         self._closed = False
 
     @classmethod
@@ -217,6 +227,23 @@ class Journal:
     ) -> Self:
         """Journal ``record`` : chaque requête part à ``backend``, chaque appel va à ``sink``."""
         return cls(JournalMode.RECORD, sink, backend, (), clock)
+
+    @classmethod
+    def resuming(
+        cls,
+        recorded: Iterable[LLMCall],
+        backend: Backend,
+        sink: CallSink,
+        *,
+        from_step: Step,
+        clock: Clock = time.perf_counter,
+    ) -> Self:
+        """Journal ``record`` qui reprend un run coupé : les requêtes des pas antérieurs à
+        ``from_step`` reçoivent les réponses de ``recorded``, appels des ``from_step`` premiers
+        pas du run coupé, par la règle du rejeu ; à partir de ``from_step``, toutes doivent
+        avoir été lues, et les requêtes partent à ``backend``. Chaque appel, relu ou nouveau,
+        va à ``sink`` (ODD v2 SM18, *Reprise d'un run coupé* ; J101 (2))."""
+        return cls(JournalMode.RECORD, sink, backend, recorded, clock, from_step)
 
     @classmethod
     def replaying(cls, recorded: Iterable[LLMCall], sink: CallSink) -> Self:
@@ -230,21 +257,31 @@ class Journal:
         return self._mode
 
     async def complete(self, context: CallContext, request: LLMRequest) -> LLMResponse:
-        """Réponse à ``request``, du serveur (``record``) ou du journal (``replay``).
+        """Réponse à ``request``, du serveur (``record``) ou du journal (``replay``, et
+        ``record`` repris, avant le pas de reprise).
 
-        Lève ``JournalError`` si le journal est fermé et, en rejeu, si la requête est absente
-        du journal ou si son contexte diffère de l'enregistrement. Une erreur du serveur se
-        propage sans rien inscrire.
+        Lève ``JournalError`` si le journal est fermé ; en rejeu, si la requête est absente du
+        journal ou si son contexte diffère de l'enregistrement ; dans une reprise, si une
+        réponse enregistrée n'est pas lue au premier appel d'un pas de reprise ou postérieur.
+        Une erreur du serveur se propage sans rien inscrire.
         """
         if self._closed:
             raise JournalError(f"journal fermé : aucun appel après la fermeture ({context})")
         fingerprint = request.fingerprint()
         rank = self._issued[fingerprint]  # pris à l'émission, avant toute attente
         self._issued[fingerprint] += 1
-        if self._mode is JournalMode.REPLAY:
+        resumed = self._resume_step is not None and context.step < self._resume_step
+        if self._mode is JournalMode.REPLAY or resumed:
             call = self._replayed(context, fingerprint, rank)
         else:
             assert self._backend is not None  # garanti par le constructeur
+            if self._recorded:  # reprise : tout le préfixe relu avant le premier appel
+                unread = len(self._recorded)
+                first = next(iter(self._recorded.values())).context.where()
+                raise JournalError(
+                    f"reprise, {context.where()} : {unread} réponse(s) enregistrée(s) non"
+                    f" lue(s) avant le pas {self._resume_step}, dont {first}"
+                )
             start = self._clock()
             response = await self._backend(request)
             call = LLMCall(context, request, rank, response, self._clock() - start)
@@ -252,13 +289,15 @@ class Journal:
         return call.response
 
     def close(self) -> None:
-        """Ferme le journal ; en rejeu, une réponse enregistrée non lue est une erreur dure."""
+        """Ferme le journal ; en rejeu ou dans une reprise, une réponse enregistrée non lue est
+        une erreur dure."""
         self._closed = True
         if self._recorded:
             unread = len(self._recorded)
             first = next(iter(self._recorded.values()))
             where = first.context.where()
-            raise JournalError(f"rejeu : {unread} réponse(s) non lue(s), dont {where}")
+            what = "rejeu" if self._mode is JournalMode.REPLAY else "reprise"
+            raise JournalError(f"{what} : {unread} réponse(s) non lue(s), dont {where}")
 
     def _replayed(self, context: CallContext, fingerprint: str, rank: int) -> LLMCall:
         call = self._recorded.pop((fingerprint, rank), None)

@@ -6,19 +6,25 @@ sorties sous ``output.dir`` ou ``--out`` : tables Parquet, ``config.resolved.yam
 compte des consultations par domaine, déclencheurs par type compris, puis le total de la série
 et ses délibérations par foyer et par mois.
 
-``--mind llm`` (phase 2) rejoue un run enregistré de ``LLMMind``, sans réseau ni GPU (règle dure
-13) : ``--journal replay --source <run>`` relit la configuration résolue et la graine du run
-source, et les réponses de sa table ``llm_calls``. Le mode ``record`` n'a pas de commande avant
-le transport HTTP (T-130) : on enregistre par l'interface Python, sur le LLM simulé (J99).
+``--mind llm`` donne ``LLMMind`` aux membres désignés par ``household.stylized.llm_members``,
+le témoin aux autres (J101 (1)). Avec ``--journal replay --source <run>``, il rejoue un run
+enregistré, sans réseau ni GPU (règle dure 13) : la configuration résolue et la graine du run
+source, et les réponses de sa table ``llm_calls``. Avec ``--journal record``, il enregistre un
+run sur le serveur compatible OpenAI de ``config/infrastructure.yaml`` (``--server`` en remplace
+l'adresse), après avoir attendu qu'il soit prêt ; ``--resume <run coupé>`` reprend un run coupé
+depuis ses pas achevés, avec sa configuration et sa graine (ODD v2 SM18 ; T-130, J101).
 
 Codes de sortie : 0 si tous les runs sont complets ; 1 si un run est arrêté par une violation
 d'invariant (``failed``), ou si une autre erreur arrête la série, après le ``run.json`` du run
-fautif (J34) ; 2 pour une commande ou une configuration invalide (``argparse``), avant tout run.
+fautif (J34), ou si le serveur n'est pas prêt avant tout run ; 2 pour une commande ou une
+configuration invalide (``argparse``), avant tout run.
 
 Exemples ::
 
     python -m family_abm run --scenario baseline --seed 42 --mind rule
     python -m family_abm run --seeds 1000-1099 --regime on_trigger --out experiments/results
+    python -m family_abm run --mind llm --journal record --seed 42
+    python -m family_abm run --mind llm --journal record --resume <répertoire du run coupé>
     python -m family_abm run --mind llm --journal replay --source <répertoire du run>
 """
 
@@ -28,14 +34,20 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from family_abm.core.errors import ConfigError
+from family_abm.config.infrastructure import InfrastructureSettings
+from family_abm.config.loader import INFRASTRUCTURE_FILE, load_infrastructure
+from family_abm.core.errors import ConfigError, InferenceError
 from family_abm.core.types import DeliberationRegime, JournalMode, MindKind
+from family_abm.inference.client import bounded, http_backend, wait_for_server
 from family_abm.model.runner import (
     BASELINE,
     DomainSummary,
+    Record,
     Replay,
     RunSummary,
+    llm_hypotheses,
     read_replay,
+    read_resume,
     replay_config,
     run_config,
     run_many,
@@ -43,6 +55,9 @@ from family_abm.model.runner import (
 )
 
 COUNTS = ("consultations", "deliberations", "plan_applications")
+CONFIG_DIR = Path("config")
+FIXED = ("config", "seed", "seeds", "regime", "horizon")  # refusées en rejeu et en reprise
+LLM_ONLY = ("journal", "source", "resume", "server", "infrastructure")
 
 
 def _count(text: str, *, least: int, what: str) -> int:
@@ -88,14 +103,21 @@ def _parser() -> argparse.ArgumentParser:
         dest="mind_kind",
         choices=[kind.value for kind in MindKind],
         default=MindKind.RULE.value,
-        help="esprit des membres (llm : rejeu d'un run enregistré, phase 2)",
+        help="esprit des membres désignés par llm_members (llm : avec --journal)",
     )
     run.add_argument(
         "--journal",
         choices=[mode.value for mode in JournalMode],
-        help="journal des appels de llm : replay (record : T-130)",
+        help="journal des appels de llm : record (serveur) ou replay (run enregistré)",
     )
     run.add_argument("--source", type=Path, help="run enregistré à rejouer (--journal replay)")
+    run.add_argument("--resume", type=Path, help="run coupé à reprendre (--journal record)")
+    run.add_argument("--server", help="adresse du serveur (--journal record ; défaut : réglages)")
+    run.add_argument(
+        "--infrastructure",
+        type=Path,
+        help=f"réglages du transport (--journal record ; défaut : config/{INFRASTRUCTURE_FILE})",
+    )
     run.add_argument(
         "--regime",
         choices=[regime.value for regime in DeliberationRegime],
@@ -161,15 +183,25 @@ def _report_series(summaries: Sequence[RunSummary]) -> None:
         print(f"  délibérations par foyer et par mois : {deliberations / months:.2f}")
 
 
+def _given(args: argparse.Namespace, names: Sequence[str]) -> str:
+    """Les options de ``names`` données, en clair (« --seed, --horizon »), ou rien."""
+    return ", ".join(f"--{name}" for name in names if getattr(args, name) is not None)
+
+
 def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if MindKind(args.mind_kind) is MindKind.LLM:
-        return _replay(args, parser)
-    if args.journal is not None or args.source is not None:
-        parser.error("--journal et --source ne valent que pour --mind llm")
+        if args.journal is None:
+            parser.error("--mind llm : --journal record ou --journal replay --source <run>")
+        if JournalMode(args.journal) is JournalMode.REPLAY:
+            return _replay(args, parser)
+        return _record(args, parser)
+    given = _given(args, LLM_ONLY)
+    if given:
+        parser.error(f"{given} : ne valent que pour --mind llm")
     regime = None if args.regime is None else DeliberationRegime(args.regime)
     try:
         config = run_config(
-            Path("config") if args.config is None else args.config,
+            CONFIG_DIR if args.config is None else args.config,
             scenario=args.scenario,
             seed=args.seed,
             regime=regime,
@@ -188,20 +220,13 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
 def _replay(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Rejeu d'un run enregistré de ``LLMMind`` : sa configuration, sa graine, ses réponses."""
-    if args.journal is None or JournalMode(args.journal) is JournalMode.RECORD:
-        parser.error(
-            "--mind llm : --journal replay --source <run> ; le mode record n'a pas de commande"
-            " avant le transport (T-130)"
-        )
     if args.source is None:
         parser.error("--journal replay : --source <run> requis")
-    fixed = [
-        name
-        for name in ("config", "seed", "seeds", "regime", "horizon")
-        if getattr(args, name) is not None
-    ]
-    if fixed:
-        given = ", ".join(f"--{name}" for name in fixed)
+    given = _given(args, ("resume", "server", "infrastructure"))
+    if given:
+        parser.error(f"{given} : ne valent que pour --journal record")
+    given = _given(args, FIXED)
+    if given:
         parser.error(f"{given} : un rejeu garde la configuration et la graine du run source")
     try:  # avant tout run : configuration, run source et sa table llm_calls
         config = replay_config(args.source, out=args.out)
@@ -217,6 +242,73 @@ def _replay(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         on_run=_report,
     )
     return int(any(summary.status == "failed" for summary in summaries))
+
+
+def _record(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Enregistrement d'un run de ``LLMMind`` sur le serveur, ou reprise d'un run coupé
+    (ODD v2 SM18, *Transport*, *Reprise d'un run coupé* ; T-130, J101)."""
+    if args.source is not None:
+        parser.error("--source : ne vaut que pour --journal replay")
+    if args.seeds is not None:
+        parser.error("--seeds : un journal ne vaut que pour un run (J99)")
+    config_dir = CONFIG_DIR if args.config is None else args.config
+    try:  # avant tout run : configuration, hypothèses, run coupé, réglages du transport
+        if args.resume is None:
+            config = run_config(
+                config_dir,
+                scenario=args.scenario,
+                seed=args.seed,
+                regime=None if args.regime is None else DeliberationRegime(args.regime),
+                horizon_months=args.horizon,
+                out=args.out,
+                mind=MindKind.LLM,
+            )
+        else:
+            given = _given(args, FIXED)
+            if given:
+                parser.error(f"{given} : une reprise garde la configuration et la graine du run")
+            config = replay_config(args.resume, out=args.out)
+            read_resume(args.resume, config, args.scenario)
+        hypotheses = llm_hypotheses(config_dir)
+        settings = _infrastructure(args, config_dir)
+    except ConfigError as error:
+        parser.error(str(error))
+    try:
+        wait_for_server(settings, config.inference.model)
+    except InferenceError as error:
+        parser.exit(1, f"{parser.prog} : {error}\n")
+    journal = Record(
+        bounded(http_backend(settings), settings.max_concurrency),
+        resume=args.resume,
+        infrastructure=settings.summary(),
+        hypotheses=hypotheses,
+    )
+    try:
+        summaries = run_many(
+            [config],
+            Path(config.output.dir),
+            scenario=args.scenario,
+            mind=MindKind.LLM,
+            journal=journal,
+            on_run=_report,
+        )
+    except InferenceError as error:  # après le run.json du run (J34)
+        hint = (  # seule une panne du serveur se reprend (RESUMABLE ; J101 (2))
+            "\nun run coupé se reprend par --journal record --resume <répertoire du run>"
+            if type(error) is InferenceError
+            else ""
+        )
+        print(f"run arrêté ({type(error).__name__}) : {error}{hint}", file=sys.stderr)
+        return 1
+    return int(any(summary.status == "failed" for summary in summaries))
+
+
+def _infrastructure(args: argparse.Namespace, config_dir: Path) -> InfrastructureSettings:
+    """Réglages du transport : ``--infrastructure`` ou ``infrastructure.yaml`` du répertoire de
+    configuration, adresse remplacée par ``--server``."""
+    path = config_dir / INFRASTRUCTURE_FILE if args.infrastructure is None else args.infrastructure
+    settings = load_infrastructure(path)
+    return settings if args.server is None else settings.with_server(args.server)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -291,12 +291,16 @@ class FamilyModel(mesa.Model):
             ),
             phys=self._initial_health(age_months / MONTHS_PER_YEAR),  # personne malade
             needs=NeedsState(),
-            mind=self._mind(aspiration, streams),
+            mind=self._mind(member.key, aspiration, streams),
         )
 
-    def _mind(self, aspiration: float, streams: RngStreams) -> Mind:
-        """Esprit d'une personne : le témoin, ou ``LLMMind`` avec le témoin pour repli, et un
-        client dont les graines sont tirées dans les flux de la personne (SM13 ; J95 (2), J99)."""
+    def _mind(self, key: str, aspiration: float, streams: RngStreams) -> Mind:
+        """Esprit d'une personne : le témoin ; dans un run de ``LLMMind``, pour un membre que
+        ``household.stylized.llm_members`` désigne par sa clé ``key``, ``LLMMind`` avec le
+        témoin pour repli et un client dont les graines sont tirées dans les flux de la
+        personne. La désignation se fait par identifiant, jamais par rôle (règle dure 1).
+
+        Référence : ODD v2 SM13, *Esprit par membre* ; J95 (2), J99, J101 (1)."""
 
         def witness(sink: TraceSink) -> RuleMind:
             return RuleMind(  # A_k = A₀(âge initial), fixes en V1 (J41) ; témoin (SM21)
@@ -305,7 +309,8 @@ class FamilyModel(mesa.Model):
                 trace_sink=sink,
             )
 
-        if self.mind_kind is MindKind.RULE:
+        llm = key in self.config.household.stylized.llm_members
+        if self.mind_kind is MindKind.RULE or not llm:
             return witness(self._trace_collector.record)
         assert self._journal is not None  # ouvert à la construction (_open_journal)
         seed_of = partial(inference_seed, streams)

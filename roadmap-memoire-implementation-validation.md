@@ -188,7 +188,7 @@ Tickets T-100 à T-103 faits.
 - la confirmation de la délégation du classement de la relecture (⚑ (d)) ;
 - la conservation des sorties de l'essai, qui ne se régénèrent pas au bit près (⚑ (e)).
 
-T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranché (a), cadre neutre, et (c), les quatre corrections des gabarits, ainsi que la panne du serveur : le run s'arrête (J94). Suivants : T-121 et T-122, après la rédaction de SM16 et SM18 dans l'ODD v2 (règle dure 9).
+T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranché (a), cadre neutre, et (c), les quatre corrections des gabarits, ainsi que la panne du serveur : le run s'arrête (J94). Le même jour, l'auteur a choisi une interface `deliberate` asynchrone avec un résolveur commun, une graine par délibération, une persona au rôle générique en phase 2 et le regroupement des projections identiques (J95). Ordre proposé : T-123, T-122, puis T-121, chacun avec sa rédaction de l'ODD (SM13, SM16, SM18 ; règle dure 9).
 
 ### Phase 3 — Premier esprit réel sur Kaggle
 
@@ -348,7 +348,7 @@ Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) est un point de dépar
 | T-120 | 2 | `inference/mock.py` et `inference/journal.py` (modes `record`, `replay`), même patron d'injection que le collecteur de T-115 ; table `llm_calls` écrite et relue ; branchement à la commande `run` avec T-121 et T-122 (J93) — **fait** |
 | T-121 | 2 | `minds/llm_mind.py` (repli injecté), `deliberation.py`, `scaffold.py`, `persona.py` ; θ_ret, β, δ, ς classés préférences du témoin (J88) ; ce que le gabarit dit de la liste présentée : règle de décision fixée avant T-129 (J88 ⚑ (a), J91 (9)), cadre neutre retenu par l'auteur sur les résultats de l'essai (J94 (1)) ; test : une trace par `deliberate`, pour les deux esprits (J76) |
 | T-122 | 2 | `inference/client.py`, `prompts.py`, `validation.py` ; corrections des gabarits retenues par l'auteur (J94 (2)) : moins de projections dans le prompt, sens de `priority`, malade délibérant dans les soins, écarts de revenu du menu de l'usage du temps ; critère : la fidélité de lecture, non l'accord avec le témoin ; panne du serveur : le run s'arrête (J94 (3)) |
-| T-123 | 2 | Ordonnancement par lots dans `model/` |
+| T-123 | 2 | Ordonnancement par lots dans `model/` : `Mind.deliberate` asynchrone, résolveur commun aux deux esprits qui lance ensemble les délibérations d'une sous-phase (J95 (1)) ; avant T-122 et T-121 (J95 (5)) |
 | T-130 | 3 | `kaggle/` : notebook, script vLLM, procédure de reprise ; retours de T-129 (section 6) |
 | T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |
 

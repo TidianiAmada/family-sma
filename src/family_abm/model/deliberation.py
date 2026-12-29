@@ -11,8 +11,11 @@ par an, inscription au TEMPS 2 ; J87) se déroule en trois temps, tous foyers co
    est formée (``DeliberationRequest``), avec sa situation ;
 2. **Résolution** : le résolveur rend un plan par requête, en un seul appel pour toute la
    sous-phase, tous foyers confondus ; il n'est pas appelé s'il n'y a rien à délibérer.
-   ``resolve_inline``, celui de la phase 1, fait délibérer chaque décideur, requête par requête,
-   dans l'ordre ; l'envoi groupé à l'inférence viendra avec T-123 (question ouverte, J84 (5)) ;
+   ``resolve_together``, commun aux deux esprits, lance ensemble toutes les délibérations de la
+   sous-phase (``Mind.deliberate`` est une coroutine) et rend leurs plans dans l'ordre des
+   requêtes ; le modèle l'attend dans sa boucle d'événements, une seule pour tout le run
+   (J96). La concurrence des appels au modèle de langage sera bornée par le client (T-122).
+   Le témoin, qui n'attend rien, délibère dans l'ordre des requêtes (J95 (1), T-123) ;
 3. **Adoption** : dans l'ordre de la détection, le plan est vérifié (domaine attendu, option
    de la liste présentée ; J88), son action remise à l'exécuteur par le point de décision, et
    le plan délibéré adopté **après** l'acceptation de son action. Un refus est une erreur dure
@@ -23,8 +26,10 @@ Ce module est le seul, hors des esprits, qui appelle ``Mind.deliberate`` (règle
 personne, et n'appelle de l'esprit que ``deliberate`` (règle dure 7 ; même test).
 """
 
-from collections.abc import Callable, Iterable, Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from family_abm.agents.household import DecisionPoint, HouseholdAgent, PlanKey
 from family_abm.core.errors import DecisionError
@@ -58,21 +63,57 @@ class DeliberationRequest:
 
     household_id: HouseholdId
     key: PlanKey
-    deliberate: Callable[[Situation], Plan]
+    deliberate: Callable[[Situation], Awaitable[Plan]]
     situation: Situation
 
 
-type Resolver = Callable[[Sequence[DeliberationRequest]], Sequence[Plan]]
-"""Rend un plan par requête, dans l'ordre des requêtes ; un seul appel par sous-phase, jamais
-vide."""
+type Resolver = Callable[[Sequence[DeliberationRequest]], Coroutine[Any, Any, Sequence[Plan]]]
+"""Coroutine qui rend un plan par requête, dans l'ordre des requêtes ; un seul appel par
+sous-phase, jamais vide. Le modèle l'attend dans sa boucle d'événements (J96)."""
 
 
-def resolve_inline(requests: Sequence[DeliberationRequest]) -> list[Plan]:
-    """Résolveur de la phase 1 : chaque décideur délibère sur sa situation, requête par
-    requête, dans l'ordre des requêtes (foyers, puis points de décision du foyer). Les esprits
-    ne tirent rien ici : la liste présentée est tirée à la détection, dans un générateur propre
-    à chaque délibération ; l'ordre des foyers ne change aucun tirage."""
-    return [request.deliberate(request.situation) for request in requests]
+async def resolve_together(requests: Sequence[DeliberationRequest]) -> list[Plan]:
+    """Résolveur commun aux deux esprits (J95 (1)) : lance ensemble les délibérations de toutes
+    les requêtes de la sous-phase, dans l'ordre des requêtes (foyers, puis points de décision du
+    foyer), et rend leurs plans dans cet ordre, quel que soit l'ordre dans lequel elles
+    finissent.
+
+    Une délibération en échec n'interrompt pas les autres : toutes sont attendues, puis l'erreur
+    de la première requête en échec, dans l'ordre des requêtes, remonte telle quelle, avec en
+    notes celles des requêtes suivantes. L'erreur relevée ne dépend donc pas de l'ordre dans
+    lequel les délibérations finissent, et aucune ne se prolonge dans la sous-phase suivante
+    (J96). Les esprits ne tirent rien ici : la liste présentée est tirée à la détection, et la
+    graine d'une requête au modèle de langage le sera par un générateur propre à la délibération
+    (J95 (2), T-122) ; l'ordre des foyers ne change aucun tirage.
+
+    Returns
+    -------
+    list[Plan]
+        Un plan par requête, dans l'ordre des requêtes.
+
+    Raises
+    ------
+    Exception
+        L'erreur de la première délibération en échec, dans l'ordre des requêtes.
+
+    Référence : ODD v2 §3.2, SM6.3 ; J95 (1), J96.
+    """
+    outcomes = await asyncio.gather(
+        *(request.deliberate(request.situation) for request in requests), return_exceptions=True
+    )
+    plans: list[Plan] = []
+    failures: list[tuple[PlanKey, BaseException]] = []
+    for request, outcome in zip(requests, outcomes, strict=True):
+        if isinstance(outcome, BaseException):
+            failures.append((request.key, outcome))
+        else:
+            plans.append(outcome)
+    if failures:
+        (_, first), *others = failures
+        for key, error in others:
+            first.add_note(f"{key.domain.value} de {key.decider} pour {key.member} : {error!r}")
+        raise first
+    return plans
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +140,7 @@ class _Detected[A: DomainAction]:
 def run_subphase[A: DomainAction](
     households: Iterable[HouseholdAgent],
     points_of: Callable[[HouseholdAgent], Sequence[DecisionPoint[A]]],
-    resolver: Resolver,
+    resolve: Callable[[Sequence[DeliberationRequest]], Sequence[Plan]],
     note: Callable[[Consultation], None],
 ) -> None:
     """Une sous-phase de décision, tous foyers confondus : détection, résolution, adoption.
@@ -112,8 +153,9 @@ def run_subphase[A: DomainAction](
         Les points de décision d'un foyer pour la sous-phase, dans l'ordre du foyer (par
         exemple ``HouseholdAgent.demand_points``) ; appelé une fois par foyer, avant toute
         résolution.
-    resolver
-        Rend un plan par requête (``resolve_inline`` en phase 1).
+    resolve
+        Rend un plan par requête : le modèle y attend son résolveur (``resolve_together`` par
+        défaut) dans sa boucle d'événements (J96).
     note
         Reçoit chaque consultation à sa détection, dans l'ordre (compte des délibérations du
         run, J83) : une sous-phase interrompue garde les consultations déjà détectées.
@@ -134,7 +176,7 @@ def run_subphase[A: DomainAction](
             note(_consultation(item))
             detected.append(item)
     requests = [_request(item) for item in detected if item.deliberates]
-    plans = list(resolver(requests)) if requests else []
+    plans = list(resolve(requests)) if requests else []
     if len(plans) != len(requests):
         raise DecisionError(
             f"domaine {requests[0].key.domain.value} au pas {detected[0].point.step} :"

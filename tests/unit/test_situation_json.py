@@ -29,7 +29,7 @@ from family_abm.core.errors import DecisionError
 from family_abm.core.types import DecisionDomain, NeedKind
 from family_abm.minds.mind import AllocationSituation, CareSituation, DemandSituation, Situation
 from family_abm.minds.situation_json import to_canonical_json
-from family_abm.model.deliberation import DeliberationRequest, resolve_inline
+from family_abm.model.deliberation import DeliberationRequest, resolve_together
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.plans import Plan
 
@@ -41,13 +41,13 @@ def situations(baseline_config: SimulationConfig) -> list[Situation]:
     """Les situations remises aux esprits pendant la première année du run de référence."""
     seen: list[Situation] = []
 
-    def resolver(requests: Sequence[DeliberationRequest]) -> list[Plan]:
+    async def resolver(requests: Sequence[DeliberationRequest]) -> list[Plan]:
         seen.extend(request.situation for request in requests)
-        return resolve_inline(requests)
+        return await resolve_together(requests)
 
-    model = FamilyModel(baseline_config, resolver=resolver)
-    for _ in range(STEPS):
-        model.step()
+    with FamilyModel(baseline_config, resolver=resolver) as model:  # fixture de module (J96)
+        for _ in range(STEPS):
+            model.step()
     assert {s.domain for s in seen} == set(DOMAINS)
     return seen
 
@@ -210,15 +210,15 @@ DIGEST = """
 import hashlib, sys
 from family_abm.config.loader import load_config
 from family_abm.minds.situation_json import to_canonical_json
-from family_abm.model.deliberation import resolve_inline
+from family_abm.model.deliberation import resolve_together
 from family_abm.model.family_model import FamilyModel
 
 digest = hashlib.sha256()
 
-def resolver(requests):
+async def resolver(requests):
     for request in requests:
         digest.update(to_canonical_json(request.situation).encode("utf-8"))
-    return resolve_inline(requests)
+    return await resolve_together(requests)
 
 model = FamilyModel(load_config(sys.argv[1]), resolver=resolver)
 for _ in range(int(sys.argv[2])):

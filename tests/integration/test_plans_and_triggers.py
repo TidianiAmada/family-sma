@@ -13,6 +13,7 @@ Critères d'acceptation :
   statu quo est toujours l'action de son plan en vigueur.
 """
 
+import asyncio
 import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -41,7 +42,7 @@ from family_abm.minds.mind import (
     Situation,
     TimeUseSituation,
 )
-from family_abm.model.deliberation import DeliberationRequest, resolve_inline, run_subphase
+from family_abm.model.deliberation import DeliberationRequest, resolve_together, run_subphase
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
     AllocationAction,
@@ -81,7 +82,7 @@ class ScriptedMind(Mind):
         self._respond = respond
         self.seen: list[Situation] = []
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         self.seen.append(situation)
         return Plan(action=self._respond(situation))
 
@@ -130,6 +131,7 @@ def _scripted_run(
     for _ in range(STEPS):
         model.step()
         executed.append(tuple(request.action for request in household.requests))
+    model.close()  # fixture de module : boucle d'événements fermée ici (J96)
     return model, minds, executed
 
 
@@ -263,7 +265,12 @@ def test_the_head_receives_the_triggers_as_the_world_detects_them(
     point = DecisionPoint(
         head, AllocationAction, tuple(states), situation_of, 1, head.person_id, lambda _: None
     )
-    run_subphase([household], lambda _: (point,), resolve_inline, lambda _: None)
+    run_subphase(
+        [household],
+        lambda _: (point,),
+        lambda requests: asyncio.run(resolve_together(requests)),
+        lambda _: None,
+    )
     member = household.members[position].person_id
     assert received == [(Trigger(kind=kind, member=member),)]
     standing = household.standing_plans[_own(head.person_id, DecisionDomain.ALLOCATION)]
@@ -282,9 +289,9 @@ def test_every_member_a_trigger_names_is_in_the_situation(
     )
     seen: list[tuple[PlanKey, Situation]] = []
 
-    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+    async def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
         seen.extend((request.key, request.situation) for request in requests)
-        return resolve_inline(requests)
+        return await resolve_together(requests)
 
     model = FamilyModel(config, resolver=resolver)
     household = model.households[0]

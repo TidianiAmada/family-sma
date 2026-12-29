@@ -75,6 +75,8 @@ disallow_subclassing_any = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config"]
+# une boucle d'événements ou une ressource non fermée est une erreur (J96)
+filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 markers = [
     "slow: test >= 10 s, exclu de la CI rapide (exécuté par la porte)",
     "perf: budget de performance (01 §8), exclu de la CI rapide",

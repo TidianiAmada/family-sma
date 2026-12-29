@@ -25,7 +25,7 @@ from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DecisionDomain, DeliberationRegime, make_household_id
 from family_abm.minds.traces import MindTrace
-from family_abm.model.deliberation import DeliberationRequest, resolve_inline
+from family_abm.model.deliberation import DeliberationRequest, resolve_together
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.traces import StepTraces
 from family_abm.nta.invariants import InvariantChecker
@@ -49,9 +49,9 @@ class _Resolver:
     def __init__(self) -> None:
         self.calls: list[list[DeliberationRequest]] = []
 
-    def __call__(self, requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+    async def __call__(self, requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
         self.calls.append(list(requests))
-        return resolve_inline(requests)
+        return await resolve_together(requests)
 
 
 def _with_regime(config: SimulationConfig, regime: DeliberationRegime) -> SimulationConfig:
@@ -191,8 +191,8 @@ def test_a_plan_is_adopted_only_after_its_action_is_accepted(
 def test_the_resolver_returns_one_plan_per_request(
     baseline_config: SimulationConfig, excess: int
 ) -> None:
-    def miscounting(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
-        plans = resolve_inline(requests)
+    async def miscounting(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        plans = await resolve_together(requests)
         return plans[:-1] if excess < 0 else [*plans, plans[-1]]
 
     model = FamilyModel(baseline_config, resolver=miscounting)
@@ -208,8 +208,8 @@ def test_a_request_left_without_a_plan_is_an_error(
     de la délibération attendue."""
     silent = False
 
-    def failing(requests: Sequence[DeliberationRequest]) -> Any:
-        return [None] * len(requests) if silent else resolve_inline(requests)
+    async def failing(requests: Sequence[DeliberationRequest]) -> Any:
+        return [None] * len(requests) if silent else await resolve_together(requests)
 
     model = FamilyModel(_with_regime(baseline_config, regime), resolver=failing)
     model.step()
@@ -221,10 +221,10 @@ def test_a_request_left_without_a_plan_is_an_error(
 
 
 def test_consultations_are_noted_at_detection(baseline_config: SimulationConfig) -> None:
-    def failing(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+    async def failing(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
         if requests[0].key.domain is DecisionDomain.DEMAND:
             raise RuntimeError("résolution impossible")
-        return resolve_inline(requests)
+        return await resolve_together(requests)
 
     collected: list[StepTraces] = []
     model = FamilyModel(baseline_config, resolver=failing, on_traces=collected.append)

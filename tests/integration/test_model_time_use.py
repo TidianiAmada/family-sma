@@ -39,11 +39,11 @@ class _Choosing(Mind):
         self._choose = choose
         self.uses: list[TimeUseSituation] = []
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         if isinstance(situation, TimeUseSituation):
             self.uses.append(situation)
             return Plan(action=TimeUseAction(kind="time_use", option=self._choose(situation)))
-        return self._inner.deliberate(situation)
+        return await self._inner.deliberate(situation)
 
 
 def _choosing(model: FamilyModel, position: int, choose: Callable[..., TimeUseOption]) -> _Choosing:

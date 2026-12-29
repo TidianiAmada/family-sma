@@ -8,6 +8,7 @@ au témoin. Le témoin ne tient pas de journal : il inscrit une trace par délib
 collecteur injecté à sa construction (J72 (2), T-115).
 """
 
+import asyncio
 from dataclasses import fields, replace
 from decimal import Decimal
 from types import MappingProxyType
@@ -206,7 +207,7 @@ def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
     """SM21, J71 : le témoin délibère quand le monde le lui demande, sans lire les déclencheurs
     ni le plan en vigueur : même décision, quels qu'ils soient."""
     situation = _demand(ratio=0.7)
-    first = _mind(mind_settings).deliberate(situation)
+    first = asyncio.run(_mind(mind_settings).deliberate(situation))
     other = replace(
         situation,
         triggers=(
@@ -215,7 +216,7 @@ def test_the_witness_reads_neither_triggers_nor_the_plan_in_force(
         ),
         plan=Plan(action=DemandAction(kind="demand", food=DemandLevel.ASP, other=DemandLevel.SUB)),
     )
-    assert _mind(mind_settings).deliberate(other) == first
+    assert asyncio.run(_mind(mind_settings).deliberate(other)) == first
 
 
 # --- faits du monde et préférences (J72 (4))
@@ -269,7 +270,7 @@ def test_the_restraint_follows_the_age_of_the_decider(mind_settings: RuleMindSet
     names = []
     for age in (8.0, 48.0):
         traces: list[MindTrace] = []
-        _mind(mind_settings, traces).deliberate(_demand(age=age))
+        asyncio.run(_mind(mind_settings, traces).deliberate(_demand(age=age)))
         names.append(_criteria(traces[0]))
     assert names == [["need_food", "need_other"], ["need_food", "need_other", "restraint"]]
 
@@ -287,7 +288,7 @@ def test_the_demand_reads_the_level_menu_of_its_situation(mind_settings: RuleMin
     seen = []
     for menu in (situation.menu, richer):
         traces: list[MindTrace] = []
-        _mind(mind_settings, traces=traces).deliberate(replace(situation, menu=menu))
+        asyncio.run(_mind(mind_settings, traces=traces).deliberate(replace(situation, menu=menu)))
         values = {label: v[0] for label, v, _ in _evaluated(traces[-1])}
         seen.append(values.get(DemandLevel.ASP.value))
     assert seen[0] == pytest.approx(0.7 * situation.menu.factors[DemandLevel.ASP])
@@ -323,7 +324,7 @@ def test_the_allocation_reads_the_projections_of_its_situation(
     )
     decided: list[MindTrace] = []
     for situation in situations:
-        _mind(mind_settings, traces=decided).deliberate(situation)
+        asyncio.run(_mind(mind_settings, traces=decided).deliberate(situation))
     reference, same_projections, projected = decided
     assert same_projections == reference
     (label, values, _), (other_label, other_values, _) = (
@@ -339,7 +340,7 @@ def test_each_deliberation_leaves_one_trace(mind_settings: RuleMindSettings) -> 
     """La trace nomme le pas, la personne de la perception, le domaine, l'esprit, l'option
     retenue et sa raison ; son détail porte ce qui explique la décision (SM6 v1.0, 6.)."""
     traces: list[MindTrace] = []
-    plan = _mind(mind_settings, traces=traces).deliberate(_demand(ratio=0.7, step=4))
+    plan = asyncio.run(_mind(mind_settings, traces=traces).deliberate(_demand(ratio=0.7, step=4)))
     (trace,) = traces
     assert isinstance(plan.action, DemandAction)
     assert (trace.step, trace.person_id, trace.domain, trace.mind_kind) == (
@@ -359,7 +360,7 @@ def test_the_witness_keeps_only_its_aspirations(mind_settings: RuleMindSettings)
     mind = _mind(mind_settings)
     before = dict(vars(mind))
     for step in range(5):
-        mind.deliberate(_demand(ratio=0.5 + 0.1 * step, step=step))
+        asyncio.run(mind.deliberate(_demand(ratio=0.5 + 0.1 * step, step=step)))
     assert vars(mind) == before
     assert {name for name in before if not name.startswith("_")} == {"aspiration"}
     assert mind.aspiration == ASPIRATION
@@ -375,7 +376,7 @@ def test_the_witness_examines_the_presented_list_in_its_order(
     seen = []
     for levels in ((NORM, ASP, SUB), (NORM, SUB, ASP), (NORM, SUB)):
         traces: list[MindTrace] = []
-        _mind(mind_settings, traces).deliberate(_demand(ratio=0.7, levels=levels))
+        asyncio.run(_mind(mind_settings, traces).deliberate(_demand(ratio=0.7, levels=levels)))
         (trace,) = traces
         assert trace.detail["presented"] == tuple(level.value for level in levels)
         assert trace.detail["status_quo"] == ("norm",)
@@ -392,7 +393,7 @@ def test_the_witness_examines_the_presented_list_in_its_order(
 
 def test_demand_emits_the_chosen_level_for_food_and_other(mind_settings: RuleMindSettings) -> None:
     """J67 (2) : le témoin choisit un seul ℓ et l'émet pour ALIM et AUTRES."""
-    plan = _mind(mind_settings).deliberate(_demand(ratio=0.7))
+    plan = asyncio.run(_mind(mind_settings).deliberate(_demand(ratio=0.7)))
     assert plan.domain is DecisionDomain.DEMAND
     action = plan.action
     assert isinstance(action, DemandAction)
@@ -413,7 +414,7 @@ def test_demand_is_the_satisficing_choice_of_odd_v1(mind_settings: RuleMindSetti
     )
     expected = satisfice(problem, HORIZON)
     traces: list[MindTrace] = []
-    action = _mind(mind_settings, traces=traces).deliberate(situation).action
+    action = asyncio.run(_mind(mind_settings, traces=traces).deliberate(situation)).action
     assert isinstance(action, DemandAction)
     assert action.food.value == expected.label
     # la trace garde de quoi expliquer la décision (SM6 v1.0, 6. ; J72 (2))
@@ -441,19 +442,21 @@ def test_one_trace_follows_every_decision(
     situations = [
         _demand(ratio=ratio, step=step, levels=tuple(levels)) for step, ratio in enumerate(ratios)
     ]
-    plans = [mind.deliberate(situation) for situation in situations]
+    plans = [asyncio.run(mind.deliberate(situation)) for situation in situations]
     assert [t.step for t in traces] == list(range(len(ratios)))
     labels = [level.value for level in levels]
     for trace in traces:
         examined = [label for label, _, _ in _evaluated(trace)]
         assert examined == labels[: len(examined)]
         assert trace.label in examined
-    assert [mind.deliberate(situation) for situation in reversed(situations)] == plans[::-1]
+    assert [asyncio.run(mind.deliberate(situation)) for situation in reversed(situations)] == plans[
+        ::-1
+    ]
 
 
 def test_the_baby_keeps_its_status_quo(mind_settings: RuleMindSettings) -> None:
     """SM6 v1.0 : à K = 1, le bébé n'examine que son statu quo (« norm »)."""
-    plan = _mind(mind_settings).deliberate(_demand(ratio=0.5, age=1.0, levels=(NORM,)))
+    plan = asyncio.run(_mind(mind_settings).deliberate(_demand(ratio=0.5, age=1.0, levels=(NORM,))))
     assert plan == Plan(action=DemandAction(kind="demand", food=NORM, other=NORM))
 
 
@@ -468,7 +471,7 @@ def test_allocation_grants_each_member_the_level_it_demanded(
     records = _records({HEAD: (SUB, SUB), MOTHER: (NORM, NORM), CHILD: (ASP, ASP)})
     traces: list[MindTrace] = []
     mind = _mind(mind_settings, traces=traces)
-    plan = mind.deliberate(_allocation(records))
+    plan = asyncio.run(mind.deliberate(_allocation(records)))
     assert plan.domain is DecisionDomain.ALLOCATION
     action = plan.action
     assert isinstance(action, AllocationAction)
@@ -515,7 +518,7 @@ def test_the_witness_action_is_always_executed(
     executor.post_opening_household(ledger, H, cash=q(cash), assets=q(0), debt=q(0))
     finances = executor.household_finances(ledger, 0, H, arrears=q(0), credit_limit=q(100000))
     situation = _allocation(records, finances=finances)
-    action = _mind(mind_settings).deliberate(situation).action
+    action = asyncio.run(_mind(mind_settings).deliberate(situation)).action
     assert isinstance(action, AllocationAction)
     outcome = executor.execute_allocate(
         ledger,

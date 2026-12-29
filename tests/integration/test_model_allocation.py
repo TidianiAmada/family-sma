@@ -18,7 +18,7 @@ from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.types import DecisionDomain, DeliberationRegime, NeedKind, Status, q
 from family_abm.minds.mind import AllocationSituation
 from family_abm.minds.traces import MindTrace
-from family_abm.model.deliberation import DeliberationRequest, resolve_inline
+from family_abm.model.deliberation import DeliberationRequest, resolve_together
 from family_abm.model.family_model import FamilyModel
 from family_abm.model.scheduler import Phase
 from family_abm.protocol.actions import AllocationAction
@@ -222,8 +222,8 @@ def test_the_projection_of_the_chosen_option_is_what_the_month_executes(
     mois que l'exécution du pas produit."""
     decided: list[tuple[AllocationSituation, Plan]] = []
 
-    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
-        plans = resolve_inline(requests)
+    async def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+        plans = await resolve_together(requests)
         for request, plan in zip(requests, plans, strict=True):
             if isinstance(request.situation, AllocationSituation):
                 decided.append((request.situation, plan))
@@ -262,9 +262,9 @@ def test_the_head_sees_housing_and_income_at_the_prices_of_the_step() -> None:
     config = load_config(CONFIG_DIR, {"economic_params.prices.base_index": index})
     seen: list[AllocationSituation] = []
 
-    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+    async def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
         seen.extend(r.situation for r in requests if isinstance(r.situation, AllocationSituation))
-        return resolve_inline(requests)
+        return await resolve_together(requests)
 
     model = FamilyModel(config, resolver=resolver)
     household = model.households[0]
@@ -284,7 +284,7 @@ def test_the_head_sees_the_health_and_status_of_every_member(
     type State = tuple[str, bool, float, Status, float]
     seen: list[tuple[tuple[MemberView, ...], tuple[State, ...]]] = []
 
-    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+    async def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
         for request in requests:
             if isinstance(request.situation, AllocationSituation):
                 perceived: list[State] = []
@@ -293,7 +293,7 @@ def test_the_head_sees_the_health_and_status_of_every_member(
                     assert p is not None
                     perceived.append((p.person_id, p.sick, p.severity, p.status, p.ration_ratio))
                 seen.append((request.situation.view.members, tuple(perceived)))
-        return resolve_inline(requests)
+        return await resolve_together(requests)
 
     model = FamilyModel(baseline_config, resolver=resolver)
     household = model.households[0]

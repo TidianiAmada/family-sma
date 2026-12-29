@@ -13,6 +13,7 @@ Critères d'acceptation :
   ses options les plus gratifiantes celles de moindre effort.
 """
 
+import asyncio
 from decimal import Decimal
 from functools import partial
 
@@ -423,7 +424,7 @@ def test_the_witness_keeps_its_satisfying_current_option() -> None:
         (),
         None,
     )
-    plan = mind.deliberate(situation)
+    plan = asyncio.run(mind.deliberate(situation))
     assert plan.action == TimeUseAction(kind="time_use", option=Opt.FULL)
     (trace,) = traces
     assert (trace.domain, trace.label, trace.reason) == (

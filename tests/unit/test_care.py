@@ -22,6 +22,7 @@ Critères d'acceptation :
 - le chef reçoit tels quels les déclencheurs du mineur dont il décide les soins.
 """
 
+import asyncio
 from dataclasses import replace
 from decimal import Decimal
 
@@ -398,8 +399,8 @@ def test_the_head_s_witness_names_the_patient_and_reads_the_list_it_is_shown() -
     }
     for patient, presented in lists.items():
         menu = _menu(0.6, patient=patient)
-        action = mind.deliberate(
-            CareSituation(_percept(), 12.0, presented, 6, menu, (), None)
+        action = asyncio.run(
+            mind.deliberate(CareSituation(_percept(), 12.0, presented, 6, menu, (), None))
         ).action
         assert isinstance(action, CareAction) and action.member == patient
         assert action.option in presented.options

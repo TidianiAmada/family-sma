@@ -51,6 +51,12 @@ class JournalError(InferenceError):
     SM18 ; J93 (2)). Erreur dure : ni repli ni appel au serveur."""
 
 
+class RunStateError(FamilyAbmError, RuntimeError):
+    """Le modèle ne peut pas avancer : il est fermé, ou un pas qui fait délibérer est lancé
+    depuis une boucle d'événements déjà en cours (un notebook, par exemple) ; passer alors par
+    la commande ``run`` (J96)."""
+
+
 class NotInV1Error(FamilyAbmError):
     """Fonctionnalité demandée qui n'existe pas dans la version de modèle active."""
 

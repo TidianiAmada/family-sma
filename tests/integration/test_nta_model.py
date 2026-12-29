@@ -53,6 +53,7 @@ def measured(
     model = FamilyModel(baseline_config, run_id=run_id, on_measure=observe)
     for _ in range(STEPS):
         model.step()
+    model.close()  # fixture de module : boucle d'événements fermée ici (J96)
     tables.finish()
     writer.close()
     return model, seen, out

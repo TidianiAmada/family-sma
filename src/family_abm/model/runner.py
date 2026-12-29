@@ -423,7 +423,10 @@ def _execute(
         writer.write_config(yaml.safe_dump(config.model_dump(mode="json"), allow_unicode=True))
         on_traces = _traces_observer(writer, run_id, config, counter)
         model = FamilyModel(config, run_id=run_id, on_traces=on_traces, on_measure=nta)
-        _steps(model, writer)
+        try:
+            _steps(model, writer)
+        finally:
+            model.close()  # boucle d'événements du run (J96)
     except BaseException as error:  # interruption comprise : run.json d'abord (J34)
         return model, error
     return model, None

@@ -19,7 +19,11 @@ Foyer stylisé et stocks initiaux au pas −1, puis, à chaque pas (lots L1 à L
 Chaque sous-phase de décision (usage du temps, demande, soins, allocation, inscription) passe,
 tous foyers confondus, par le cycle de délibération (``model/deliberation.py`` : détection,
 résolution, adoption après acceptation ; T-128, J84) ; le résolveur se change à la construction
-(``resolver``), et le cycle note chaque consultation pour la collecte (J83).
+(``resolver``), et le cycle note chaque consultation pour la collecte (J83). Les délibérations
+d'une sous-phase sont lancées ensemble (``Mind.deliberate`` est une coroutine, J95 (1)) et
+attendues dans la boucle d'événements du modèle, ouverte à la première résolution et gardée
+pour tout le run. ``run`` ferme le modèle, comme ``close`` ou la sortie d'un bloc ``with`` :
+un modèle fermé ne fait plus de pas (J96).
 
 Chaque personne reçoit son esprit à la construction ; en phase 1, c'est le témoin ``RuleMind``
 (``baseline``, ODD v2 SM21 ; J70). Il ne tire rien au hasard : le monde lui présente ses
@@ -32,11 +36,13 @@ la configuration le demande, la situation de chaque délibération, en JSON cano
 La mesure NTA du pas va de même à l'observateur ``on_measure`` (``model/nta_tables.py``).
 """
 
+import asyncio
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Literal
+from types import TracebackType
+from typing import Any, Literal, Self
 
 import mesa
 
@@ -47,7 +53,7 @@ from family_abm.agents.states import EconomicState, HouseholdState, NeedsState, 
 from family_abm.baseline.rule_mind import RuleMind, RuleMindSettings
 from family_abm.cognition.maturation import ProfileSchedule
 from family_abm.config.schemas import MemberSpec, SimulationConfig, StylizedHousehold
-from family_abm.core.errors import ConfigError
+from family_abm.core.errors import ConfigError, RunStateError
 from family_abm.core.rng import RngStreams
 from family_abm.core.types import (
     MONTHS_PER_YEAR,
@@ -67,7 +73,7 @@ from family_abm.model import scheduler
 from family_abm.model.deliberation import (
     DeliberationRequest,
     Resolver,
-    resolve_inline,
+    resolve_together,
     run_subphase,
 )
 from family_abm.model.events import ModelEvent
@@ -117,7 +123,7 @@ class FamilyModel(mesa.Model):
         on_phase: PhaseObserver | None = None,
         on_traces: TraceObserver | None = None,
         on_measure: MeasureObserver | None = None,
-        resolver: Resolver = resolve_inline,
+        resolver: Resolver = resolve_together,
     ) -> None:
         super().__init__(rng=config.seed)
         self.config = config
@@ -137,6 +143,8 @@ class FamilyModel(mesa.Model):
         self._on_measure = on_measure
         self._measured: StepMeasure | None = None  # mesure du pas en cours, remise à la collecte
         self._resolver = resolver  # résolution des délibérations de chaque sous-phase (J84)
+        self._runner: asyncio.Runner | None = None  # boucle du run, à la 1re résolution (J96)
+        self._closed = False  # fermé : plus aucun pas (J96)
         self._consultations: list[Consultation] = []  # consultations du pas en cours (J83)
         # situations remises au pas en cours, en JSON canonique ; None si personne ne les lit (J86)
         keeps_situations = on_traces is not None and config.output.collect.situations
@@ -291,6 +299,8 @@ class FamilyModel(mesa.Model):
         Les traces du pas sont collectées même si le pas échoue : ce sont elles qui expliquent
         l'échec, et elles ne doivent pas passer au pas suivant."""
         step = self.step_index
+        if self._closed:
+            raise RunStateError(f"pas {step} : modèle fermé, il ne fait plus de pas (J96)")
         try:
             self._advance(step)
         finally:
@@ -369,12 +379,44 @@ class FamilyModel(mesa.Model):
         run_subphase(self.households, points_of, self._resolve, self._consultations.append)
 
     def _resolve(self, requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
-        """Résolveur du run. Si la configuration le demande, chaque situation est d'abord écrite
-        en JSON canonique, telle que l'esprit va la recevoir (J86)."""
+        """Résolution d'une sous-phase : le résolveur du run, attendu dans la boucle d'événements
+        du modèle, ouverte à la première résolution (J96). Si la configuration le demande,
+        chaque situation est d'abord écrite en JSON canonique, telle que l'esprit va la recevoir
+        (J86)."""
         if self._situations is not None:
             for request in requests:
                 self._situations[request.key] = to_canonical_json(request.situation)
-        return self._resolver(requests)
+        if _event_loop_running():  # avant de créer la coroutine du résolveur
+            raise RunStateError(
+                f"pas {self.step_index}, domaine {requests[0].key.domain.value} : le modèle ne"
+                " fait pas de pas depuis une boucle d'événements en cours ; passer par la"
+                " commande run (J96)"
+            )
+        if self._runner is None:  # sans toucher à la boucle courante du processus
+            self._runner = asyncio.Runner(loop_factory=asyncio.new_event_loop)
+        return self._runner.run(self._resolver(requests))
+
+    def close(self) -> None:
+        """Ferme le modèle : sa boucle d'événements, s'il en a ouvert une, et tout pas ultérieur
+        (``RunStateError``). Sans effet sur un modèle déjà fermé.
+
+        Référence : ODD v2 §3.2, Annexe B ; J96.
+        """
+        self._closed = True
+        runner, self._runner = self._runner, None
+        if runner is not None:
+            runner.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
 
     def _measure(self, step: Step) -> None:
         """Mesure NTA du pas, foyer par foyer, à partir des écritures du pas, puis I3–I5 aux
@@ -433,9 +475,22 @@ class FamilyModel(mesa.Model):
     def run(self) -> RunResult:
         """Exécute ``horizon_months`` pas, en mémoire : l'entrée des tests et des analyses, qui
         n'écrit aucune sortie et relève toute erreur. Le run avec ses tables et ``run.json`` est
-        celui du pilote ``model/runner.py`` (T-118, J83)."""
+        celui du pilote ``model/runner.py`` (T-118, J83). Le modèle est fermé à la fin, même
+        en échec (J96)."""
         start = time.perf_counter()
-        for _ in range(self.config.horizon_months):
-            self.step()
+        try:
+            for _ in range(self.config.horizon_months):
+                self.step()
+        finally:
+            self.close()
         duration = time.perf_counter() - start
         return RunResult(self.run_id, "completed", None, duration, self.step_index)
+
+
+def _event_loop_running() -> bool:
+    """Vrai si une boucle d'événements tourne déjà dans ce fil (notebook, test asynchrone)."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True

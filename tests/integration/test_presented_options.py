@@ -39,7 +39,7 @@ from family_abm.model.deliberation import (
     DeliberationRequest,
     Resolver,
     is_presented,
-    resolve_inline,
+    resolve_together,
 )
 from family_abm.model.family_model import FamilyModel
 from family_abm.protocol.actions import (
@@ -91,11 +91,11 @@ def _recording(
     exécution de la sous-phase, et remplace, quand ``replace`` rend une action, le plan de
     l'esprit par cette action."""
 
-    def resolve(requests: Sequence[DeliberationRequest]) -> list[Plan]:
+    async def resolve(requests: Sequence[DeliberationRequest]) -> list[Plan]:
         for request in requests:
             observe(request)
         seen.extend(requests)
-        plans = resolve_inline(requests)
+        plans = await resolve_together(requests)
         replaced = [replace(request.situation) for request in requests]
         return [
             plan if action is None else Plan(action=action)
@@ -250,7 +250,7 @@ class _FirstPresented(Mind):
     """Un autre esprit, sans tirage : la première option présentée, toute structure libre
     exceptée ; l'allocation accorde à chacun ce qu'il a demandé."""
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         return Plan(action=_first(situation))
 
 

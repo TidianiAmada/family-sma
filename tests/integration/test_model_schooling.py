@@ -124,10 +124,10 @@ class _TimeUse(Mind):
         self._inner = inner
         self._choose = choose
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         if isinstance(situation, TimeUseSituation):
             return Plan(action=self._choose(situation))
-        return self._inner.deliberate(situation)
+        return await self._inner.deliberate(situation)
 
 
 def _school_events(model: FamilyModel, step: int) -> list[tuple[str | None, MemberEventType]]:

@@ -6,14 +6,17 @@ Analyse statique du paquet :
 - la seule classe abstraite de ``src/`` est ``Mind`` (``minds/mind.py``) ; toute classe qui
   définit ``deliberate`` en hérite directement, et aucune classe ne dérive d'un esprit concret :
   aucun autre point de variation (règle 2) ;
-- hors des esprits (``minds``, ``baseline``, puis ``inference``), un esprit n'est atteint que
-  par ``deliberate`` : toute lecture de ``x.mind`` doit être suivie de ``.deliberate`` (ce qui
-  écarte les alias, ``getattr`` et ``vars``), et aucun ``getattr(…, "mind")`` (règle 7). Les
-  contrats d'import (C6, C10) interdisent en plus au monde et aux agents d'importer le témoin ;
+- hors des esprits (``minds``, ``baseline``), un esprit n'est atteint que par ``deliberate`` :
+  toute lecture de ``x.mind`` doit être suivie de ``.deliberate`` (ce qui écarte les alias,
+  ``getattr`` et ``vars``), et aucun ``getattr(…, "mind")`` (règle 7). Les contrats d'import
+  (C6, C10) interdisent en plus au monde et aux agents d'importer le témoin ;
 - hors des esprits, seul le cycle de délibération (``model/deliberation.py``) fait délibérer un
-  esprit : ni le foyer, ni le reste du modèle (T-128, J84) ;
+  esprit : ni le foyer, ni le reste du modèle (T-128, J84), ni l'inférence, que ``LLMMind``
+  appelle et qui ne connaît pas les esprits (J95 (1), J96) ;
 - nulle part, ``__self__`` n'est lu : la méthode ``deliberate`` que porte une requête ne sert
-  pas à remonter à l'esprit, y compris dans ``inference``, où sera un résolveur par lots ;
+  pas à remonter à l'esprit ;
+- les plans ne viennent que de ``Mind.deliberate`` : le modèle résout par ``resolve_together``,
+  et aucun appel de ``src/`` ne lui passe d'autre résolveur (J84, J96) ;
 - le témoin ne tire rien au hasard : ``baseline/`` n'importe ni ``numpy``, ni ``random``, ni les
   flux de tirage, ni la présentation des options, que le monde lui remet déjà faite (J88).
 """
@@ -25,8 +28,9 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "family_abm"
 INTERFACE = ("minds/mind.py", "Mind")
 DELIBERATION_CYCLE = "model/deliberation.py"
+MODEL = "model/family_model.py"
 ABSTRACT_BASES = frozenset({"ABC", "ABCMeta", "Protocol"})
-MIND_OWNERS = frozenset({"minds", "baseline", "inference"})  # paquets des esprits
+MIND_OWNERS = frozenset({"minds", "baseline"})  # paquets des esprits
 REFLECTION = frozenset({"getattr", "setattr", "delattr", "hasattr"})
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -164,6 +168,36 @@ def _self_reads(tree: ast.Module) -> Iterator[int]:
             isinstance(node, ast.Constant) and node.value == "__self__"
         ):
             yield node.lineno
+
+
+def _resolver_arguments(tree: ast.Module) -> Iterator[int]:
+    """Lignes où un appel passe un résolveur (argument ``resolver=``)."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and any(kw.arg == "resolver" for kw in node.keywords):
+            yield node.lineno
+
+
+def _default_resolver() -> str:
+    """Valeur par défaut du paramètre ``resolver`` de ``FamilyModel.__init__``, telle qu'écrite."""
+    tree = dict(_modules())[MODEL]
+    model = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "FamilyModel")
+    init = next(n for n in model.body if isinstance(n, ast.FunctionDef) and n.name == "__init__")
+    arguments = init.args
+    defaults = dict(zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True))
+    default = next(value for arg, value in defaults.items() if arg.arg == "resolver")
+    return ast.unparse(default) if default is not None else ""
+
+
+def test_plans_only_come_from_the_common_resolver() -> None:
+    """Le paramètre ``resolver`` du modèle sert aux tests ; dans ``src/``, aucun appel ne le
+    passe, et le modèle résout par ``resolve_together``, qui ne fait que lancer les
+    ``deliberate`` des requêtes (J84, J96)."""
+    offenders = [
+        (module, line) for module, tree in _modules() for line in _resolver_arguments(tree)
+    ]
+    assert offenders == []
+    assert _default_resolver() == "resolve_together"
+    assert sorted(_resolver_arguments(ast.parse("f(resolver=r)\nf(r)\n"))) == [1]
 
 
 def test_no_code_climbs_from_deliberate_back_to_its_mind() -> None:

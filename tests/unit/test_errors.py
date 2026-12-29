@@ -12,6 +12,7 @@ from family_abm.core.errors import (
     JournalError,
     LedgerError,
     NotInV1Error,
+    RunStateError,
     TreatmentCalibrationError,
 )
 
@@ -39,6 +40,7 @@ def test_invariant_violation_carries_context() -> None:
         JournalError,
         CalibrationLeakError,
         TreatmentCalibrationError,
+        RunStateError,
     ],
 )
 def test_all_errors_share_base(cls: type[Exception]) -> None:
@@ -48,6 +50,10 @@ def test_all_errors_share_base(cls: type[Exception]) -> None:
 def test_calibration_guards_are_runtime_errors() -> None:
     assert issubclass(CalibrationLeakError, RuntimeError)
     assert issubclass(TreatmentCalibrationError, RuntimeError)
+
+
+def test_a_run_state_error_is_a_runtime_error() -> None:
+    assert issubclass(RunStateError, RuntimeError)
 
 
 def test_invariant_violation_is_not_a_warning() -> None:

@@ -19,6 +19,7 @@ Critères d'acceptation :
   ses tirages ; son statu quo est l'inscription actuelle, évaluée en premier.
 """
 
+import asyncio
 import math
 
 import pydantic
@@ -567,7 +568,9 @@ def test_the_witness_examines_the_list_of_the_situation_in_its_order(enrolled: b
     order = ORDERS[0] if enrolled else ORDERS[1]
     presented = shown(*order, status_quo=order[:1])
     menu = _menu(0.0, enrolled=enrolled)
-    plan = mind.deliberate(EnrollmentSituation(_percept(), 12.0, presented, menu, (), None))
+    plan = asyncio.run(
+        mind.deliberate(EnrollmentSituation(_percept(), 12.0, presented, menu, (), None))
+    )
     assert plan.action == EnrollmentAction(kind="enrollment", member=CHILD, option=NOT_ENROLL)
     (trace,) = traces
     assert (trace.person_id, trace.domain, trace.member) == (HEAD, DecisionDomain.ENROLLMENT, CHILD)

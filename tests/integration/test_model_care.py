@@ -50,11 +50,11 @@ class _Caring(Mind):
         self._choose = choose
         self.cares: list[CareSituation] = []
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         if isinstance(situation, CareSituation):
             self.cares.append(situation)
             return Plan(action=self._choose(situation))
-        return self._inner.deliberate(situation)
+        return await self._inner.deliberate(situation)
 
 
 def _caring(person: PersonAgent, choose: Callable[[CareSituation], CareAction]) -> _Caring:

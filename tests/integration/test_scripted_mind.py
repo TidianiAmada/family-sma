@@ -47,7 +47,7 @@ class ScriptedMind(Mind):
         self._respond = respond
         self.seen: list[Situation] = []
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         self.seen.append(situation)
         return Plan(action=self._respond(situation))
 

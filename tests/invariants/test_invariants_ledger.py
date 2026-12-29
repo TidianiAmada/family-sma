@@ -400,10 +400,10 @@ class _Resting(Mind):
     def __init__(self, inner: Mind) -> None:
         self._inner = inner
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         if isinstance(situation, TimeUseSituation):
             return Plan(action=keep_time_use(situation))
-        return self._inner.deliberate(situation)
+        return await self._inner.deliberate(situation)
 
 
 def test_unsampled_run_with_flows_on_unchecked_steps_has_no_false_alarm(tmp_path: Path) -> None:

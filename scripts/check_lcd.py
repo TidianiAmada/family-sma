@@ -129,15 +129,15 @@ def replay(ref: RunRef, config_dir: str) -> tuple[int, dict[StepKey, tuple[bool,
         regime=DeliberationRegime(ref.regime),
         horizon_months=ref.horizon_months,
     )
-    model = FamilyModel(config)
     employed: dict[StepKey, tuple[bool, bool]] = {}
-    for step in range(ref.horizon_months):
-        members = [person for household in model.households for person in household.members]
-        before = {person.person_id: person.econ.status is Status.EMPLOYED for person in members}
-        model.step()
-        for person in members:
-            after = person.econ.status is Status.EMPLOYED
-            employed[(step, person.person_id)] = (before[person.person_id], after)
+    with FamilyModel(config) as model:  # boucle d'événements fermée à la sortie (J96)
+        for step in range(ref.horizon_months):
+            members = [p for household in model.households for p in household.members]
+            before = {p.person_id: p.econ.status is Status.EMPLOYED for p in members}
+            model.step()
+            for person in members:
+                after = person.econ.status is Status.EMPLOYED
+                employed[(step, person.person_id)] = (before[person.person_id], after)
     return len(model.ledger.all_entries()), employed
 
 

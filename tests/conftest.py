@@ -1,7 +1,8 @@
 """Fixtures partagées."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -79,11 +80,11 @@ class Enrolling(Mind):
         self.choose = choose  # peut être remplacé en cours de run
         self.enrollments: list[EnrollmentSituation] = []
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         if isinstance(situation, EnrollmentSituation):
             self.enrollments.append(situation)
             return Plan(action=self.choose(situation))
-        return self._inner.deliberate(situation)
+        return await self._inner.deliberate(situation)
 
 
 def observed_model(config: SimulationConfig) -> tuple[FamilyModel, list[MindTrace]]:
@@ -99,6 +100,24 @@ def traces_of(
 ) -> list[MindTrace]:
     """Traces d'une personne, dans un domaine ou dans tous, dans l'ordre des délibérations."""
     return [t for t in traces if t.person_id == person and domain in (None, t.domain)]
+
+
+@pytest.fixture(autouse=True)
+def _close_models(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Ferme, à la fin de chaque test, les modèles construits pendant le test, et leur boucle
+    d'événements (J96). Un modèle construit par une fixture de module se ferme lui-même, par
+    ``run`` ou par un bloc ``with``."""
+    built: list[FamilyModel] = []
+    build = FamilyModel.__init__
+
+    def tracked(self: FamilyModel, *args: Any, **kwargs: Any) -> None:
+        build(self, *args, **kwargs)
+        built.append(self)
+
+    monkeypatch.setattr(FamilyModel, "__init__", tracked)
+    yield
+    for model in built:
+        model.close()
 
 
 @pytest.fixture(scope="session")

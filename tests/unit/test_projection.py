@@ -10,6 +10,7 @@ Critères d'acceptation :
   sans toucher à ``baseline/``.
 """
 
+import asyncio
 import math
 from collections.abc import Sequence
 from dataclasses import replace
@@ -330,17 +331,19 @@ def _choices(view: AllocationView) -> list[MindTrace]:
             settings=RuleMindSettings.from_config(CONFIG),
             trace_sink=traces.append,
         )
-        mind.deliberate(
-            AllocationSituation(
-                percept=_head(),
-                horizon=horizon,
-                presented=shown(*(outlook.option_id for outlook in examined)),
-                free_structure=False,
-                view=view,
-                conditions=CONDITIONS,
-                outlooks=examined,
-                triggers=(Trigger(kind=TriggerKind.NO_PLAN),),
-                plan=None,
+        asyncio.run(
+            mind.deliberate(
+                AllocationSituation(
+                    percept=_head(),
+                    horizon=horizon,
+                    presented=shown(*(outlook.option_id for outlook in examined)),
+                    free_structure=False,
+                    view=view,
+                    conditions=CONDITIONS,
+                    outlooks=examined,
+                    triggers=(Trigger(kind=TriggerKind.NO_PLAN),),
+                    plan=None,
+                )
             )
         )
     return traces

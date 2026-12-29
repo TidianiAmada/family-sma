@@ -50,6 +50,7 @@ def _run(
     model = FamilyModel(config, run_id=run_id, on_traces=observe)
     for _ in range(STEPS):
         model.step()
+    model.close()  # fixture de module : boucle d'événements fermée ici (J96)
     writer.close()
     return model, seen
 
@@ -174,9 +175,9 @@ def test_situations_are_written_before_anyone_deliberates(
     seen: list[StepTraces] = []
     asked: list[PlanKey] = []
 
-    def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
+    async def resolver(requests: Sequence[DeliberationRequest]) -> Sequence[Plan]:
         asked.extend(request.key for request in requests)
-        requests[0].deliberate(requests[0].situation)
+        await requests[0].deliberate(requests[0].situation)
         raise DecisionError("échec voulu")
 
     model = FamilyModel(
@@ -204,7 +205,7 @@ def test_no_situation_is_written_when_nobody_reads_it(
 class _Failing(Mind):
     """Esprit qui refuse de délibérer : le pas échoue au milieu du TEMPS 1.5."""
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         raise DecisionError(f"échec voulu au pas {situation.percept.step}")
 
 

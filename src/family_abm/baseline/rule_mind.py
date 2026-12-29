@@ -102,10 +102,11 @@ class RuleMind(Mind):
         self._trace_sink = trace_sink  # collecteur du modèle (J72 (2))
         self.aspiration: dict[NeedKind, float] = dict(aspiration)  # A_k = A₀(âge initial), J41
 
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         """Résout le domaine de la situation par satisficing, en inscrit la trace dans le
         collecteur, et rend un plan dont l'action est ``time_use``, ``demand``, ``care``,
-        ``allocate`` ou ``enrollment``.
+        ``allocate`` ou ``enrollment``. Coroutine sans attente (J95 (1)) : lancées ensemble,
+        les délibérations du témoin se font dans l'ordre des requêtes.
 
         Référence : ODD v2 SM21, SM16 ; v1.0 SM6, SM10.
         """

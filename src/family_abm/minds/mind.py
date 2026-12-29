@@ -12,6 +12,8 @@ ce qui explique une délibération part dans le collecteur de traces injecté à
 (``minds.traces``, J72 (2)).
 
 Deux implémentations : le témoin ``RuleMind`` (``baseline``, phase 1) et ``LLMMind`` (phase 2).
+``deliberate`` est une coroutine (J95 (1)) : le cycle de délibération lance ensemble les
+délibérations d'une sous-phase, et ``LLMMind`` y attendra la réponse du modèle de langage.
 Ce module reste une feuille, sans dépendance vers l'une ou l'autre, pour que le témoin, les
 esprits et l'inférence puissent tous l'importer (contrat C10).
 
@@ -182,8 +184,12 @@ class Mind(ABC):
     """Esprit d'une personne : le seul point polymorphe du modèle (règle dure 2)."""
 
     @abstractmethod
-    def deliberate(self, situation: Situation) -> Plan:
+    async def deliberate(self, situation: Situation) -> Plan:
         """Délibère sur la situation et rend un plan compilé.
+
+        Coroutine, pour que le cycle de délibération lance ensemble les délibérations d'une
+        sous-phase (J95 (1)) : ``LLMMind`` y attend la réponse du modèle de langage, le témoin
+        rend son plan sans attendre.
 
         Parameters
         ----------

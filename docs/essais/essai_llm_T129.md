@@ -2,7 +2,7 @@
 
 > Ticket T-129 (feuille de route v3, section 9 ; revue du 2026-12-20, §3 ; J81, J86, J88 ⚑ (a) ; J91).
 > **Statut : protocole gelé le 2026-12-24, avant toute exécution**, après la validation par l'auteur des détails J91 (5) à (10). Les empreintes des gabarits, des données et des scripts sont en section 11. Les résultats (section 9) et la recommandation (section 10) seront ajoutés après l'exécution, dans un commit distinct. Le protocole n'est pas modifié après ce gel : tout écart sera rapporté en section 9.
-> **Exécuté le 2026-12-25** (passage complet, 1 555 appels). Texte gelé : commit `e4bc4e2` ; écart 3 (noyau corrigé) : commit `6909f4e`. Résultats (section 9) et propositions (section 10) ajoutés le 2026-12-28 (J92), avec la relecture à l'aveugle partiel en annexe ([`essai_llm_T129_relecture.md`](essai_llm_T129_relecture.md)). Restent à trancher par l'auteur : le cadre de la liste (J91 (9)) et la délégation du classement de la relecture (J92 ⚑ (d)).
+> **Exécuté le 2026-12-25** (passage complet, 1 555 appels). Texte gelé : commit `e4bc4e2` ; écart 3 (noyau corrigé) : commit `6909f4e`. Résultats (section 9) et propositions (section 10) ajoutés le 2026-12-28 (J92), avec la relecture à l'aveugle partiel en annexe ([`essai_llm_T129_relecture.md`](essai_llm_T129_relecture.md)). Le 2026-12-29, l'auteur a retenu le cadre neutre (J91 (9)) et les quatre corrections de la section 10.3 (J94). Reste à trancher : la délégation du classement de la relecture (J92 ⚑ (d)).
 
 ## 1. Objet
 

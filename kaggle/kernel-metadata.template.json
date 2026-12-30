@@ -1,5 +1,5 @@
 {
-  "id": "{username}/family-sma-t130-simulation",
+  "id": "{username}/family-sma-t-130-simulation",
   "title": "family-sma T-130 simulation",
   "code_file": "run_simulation.py",
   "language": "python",

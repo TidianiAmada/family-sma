@@ -17,7 +17,7 @@ Procédure de la feuille de route v3 (§6), avec les retours de l'essai T-129 et
 2. `python kaggle/bundle.py <répertoire> --username <compte>` : refuse un arbre modifié sous `src/`, `config/` ou `kaggle/`.
 3. Téléverser le répertoire comme jeu de données privé `family-sma-code` (`kaggle datasets create -p <répertoire>`, puis `kaggle datasets version` aux fois suivantes).
 4. Copier `run_simulation.py` et `kernel-metadata.template.json` (en `kernel-metadata.json`, `{username}` remplacé) dans un répertoire, puis `kaggle kernels push -p <répertoire>`. Le compte doit être vérifié par téléphone (accès à internet).
-5. À la fin : `kaggle kernels output <compte>/family-sma-t130-simulation -p <destination>` : le run (`runs/run_id=<ULID>/`), `environment.json` (versions, GPU, réglages du serveur, commit du code) et `session.json` (heures de début et de fin, durée de chaque étape : installation, poids, démarrage du serveur, run). Les sorties ne se régénèrent pas au bit près : copies hors dépôt, avec leurs empreintes (comme T-129), y compris celles des sessions coupées.
+5. À la fin : `kaggle kernels output <compte>/family-sma-t-130-simulation -p <destination>` (adresse tirée du titre par Kaggle, J103) : le run (`runs/run_id=<ULID>/`), `environment.json` (versions, GPU, réglages du serveur, commit du code) et `session.json` (heures de début et de fin, durée de chaque étape : installation, poids, démarrage du serveur, run). Les sorties ne se régénèrent pas au bit près : copies hors dépôt, avec leurs empreintes (comme T-129), y compris celles des sessions coupées.
 
 Le noyau lance la commande :
 

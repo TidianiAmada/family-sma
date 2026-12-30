@@ -1,7 +1,8 @@
 """Noyau Kaggle de la phase 3 (T-130 ; feuille de route v3, §6 ; J101) : installe, lance, exporte.
 
-Lit, dans ``/kaggle/input``, le jeu de données privé du code (``family-sma.tar.gz``, archive git
-d'un commit, et ``COMMIT``, faits par ``kaggle/bundle.py``) et, pour une reprise, la sortie
+Lit, dans ``/kaggle/input``, le jeu de données privé du code (``family-sma.tar.gz.b64``, archive
+git d'un commit encodée en base64, que Kaggle ne décompresse pas, et ``COMMIT``, faits par
+``kaggle/bundle.py`` ; J103) et, pour une reprise, la sortie
 d'une session précédente : un run coupé, ``runs/run_id=<ULID>/`` avec sa configuration résolue
 et son journal. Écrit dans ``/kaggle/working/out`` les sorties du run, ``environment.json``
 (versions, révision et configuration de génération du modèle, commit du code) et le journal du
@@ -32,6 +33,7 @@ Paramètres : ``kaggle/simulation.json`` du code (graine, régime, horizon : ``n
 configuration ; durée d'une session et marge). Procédure : ``kaggle/README.md``.
 """
 
+import base64
 import json
 import os
 import platform
@@ -57,6 +59,7 @@ CODE = WORK / "code"
 WEIGHTS = WORK / "weights"
 VLLM_ENV = WORK / "venv-vllm"
 ARCHIVE = "family-sma.tar.gz"
+ENCODED = ARCHIVE + ".b64"  # Kaggle décompresse une archive téléversée (J103)
 COMMIT = "COMMIT"
 FREE, REFERENCE = "choice_set: free", "choice_set: reference"
 TIMED_OUT = 124  # code de sortie de timeout(1) quand la durée est atteinte
@@ -88,13 +91,16 @@ def preflight() -> None:
         raise SystemExit("pas de GPU")
 
 
-def code_archive(inputs: Path) -> tuple[Path, str]:
-    """L'archive du code et son commit, dans un seul jeu de données d'entrée."""
-    archives = sorted(inputs.rglob(ARCHIVE))
-    if len(archives) != 1:
-        raise SystemExit(f"une archive {ARCHIVE} attendue dans {inputs}, et non {len(archives)}")
-    commit = (archives[0].parent / COMMIT).read_text(encoding="utf-8").strip()
-    return archives[0], commit
+def code_archive(inputs: Path, into: Path) -> tuple[Path, str]:
+    """L'archive du code, décodée dans ``into``, et son commit, lus dans un seul jeu de données
+    d'entrée."""
+    encoded = sorted(inputs.rglob(ENCODED))
+    if len(encoded) != 1:
+        raise SystemExit(f"une archive {ENCODED} attendue dans {inputs}, et non {len(encoded)}")
+    commit = (encoded[0].parent / COMMIT).read_text(encoding="utf-8").strip()
+    archive = into / ARCHIVE
+    archive.write_bytes(base64.b64decode(encoded[0].read_bytes(), validate=True))
+    return archive, commit
 
 
 def _resumable(run: Path) -> bool:
@@ -259,10 +265,10 @@ def session_record(marks: dict[str, float], run_exit: int) -> dict[str, Any]:
 def main() -> None:
     start = time.time()
     marks = {"start": start}
-    archive, commit = code_archive(INPUTS)
+    CODE.mkdir(parents=True, exist_ok=True)
+    archive, commit = code_archive(INPUTS, WORK)
     resume = resume_source(INPUTS)
     preflight()
-    CODE.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive) as bundle:
         bundle.extractall(CODE, filter="data")
     params = json.loads((CODE / "kaggle" / "simulation.json").read_text(encoding="utf-8"))

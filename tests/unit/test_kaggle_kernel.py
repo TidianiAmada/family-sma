@@ -4,10 +4,11 @@ Le noyau n'est pas un module du paquet : il est chargé par son chemin, sans rie
 lancer. Seules ses fonctions sans effet hors du disque sont testées : la commande du run, neuve
 ou reprise, le run coupé trouvé dans les entrées (selon la règle de reprise de la commande), la
 copie de la configuration en bras A, l'adresse du serveur, la durée laissée au run et sa borne,
-l'archive du code. La commande qu'il lance est testée dans
-``tests/integration/test_llm_record.py``.
+l'archive du code, encodée par ``kaggle/bundle.py`` et décodée à l'octet près. La commande qu'il
+lance est testée dans ``tests/integration/test_llm_record.py``.
 """
 
+import base64
 import importlib.util
 import json
 import sys
@@ -24,19 +25,21 @@ from family_abm.model.runner import RESUMABLE
 
 SCRIPT = Path(__file__).resolve().parents[2] / "kaggle" / "run_simulation.py"
 PARAMS = Path(__file__).resolve().parents[2] / "kaggle" / "simulation.json"
+BUNDLE = Path(__file__).resolve().parents[2] / "kaggle" / "bundle.py"
 RUN = "run_id=01MB1W7ERPPZPX5VX0ME1ST0BS"
 
 
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("run_simulation", SCRIPT)
+def _load(path: Path = SCRIPT, name: str = "run_simulation") -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules["run_simulation"] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
 kernel = _load()
+bundle = _load(BUNDLE, "bundle")
 
 
 def _params(**changes: object) -> dict[str, object]:
@@ -154,12 +157,18 @@ def test_the_server_listens_where_the_command_calls_it() -> None:
     assert kernel.server_of(CONFIG_DIR) == ("127.0.0.1", "8000")
 
 
-def test_the_code_archive_and_its_commit_are_found(tmp_path: Path) -> None:
-    dataset = tmp_path / "family-sma-code"
-    dataset.mkdir()
-    with tarfile.open(dataset / kernel.ARCHIVE, "w:gz"):
-        pass
+def test_the_code_archive_is_decoded_byte_for_byte_with_its_commit(tmp_path: Path) -> None:
+    source = tmp_path / "source.tar.gz"
+    with tarfile.open(source, "w:gz") as archive:
+        archive.add(PARAMS, arcname="kaggle/simulation.json")
+    dataset = tmp_path / "inputs" / "family-sma-code"
+    dataset.mkdir(parents=True)
+    (dataset / bundle.ENCODED).write_bytes(base64.b64encode(source.read_bytes()))
     (dataset / kernel.COMMIT).write_text("abc123\n", encoding="utf-8")
-    assert kernel.code_archive(tmp_path) == (dataset / kernel.ARCHIVE, "abc123")
+    work = tmp_path / "work"
+    work.mkdir()
+    found = kernel.code_archive(tmp_path / "inputs", work)
+    assert found == (work / kernel.ARCHIVE, "abc123")
+    assert found[0].read_bytes() == source.read_bytes()
     with pytest.raises(SystemExit, match="archive"):
-        kernel.code_archive(tmp_path / "vide")
+        kernel.code_archive(tmp_path / "vide", work)

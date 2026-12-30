@@ -4,7 +4,7 @@ Procédure de la feuille de route v3 (§6), avec les retours de l'essai T-129 et
 
 | Fichier | Rôle |
 |---|---|
-| `bundle.py` | fait, en local, le jeu de données du code : archive git du commit courant, son identifiant, métadonnées (privé, licence `other`) |
+| `bundle.py` | fait, en local, le jeu de données du code : archive git du commit courant, encodée en base64 (Kaggle décompresse les archives téléversées, J103), son identifiant, métadonnées (privé, licence `other`) |
 | `run_simulation.py` | noyau Kaggle : installe vLLM et le moteur, télécharge Qwen3-8B, démarre le serveur, lance le run dans un sous-processus, l'interrompt avant la fin de la session |
 | `start_vllm.sh` | démarre le serveur vLLM compatible OpenAI sur `127.0.0.1:8000`, avec les réglages de l'essai T-129 |
 | `simulation.json` | paramètres du run : graine, régime, horizon (`null` : ceux de la configuration), durée d'une session et marge d'export |

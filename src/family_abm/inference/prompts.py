@@ -13,12 +13,20 @@ phrase du statu quo (J94 (1)), et la consigne de sortie : la raison puis le choi
 demande, la raison puis un niveau par poste (J99 (1)). La reprise unique ajoute la réponse
 invalide et un message qui nomme son erreur (J98 (3)).
 
-La situation montrée est le JSON canonique, à deux changements près (J94 (2), J95 (4)) :
+La situation montrée est le JSON canonique, à quatre changements près, des valeurs calculées sur
+ses données (J94 (2), J95 (4), J98 (4), J107 (4)) :
 
 - allocation : chaque projection distincte n'est montrée qu'une fois, avec les options qui la
   partagent ; deux projections sont identiques si leurs mois ont la même forme canonique ;
 - usage du temps : chaque option du menu porte l'écart entre son revenu et celui de
-  l'occupation actuelle (``income_change``).
+  l'occupation actuelle (``income_change``) ;
+- demande : chaque niveau porte la somme de ses montants (``total``) ;
+- soins : chaque option porte l'écart entre sa santé projetée et la santé du malade perçue en
+  début de mois (``health_change``).
+
+Le sens des options d'allocation est composé de leur structure, champ par champ, avec les textes
+de ``glossary.structure``, dans l'ordre des champs : répartition, remboursement supplémentaire,
+frais d'études, réserve d'épargne (J107 (4)).
 
 Les gabarits ne couvrent que le choix d'une option présentée (bras A de M2, comme l'essai
 T-129) : une situation d'allocation à structure libre (bras B et C) est refusée, tant que
@@ -28,29 +36,48 @@ l'auteur n'a pas choisi le bras principal (J92 ⚑ (b), J98).
 import json
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, assert_never
+
+from pydantic import TypeAdapter
 
 from family_abm.config.inference import (
     DomainPrompt,
+    PriorityGlossary,
     PromptTemplates,
     StatusQuoPrompts,
+    StructureGlossary,
     Variant,
 )
 from family_abm.core.errors import InferenceError
-from family_abm.core.types import DecisionDomain, OutputFault, money_text, q
+from family_abm.core.types import (
+    DecisionDomain,
+    EducationPriority,
+    OutputFault,
+    json_number,
+    money_text,
+    q,
+)
 from family_abm.inference.journal import ASSISTANT, SYSTEM, USER, Message, canonical_json
+from family_abm.protocol.actions import AllocationStructure, EducationOwnTier, ProrataStructure
 
 # champs de la forme écrite d'une situation (minds/situation_json.py)
 DOMAIN, PRESENTED, OPTIONS, STATUS_QUO = "domain", "presented", "options", "status_quo"
 MENU, ENTRIES, INCOME, CURRENT_INCOME = "menu", "entries", "income", "current_income"
 INCOME_CHANGE = "income_change"  # ajouté au menu de l'usage du temps (J98 (4))
-OUTLOOKS, OPTION_ID, MONTHS = "outlooks", "option_id", "months"
+OUTLOOKS, OPTION_ID, MONTHS, STRUCTURE = "outlooks", "option_id", "months", "structure"
 PROJECTIONS = "projections"  # ajouté à la situation d'allocation (J95 (4))
+AMOUNTS, HEALTH = "amounts", "health"
+TOTAL = "total"  # ajouté à chaque niveau du menu de la demande (J107 (4))
+HEALTH_CHANGE = "health_change"  # ajouté à chaque option du menu des soins (J107 (4))
 FREE_STRUCTURE = "free_structure"  # structure libre de l'allocation (bras B et C de M2)
 PATIENT, PERCEPT, PERSON_ID, STEP = "patient", "percept", "person_id", "step"
 
-_UNREADABLE = (KeyError, IndexError, TypeError, ValueError, ArithmeticError)
-"""Erreurs d'une situation mal formée : champ absent, mauvais type, montant illisible."""
+_UNREADABLE = (KeyError, IndexError, TypeError, AttributeError, ValueError, ArithmeticError)
+"""Erreurs d'une situation mal formée : champ absent, mauvais type (dont une liste ou un texte où
+un objet est attendu), montant illisible, structure d'allocation hors du protocole
+(``ValidationError`` est une ``ValueError``)."""
+
+_STRUCTURE: TypeAdapter[AllocationStructure] = TypeAdapter(AllocationStructure)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,12 +111,13 @@ def build_prompt(templates: PromptTemplates, situation_json: str) -> Prompt:
     Raises
     ------
     InferenceError
-        Situation illisible (champ absent ou de mauvais type), liste présentée vide, avec un
-        doublon ou un statu quo qui n'y figure pas ; allocation à structure libre ; domaine
+        Situation illisible (champ absent ou de mauvais type, structure d'allocation hors du
+        protocole), liste présentée vide, avec un doublon ou un statu quo qui n'y figure pas ;
+        allocation à structure libre, ou option décrite deux fois dans ``outlooks`` ; domaine
         sans gabarit, option présentée sans sens, statu quo sans phrase ; champ ajouté déjà
         présent. Le message nomme le pas, le délibérant et le domaine.
 
-    Référence : ODD v2 SM18, bloc D ; J94, J95, J98.
+    Référence : ODD v2 SM18, bloc D ; J94, J95, J98, J107.
     """
     situation = _parse(situation_json)
     where = _where(situation)
@@ -112,14 +140,15 @@ def retry_messages(
 
 def shown_situation(situation_json: str) -> str:
     """La situation telle que le prompt la montre, en JSON canonique : projections regroupées
-    pour l'allocation, écart au revenu actuel pour l'usage du temps, le reste tel quel.
+    pour l'allocation, écart au revenu actuel pour l'usage du temps, total de chaque niveau pour
+    la demande, écart de santé de chaque option pour les soins, le reste tel quel.
 
     Raises
     ------
     InferenceError
         Situation illisible, ou champ ajouté déjà présent.
 
-    Référence : ODD v2 SM18, bloc D (situation montrée) ; J95 (4), J98 (4)."""
+    Référence : ODD v2 SM18, bloc D (situation montrée) ; J95 (4), J98 (4), J107 (4)."""
     situation = _parse(situation_json)
     where = _where(situation)
     try:
@@ -159,7 +188,9 @@ def _build(templates: PromptTemplates, situation: dict[str, Any], where: str) ->
     options, status_quo = _presented(situation, where)
     instructions = _paragraphs(
         prompt.instructions[_variant(domain, situation)],
-        _glossary(templates, prompt, options, where),
+        _glossary(
+            templates, _meanings(templates, domain, prompt, situation, where), options, where
+        ),
     )
     reason, choices, instruction = _output(templates, domain)
     user = templates.user.format(
@@ -216,6 +247,10 @@ def _shown(situation: dict[str, Any], where: str) -> str:
             _group_projections(situation, where)
         case DecisionDomain.TIME_USE:
             _add_income_changes(situation, where)
+        case DecisionDomain.DEMAND:
+            _add_totals(situation, where)
+        case DecisionDomain.CARE:
+            _add_health_changes(situation, where)
         case _:
             pass
     return canonical_json(situation)
@@ -243,6 +278,39 @@ def _add_income_changes(situation: dict[str, Any], where: str) -> None:
         entry[INCOME_CHANGE] = money_text(q(Decimal(entry[INCOME]) - current))
 
 
+def _add_totals(situation: dict[str, Any], where: str) -> None:
+    """Somme des montants de chaque niveau du menu de la demande, frais d'études d'un inscrit
+    compris, en francs CFA par mois, au centime, sans passer par un flottant (J107 (4))."""
+    for amounts in situation[MENU][AMOUNTS].values():
+        _refuse_present(amounts, TOTAL, where)
+        total = sum((_amount(value) for value in amounts.values()), Decimal(0))
+        amounts[TOTAL] = money_text(q(total))
+
+
+def _add_health_changes(situation: dict[str, Any], where: str) -> None:
+    """Écart signé entre la santé projetée de chaque option et la santé du malade perçue en
+    début de mois (``menu.health``), écrit comme les autres santés, sans arrondi (J107 (4))."""
+    menu = situation[MENU]
+    perceived = _health(menu[HEALTH])
+    for entry in menu[ENTRIES]:
+        _refuse_present(entry, HEALTH_CHANGE, where)
+        entry[HEALTH_CHANGE] = json_number(_health(entry[HEALTH]) - perceived)
+
+
+def _amount(value: object) -> Decimal:
+    """Un montant de la forme écrite : un texte décimal (``minds/situation_json.py``)."""
+    if not isinstance(value, str):
+        raise TypeError(f"montant {value!r} : pas un texte")
+    return Decimal(value)
+
+
+def _health(value: object) -> float:
+    """Une santé de la forme écrite : un nombre JSON, jamais un booléen."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError(f"santé {value!r} : pas un nombre")
+    return float(value)
+
+
 def _refuse_present(content: dict[str, Any], field: str, where: str) -> None:
     if field in content:
         raise InferenceError(f"{where} : situation montrée, le champ {field!r} existe déjà")
@@ -256,18 +324,77 @@ def _variant(domain: DecisionDomain, situation: dict[str, Any]) -> Variant:
     return Variant.SELF if is_self else Variant.OTHER
 
 
+def _meanings(
+    templates: PromptTemplates,
+    domain: DecisionDomain,
+    prompt: DomainPrompt,
+    situation: dict[str, Any],
+    where: str,
+) -> dict[str, str]:
+    """Sens des options du domaine : ceux du gabarit ; pour l'allocation, dont les options sont
+    des structures, le sens de chacune composé de sa structure (J107 (4)), lue comme une charge
+    du protocole (validation JSON, comme ``ActionModel``). Une option décrite deux fois dans
+    ``outlooks`` est refusée : le monde ne le fait pas, le constructeur le vérifie."""
+    if domain is not DecisionDomain.ALLOCATION:
+        return dict(prompt.options)
+    words = templates.glossary.structure
+    meanings: dict[str, str] = {}
+    for outlook in situation[OUTLOOKS]:
+        option = outlook[OPTION_ID]
+        if not isinstance(option, str):
+            raise TypeError(f"{OUTLOOKS}.{OPTION_ID} {option!r} : pas un texte")
+        if option in meanings:
+            raise InferenceError(f"{where} : option {option!r} en double dans {OUTLOOKS}")
+        structure = _STRUCTURE.validate_json(canonical_json(outlook[STRUCTURE]))
+        meanings[option] = _structure_meaning(words, structure)
+    return meanings
+
+
+def _structure_meaning(words: StructureGlossary, structure: AllocationStructure) -> str:
+    """Sens d'une structure d'allocation, dans l'ordre des champs (J107 (4)) : une structure au
+    prorata n'a qu'un texte ; une structure par paliers dit sa répartition, son remboursement
+    supplémentaire, la place des frais d'études (leur ordre et leur financement s'ils ont leur
+    palier), puis sa réserve d'épargne. C'est l'ordre des paiements du monde (SM6.2) quand les
+    études ont leur palier ; avec le reste des demandes, elles sont payées après la réserve, ce
+    que dit la consigne de l'allocation, non ce texte."""
+    if isinstance(structure, ProrataStructure):
+        return words.tiering.prorata
+    parts = [words.tiering.tiers, words.extra_repayment.text(structure.extra_repayment)]
+    education = structure.education
+    if isinstance(education, EducationOwnTier):
+        parts += (
+            words.placement.own_tier,
+            _priority(words.priority, education.priority),
+            words.borrow.text(education.borrow),
+        )
+    else:
+        parts.append(words.placement.in_remainder)
+    parts.append(words.savings_reserve.text(structure.savings_reserve))
+    return words.separator.join(parts)
+
+
+def _priority(words: PriorityGlossary, priority: EducationPriority) -> str:
+    match priority:
+        case "younger_first":
+            return words.younger_first
+        case "eldest_first":
+            return words.eldest_first
+        case "proportional":
+            return words.proportional
+        case unreachable:
+            assert_never(unreachable)
+
+
 def _glossary(
-    templates: PromptTemplates, prompt: DomainPrompt, options: tuple[str, ...], where: str
+    templates: PromptTemplates, meanings: dict[str, str], options: tuple[str, ...], where: str
 ) -> str:
-    """Sens des options présentées, dans l'ordre montré ; rien pour l'allocation, dont les
-    options sont des structures décrites champ par champ."""
-    if not prompt.options:
-        return ""
-    unknown = [option for option in options if option not in prompt.options]
+    """Sens des options présentées, dans l'ordre montré ; erreur dure pour une option sans
+    sens."""
+    unknown = [option for option in options if option not in meanings]
     if unknown:
         raise InferenceError(f"{where} : options sans sens {unknown}")
     glossary = templates.glossary
-    items = (glossary.item.format(option=o, meaning=prompt.options[o]) for o in options)
+    items = (glossary.item.format(option=o, meaning=meanings[o]) for o in options)
     return glossary.sentence.format(descriptions=glossary.separator.join(items))
 
 

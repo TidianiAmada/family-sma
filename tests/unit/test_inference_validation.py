@@ -93,7 +93,7 @@ def _demand_prompt(templates: PromptTemplates) -> Prompt:
         "domain": "demand",
         "presented": {"options": list(OPTIONS), "status_quo": ["norm"]},
         "percept": {"person_id": PEOPLE[0], "step": 4},
-        "menu": {},
+        "menu": {"amounts": {level: {"food": "1.00"} for level in OPTIONS}},
     }
     return build_prompt(templates, canonical_json(situation))
 

@@ -38,7 +38,7 @@ from family_abm.core.types import (
     Sex,
     Status,
 )
-from family_abm.protocol.actions import AllocationStructure
+from family_abm.protocol.actions import AllocationStructure, EducationOwnTier, TieredStructure
 
 # --- types de base
 
@@ -366,6 +366,23 @@ class ReferenceOption(ConfigModel):
 
     id: str = Field(min_length=1)
     structure: AllocationStructure
+
+    @model_validator(mode="after")
+    def _priority_after_the_slash(self) -> Self:
+        """Ce qui suit la barre oblique d'un identifiant, s'il y en a une, est la ``priority`` du
+        palier propre aux études : la consigne de l'allocation le dit au modèle de langage
+        (J107 (1)), et un identifiant qui le démentirait mettrait un fait faux dans le prompt."""
+        _, slash, suffix = self.id.partition("/")
+        if not slash:
+            return self
+        structure = self.structure
+        education = structure.education if isinstance(structure, TieredStructure) else None
+        if not isinstance(education, EducationOwnTier) or suffix != education.priority:
+            raise ValueError(
+                f"identifiant {self.id!r} : après la barre oblique, la priority du palier propre"
+                " aux études (J107 (1))"
+            )
+        return self
 
 
 class AllocationSettings(ConfigModel):

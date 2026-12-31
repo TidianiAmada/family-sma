@@ -67,7 +67,7 @@ OPTIONS_OF: Mapping[DecisionDomain, frozenset[str]] = MappingProxyType(
         DecisionDomain.TIME_USE: frozenset(TimeUseOption),
         DecisionDomain.DEMAND: frozenset(DemandLevel),
         DecisionDomain.CARE: frozenset(CareOption),
-        DecisionDomain.ALLOCATION: frozenset(),  # structures décrites champ par champ
+        DecisionDomain.ALLOCATION: frozenset(),  # structures décrites champ par champ (glossary)
         DecisionDomain.ENROLLMENT: frozenset(EnrollmentOption),
     }
 )
@@ -133,12 +133,85 @@ class StatusQuoPrompts(ConfigModel):
     two: dict[DecisionDomain, str]
 
 
+class FlagGlossary(ConfigModel):
+    """Sens d'un champ booléen d'une structure d'allocation. Les clés ne sont pas ``true`` et
+    ``false``, que YAML 1.1 lirait comme des booléens."""
+
+    if_true: str
+    if_false: str
+
+    def text(self, value: bool) -> str:
+        return self.if_true if value else self.if_false
+
+
+class TieringGlossary(ConfigModel):
+    """Sens des deux répartitions (``tiering`` des structures du protocole)."""
+
+    tiers: str
+    prorata: str  # seul texte d'une structure au prorata, qui n'a pas d'autre champ
+
+
+class PlacementGlossary(ConfigModel):
+    """Sens des deux places des frais d'études (``education.placement``)."""
+
+    own_tier: str
+    in_remainder: str
+
+
+class PriorityGlossary(ConfigModel):
+    """Sens des trois ordres de paiement des frais d'études (``EducationPriority``)."""
+
+    younger_first: str
+    eldest_first: str
+    proportional: str
+
+
+class StructureGlossary(ConfigModel):
+    """Sens d'une option d'allocation, composé champ par champ de sa structure (J107 (4)) : un
+    texte par valeur de champ, que ``inference/prompts.py`` assemble dans l'ordre des champs
+    (répartition, remboursement supplémentaire, frais d'études, réserve d'épargne) ; les noms
+    des champs sont les valeurs du protocole (``protocol/actions.py``)."""
+
+    separator: str
+    tiering: TieringGlossary
+    extra_repayment: FlagGlossary
+    placement: PlacementGlossary
+    priority: PriorityGlossary
+    borrow: FlagGlossary
+    savings_reserve: FlagGlossary
+
+    def texts(self) -> tuple[tuple[str, str], ...]:
+        """Chaque texte montré au modèle, séparateur compris, avec son chemin sous
+        ``glossary.structure``, pour les contrôles de forme. Les champs lus sont ceux du
+        modèle : un sous-glossaire ajouté est contrôlé sans autre écriture. ``provenance`` et
+        ``source``, jamais montrés, n'en sont pas."""
+        hidden = set(ConfigModel.model_fields)
+        found: list[tuple[str, object]] = []
+        for name in type(self).model_fields:
+            if name in hidden:
+                continue
+            value = getattr(self, name)
+            if isinstance(value, ConfigModel):
+                values = value.model_dump(exclude=hidden).items()
+                found += ((f"{name}.{key}", text) for key, text in values)
+            else:
+                found.append((name, value))
+        texts: list[tuple[str, str]] = []
+        for path, text in found:
+            if not isinstance(text, str):
+                raise ValueError(f"prompts.glossary.structure.{path} : pas un texte")
+            texts.append((path, text))
+        return tuple(texts)
+
+
 class GlossaryPrompts(ConfigModel):
-    """Phrase qui donne le sens des options présentées, dans l'ordre montré."""
+    """Phrase qui donne le sens des options présentées, dans l'ordre montré ; pour l'allocation,
+    le sens de chaque option est composé de sa structure (``structure``)."""
 
     sentence: str  # {descriptions}
     item: str  # {option}, {meaning}
     separator: str
+    structure: StructureGlossary
 
 
 class DemandOutputPrompts(ConfigModel):
@@ -198,6 +271,8 @@ class PromptTemplates(ConfigModel):
         _expect(self.glossary.sentence, {"descriptions"}, "prompts.glossary.sentence")
         _expect(self.glossary.item, {"option", "meaning"}, "prompts.glossary.item")
         _plain(self.glossary.separator, "prompts.glossary.separator")
+        for path, text in self.glossary.structure.texts():
+            _plain(text, f"prompts.glossary.structure.{path}")
         output, demand = self.output, self.output.demand
         _expect(output.instruction, {"reason", "choice"}, "prompts.output")
         _expect(demand.instruction, {"reason", "food", "other"}, "prompts.output.demand")

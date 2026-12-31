@@ -69,6 +69,28 @@ def money_text(cents: Decimal) -> str:
     return format(cents.copy_abs() if cents.is_zero() else cents, "f")
 
 
+def json_number(value: float) -> float | int | str:
+    """Flottant en nombre JSON : la graphie unique des flottants dans la forme écrite des
+    situations et dans les prompts.
+
+    Parameters
+    ----------
+    value
+        Un flottant, sans unité propre (santé, part, facteur, mois de réserve…).
+
+    Returns
+    -------
+    float | int | str
+        Un entier si la valeur est entière (``-0.0`` compris), pour que deux valeurs égales
+        n'aient qu'une graphie ; le flottant sinon ; ``repr`` d'une valeur non finie, en texte.
+
+    Référence : ODD v2 SM13 (forme écrite), SM18 bloc D (situation montrée) ; J86, J107.
+    """
+    if not math.isfinite(value):
+        return repr(float(value))
+    return int(value) if value.is_integer() else float(value)
+
+
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ULID_TIME_BITS = 48
 _ULID_RANDOM_BYTES = 10

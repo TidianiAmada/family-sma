@@ -150,9 +150,16 @@ def test_duplicate_member_keys_are_refused() -> None:
     ("path", "value", "fragment"),
     [
         ("household.allocation.reference_options", [], "reference_options"),
-        ("household.allocation.reference_options.1.id", "G1/younger_first", "doublons"),
+        ("household.allocation.reference_options.3.id", "G3", "doublons"),
         # deux options de même structure compteraient deux fois dans la liste présentée (J88)
-        ("household.allocation.reference_options.0.structure", {"tiering": "prorata"}, "doublons"),
+        ("household.allocation.reference_options.3.structure", {"tiering": "prorata"}, "doublons"),
+        # ce qui suit la barre oblique est la priority du palier des études (J107 (1))
+        ("household.allocation.reference_options.0.id", "G1/eldest", "barre oblique"),
+        (
+            "household.allocation.reference_options.0.structure",
+            {"tiering": "prorata"},
+            "barre oblique",
+        ),
         ("household.allocation.reference_options.0.structure", {"tiering": "prorata", "x": 1}, "x"),
         ("household.allocation.choice_set", "libre", "choice_set"),
         ("situation.outlooks", "peut-être", "outlooks"),

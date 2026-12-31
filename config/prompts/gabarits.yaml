@@ -6,9 +6,15 @@
 # malade délibérant (soins), écart au revenu actuel (usage du temps). Textes nouveaux, que
 # l'essai n'a pas mesurés : les messages de la reprise (J98 (3)) ; pour la demande à deux choix
 # (J99 (1)), la dernière phrase de sa consigne, sa consigne de sortie (`output.demand`) et les
-# messages `keys` et `not_in_list`, réécrits pour tous les domaines. Textes provisoires, non
-# gelés : ils seront gelés et datés avant tout run de validation (règle dure 11), puis recopiés
-# in extenso dans l'Annexe E de l'ODD v2.
+# messages `keys` et `not_in_list`, réécrits pour tous les domaines. Corrections de J107 (T-132),
+# choisies par l'auteur après la lecture du run de la phase 3 (J105), textes nouveaux, non
+# mesurés : sens de `budget`, `budget_tight`, d'une valeur vide, de `education`, `ration_ratio`,
+# `plan` et `coverage` ; composition et total de la demande ; ordre des paiements, sens des
+# projections et de `priority`, sens des options composé de leur structure (allocation) ; champs
+# `health`, santé perçue, écart de santé et condition des soins (soins) ; contenu du menu,
+# capacité de travail et `income_change` (usage du temps) ; phrase du statu quo des soins.
+# Textes provisoires, non gelés : ils seront gelés et datés avant tout run de validation (règle
+# dure 11), puis recopiés in extenso dans l'Annexe E de l'ODD v2.
 
 # Message système : rôle générique, persona de la phase 2 (J95 (3)).
 system: >-
@@ -24,7 +30,7 @@ user: |-
 
   {perception}
 
-  Situation (JSON ; montants en francs CFA : revenus, dépenses, besoins, frais et budget par mois ; trésorerie, actifs, dettes, arriérés, plafond d'emprunt et bourse à la date du mois) :
+  Situation (JSON ; montants en francs CFA : revenus, dépenses, besoins et frais par mois ; budget, trésorerie, actifs, dettes, arriérés, plafond d'emprunt et bourse à la date du mois) :
   {situation}
 
   {listing}
@@ -37,12 +43,12 @@ perception: >-
   votre statut d'activité (`status`), votre secteur (`sector`), vos années d'études
   (`educ_years`) et votre inscription (`enrolled`), votre santé (`health`, de 0 à 1), votre
   maladie (`sick`) et sa gravité (`severity`, de 0 à 1), votre capacité de travail
-  (`work_capacity`, de 0 à 1), le budget du foyer (`budget`), la part de votre demande servie le
-  mois dernier (`ration_ratio`), vos besoins par poste (`requirements` : alimentation `food`,
-  santé `health`, autres `other`), votre bourse (`purse`), votre dette (`personal_debt`) et
+  (`work_capacity`, de 0 à 1), le budget du foyer (`budget`), c'est-à-dire sa trésorerie, commune à tous ses membres, ou, à défaut, un signal du budget (`budget_tight`), vrai quand la part servie des demandes, en moyenne sur les membres du foyer, était sous un seuil le mois dernier, la part de votre demande servie le
+  mois dernier (`ration_ratio`, de 0 à 1 : 0 si rien n'a été servi, 1 si toute la demande l'a été), vos besoins par poste (`requirements` : alimentation `food`,
+  santé `health`, autres `other`, frais d'études `education` si vous êtes inscrit), votre bourse (`purse`), votre dette (`personal_debt`) et
   celle du foyer (`household_debt`), l'indice des prix (`price_index`) et le mois (`step`).
   `horizon` est le nombre de mois sur lesquels vous anticipez ; `triggers` dit ce qui vous amène
-  à décider ; `plan` est votre plan en vigueur, s'il y en a un.
+  à décider ; `plan` est votre plan en vigueur, s'il y en a un ; il dit ce que vous avez décidé, non ce qui en est résulté. Dans `percept`, une valeur vide (`null`) est une grandeur que vous ne percevez pas.
 
 # Liste au cadre neutre (J94 (1)) : options dans l'ordre présenté par le monde.
 listing: |-
@@ -58,7 +64,7 @@ status_quo:
   one:
     time_use: "L'option {labels} est votre occupation actuelle."
     demand: "L'option {labels} est le niveau de votre demande en cours."
-    care: "L'option {labels} est votre dernière décision de soins pour ce malade."
+    care: "L'option {labels} est votre dernière décision de soins pour ce malade, qu'il ait été soigné ou non."
     allocation: "L'option {labels} a la structure de votre dernière allocation."
     enrollment: "L'option {labels} correspond à sa situation actuelle."
   two:
@@ -71,6 +77,28 @@ glossary:
   sentence: "Les options : {descriptions}."
   item: "`{option}` {meaning}"
   separator: " ; "
+  # Sens d'une option d'allocation, composé champ par champ de sa structure (J107 (4)).
+  structure:
+    separator: ", "
+    tiering:
+      tiers: "par paliers"
+      prorata: "toutes les demandes au prorata, études comprises, sans remboursement supplémentaire ni réserve d'épargne"
+    extra_repayment:
+      if_true: "remboursement supplémentaire de la dette"
+      if_false: "sans remboursement supplémentaire"
+    placement:
+      own_tier: "études dans leur palier"
+      in_remainder: "études avec le reste des demandes"
+    priority:
+      younger_first: "frais des plus jeunes élèves d'abord"
+      eldest_first: "frais des élèves les plus âgés d'abord"
+      proportional: "frais des élèves au prorata"
+    borrow:
+      if_true: "actifs puis emprunt au besoin pour ces frais"
+      if_false: "sans actifs ni emprunt pour ces frais"
+    savings_reserve:
+      if_true: "réserve d'épargne"
+      if_false: "sans réserve d'épargne"
 
 domains:
   time_use:
@@ -78,7 +106,7 @@ domains:
       default: |-
         Décision : l'usage de votre temps ce mois-ci.
 
-        Dans la situation, `menu` donne, pour chaque option (`entries`), le revenu du travail qu'elle vous rapporterait ce mois-ci (`income`), l'écart entre ce revenu et celui de votre occupation actuelle (`income_change`, négatif quand il est plus faible) et si elle poursuit des études (`studying`) ; votre option actuelle (`current`) et son revenu (`current_income`) ; votre capacité de travail (`work_capacity`). `pooling` est la part de vos revenus mise en commun dans le foyer ; `household_requirements`, la somme des besoins des membres du foyer ce mois-ci ; `reference_health`, la santé de référence à votre âge.
+        Dans la situation, `menu` donne, pour chaque option (`entries`), le revenu du travail qu'elle vous rapporterait ce mois-ci (`income`), l'écart entre ce revenu et celui de votre occupation actuelle (`income_change`, négatif quand il est plus faible) et si elle poursuit des études (`studying`) ; votre option actuelle (`current`) et son revenu (`current_income`) ; votre capacité de travail de ce mois-ci (`work_capacity`), avec laquelle ces revenus sont calculés : elle suit la mise à jour de votre santé et peut différer de celle de `percept`, perçue avant. `income_change` porte sur ce mois-ci : la situation ne donne pas l'évolution de votre revenu d'un mois à l'autre. `pooling` est la part de vos revenus mise en commun dans le foyer ; `household_requirements`, la somme des besoins des membres du foyer ce mois-ci ; `reference_health`, la santé de référence à votre âge. Le menu ne chiffre que le revenu du travail de chaque option ; aucune option n'entraîne de dépense ce mois-ci.
     options:
       full: "travailler à plein temps"
       reduced: "travailler à temps réduit"
@@ -97,7 +125,7 @@ domains:
       default: |-
         Décision : ce que vous demandez au foyer ce mois-ci pour votre consommation d'alimentation (`food`) et d'autres besoins (`other`) ; votre demande de santé suit vos besoins.
 
-        Dans la situation, `menu.amounts` donne, pour chaque niveau, les montants demandés par poste, et `menu.factors` le niveau rapporté au niveau normal ; `household_size` est le nombre de membres du foyer.
+        Dans la situation, `menu.amounts` donne, pour chaque niveau, les montants demandés par poste, santé et, si vous êtes inscrit, frais d'études (`education`) compris, et leur somme (`total`), le total de votre demande du mois si vous retenez ce niveau pour les deux postes ; `menu.factors` donne le niveau rapporté au niveau normal ; `household_size` est le nombre de membres du foyer. Votre demande est servie, en tout ou en partie, par l'allocation du foyer que décide le chef de ménage.
 
         Vous choisissez un niveau pour l'alimentation et un niveau pour les autres besoins, chacun parmi les options de la liste : le même, ou deux différents.
     options:
@@ -109,11 +137,11 @@ domains:
       self: |-
         Décision : vous faire soigner ce mois-ci, ou reporter vos soins. Le malade est vous-même : `menu.patient` est votre identifiant, et « le malade » vous désigne dans ce qui suit.
 
-        Dans la situation, `menu` décrit le malade (`patient`) : sa santé (`health`, de 0 à 1), la gravité de son épisode (`severity`), son statut d'activité (`status`), la part de sa demande servie le mois dernier (`ration_ratio`) et sa santé de référence à son âge (`reference_health`) ; pour chaque option (`entries`), sa demande du mois (montants par poste et part vitale) et sa santé projetée au mois suivant (`health`). `household_size` est le nombre de membres du foyer.
+        Dans la situation, `menu` décrit le malade (`patient`) : sa santé perçue en début de mois (`menu.health`, de 0 à 1), la gravité de son épisode (`severity`), son statut d'activité (`status`), la part de sa demande servie le mois dernier (`ration_ratio`, de 0 à 1) et sa santé de référence à son âge (`reference_health`) ; pour chaque option (`entries`), sa demande du mois (`demand` : montants par poste, dont sa dépense de santé `amounts.health`, et part vitale) et sa santé projetée au mois suivant (le `health` de l'option, distinct de `menu.health`). `household_size` est le nombre de membres du foyer. Pour chaque option, `health_change` est l'écart entre la santé projetée du malade et sa santé perçue en début de mois (`menu.health`), négatif quand elle baisse : le changement de santé que la projection prévoit en un mois ; `seek` le suppose soigné, `postpone` non soigné. Le malade n'est soigné que si l'allocation du foyer sert en entier sa dépense de santé ; la situation ne porte pas ses soins passés : `ration_ratio` dit seulement quelle part de sa demande a été servie le mois dernier.
       other: |-
         Décision : faire soigner un malade ce mois-ci, ou reporter les soins. Le malade est un autre membre du foyer, dont vous décidez les soins (`menu.patient`).
 
-        Dans la situation, `menu` décrit le malade (`patient`) : sa santé (`health`, de 0 à 1), la gravité de son épisode (`severity`), son statut d'activité (`status`), la part de sa demande servie le mois dernier (`ration_ratio`) et sa santé de référence à son âge (`reference_health`) ; pour chaque option (`entries`), sa demande du mois (montants par poste et part vitale) et sa santé projetée au mois suivant (`health`). `household_size` est le nombre de membres du foyer.
+        Dans la situation, `menu` décrit le malade (`patient`) : sa santé perçue en début de mois (`menu.health`, de 0 à 1), la gravité de son épisode (`severity`), son statut d'activité (`status`), la part de sa demande servie le mois dernier (`ration_ratio`, de 0 à 1) et sa santé de référence à son âge (`reference_health`) ; pour chaque option (`entries`), sa demande du mois (`demand` : montants par poste, dont sa dépense de santé `amounts.health`, et part vitale) et sa santé projetée au mois suivant (le `health` de l'option, distinct de `menu.health`). `household_size` est le nombre de membres du foyer. Pour chaque option, `health_change` est l'écart entre la santé projetée du malade et sa santé perçue en début de mois (`menu.health`), négatif quand elle baisse : le changement de santé que la projection prévoit en un mois ; `seek` le suppose soigné, `postpone` non soigné. Le malade n'est soigné que si l'allocation du foyer sert en entier sa dépense de santé ; la situation ne porte pas ses soins passés : `ration_ratio` dit seulement quelle part de sa demande a été servie le mois dernier.
     options:
       seek: "faire soigner le malade, avec la dépense de santé que montre sa demande"
       postpone: "reporter les soins"
@@ -122,16 +150,18 @@ domains:
       default: |-
         Décision : comment répartir les ressources du foyer ce mois-ci ; vous êtes le chef de ménage.
 
-        Dans la situation, `view` décrit le foyer : son état financier (`finances` : trésorerie, actifs, dette, intérêts dus, arriérés, plafond d'emprunt), le revenu mis en commun (`income`), le coût du logement (`housing`), la dépense de référence (`reference_spending`), la demande de chaque membre (`requests` : niveaux, montants, part vitale, âge) et l'état de chaque membre (`members` : malade ou non, gravité, statut d'activité, part de sa demande servie le mois dernier). `conditions` donne les taux mensuels de la dette et des actifs, le coussin de trésorerie, le remboursement minimal et supplémentaire de la dette et la réserve d'épargne. `outlooks` donne la structure de chaque option (`option_id`, `structure`). `projections` donne la projection de chaque option, mois par mois, du mois en cours à la fin de votre horizon (`months`) ; des options dont les projections sont identiques n'en ont qu'une, avec la liste de ces options (`options`). Chaque mois donne la part de la demande vitale servie à chaque membre (`vital`), part des frais d'études couverte (`schooling`, et par élève `schooling_by_member`), dette rapportée au revenu (`debt_to_income`), réserves en mois de dépense (`reserve_months`), part couverte de vos propres besoins (`head_needs`).
+        Dans la situation, `view` décrit le foyer : son état financier (`finances` : trésorerie, actifs, dette, intérêts dus, arriérés, plafond d'emprunt), le revenu mis en commun (`income`), le coût du logement (`housing`), la dépense de référence (`reference_spending`), la demande de chaque membre (`requests` : niveaux, montants, part vitale, âge) et l'état de chaque membre (`members` : malade ou non, gravité, statut d'activité, part de sa demande servie le mois dernier). `conditions` donne les taux mensuels de la dette et des actifs, le coussin de trésorerie, le remboursement minimal et supplémentaire de la dette et la réserve d'épargne. `outlooks` donne la structure de chaque option (`option_id`, `structure`). `projections` donne la projection de chaque option, mois par mois, du mois en cours à la fin de votre horizon (`months`) : ce que la structure servirait, calculé par le monde sur l'état financier du foyer, en supposant que les demandes et le revenu restent ceux de ce mois. Des options dont les projections sont identiques n'en ont qu'une, avec la liste de ces options (`options`) : selon la projection, ces options donnent les mêmes valeurs sur tout l'horizon. Chaque mois donne la part de la demande vitale servie à chaque membre (`vital`), la part des frais d'études couverte (`schooling`, et par élève `schooling_by_member` ; `schooling` vaut 1 et `schooling_by_member` est vide quand aucun membre n'a de frais d'études), la dette rapportée au revenu (`debt_to_income`), la trésorerie restante et les actifs, réserve d'épargne comprise, en mois de dépense de référence (`reserve_months`), et la part couverte de vos propres besoins (`head_needs`).
 
-        Chaque option est une structure d'allocation : servir les besoins par paliers successifs (`tiers`) ou tous au prorata (`prorata`) ; payer les études dans un palier propre (`own_tier`, avec un ordre de paiement entre élèves, `priority`, et un emprunt ou non pour les payer, `borrow`) ou avec le reste (`in_remainder`) ; rembourser ou non davantage de dette (`extra_repayment`) ; garder ou non une réserve d'épargne (`savings_reserve`). `priority` règle seulement l'ordre dans lequel les frais d'études des élèves sont payés dans ce palier : les plus jeunes élèves d'abord (`younger_first`), les plus âgés d'abord (`eldest_first`) ou tous au prorata (`proportional`). Elle ne touche ni l'alimentation, ni la santé, ni les autres besoins des membres.
+        Chaque option est une structure d'allocation : servir les besoins par paliers successifs (`tiers`) ou tous au prorata (`prorata`) ; payer les études dans un palier propre (`own_tier`, avec un ordre de paiement entre élèves, `priority`, et un emprunt ou non pour les payer, `borrow`) ou avec le reste (`in_remainder`) ; rembourser ou non davantage de dette (`extra_repayment`) ; garder ou non une réserve d'épargne (`savings_reserve`). `priority` règle seulement l'ordre dans lequel les frais d'études des élèves sont payés dans ce palier : les plus jeunes élèves d'abord (`younger_first`), les plus âgés d'abord (`eldest_first`) ou tous au prorata (`proportional`). Elle ne touche ni l'alimentation, ni la santé, ni les autres besoins des membres. Dans l'identifiant d'une option, ce qui suit la barre oblique, s'il y en a une, est sa `priority`. `priority` n'a d'effet que si au moins deux élèves figurent dans `schooling_by_member`.
+
+        Chaque mois, le logement (`housing`) est payé d'abord : sur la trésorerie, puis sur les actifs, puis par l'emprunt dans la limite du plafond d'emprunt (`credit_limit`) : aucun emprunt ne porte la dette au-delà de ce plafond. La part vitale d'une demande est son alimentation au niveau de subsistance et, pour un malade qui ne reporte pas ses soins, sa dépense de santé. Avec `tiers`, la part vitale vient ensuite, payée comme le logement et réduite au prorata entre les membres si les ressources manquent ; puis viennent, dans cet ordre, chacun sur ce qui reste à son tour : le service de la dette (intérêts dus et `min_repayment` de la dette), le remboursement supplémentaire si `extra_repayment` (`extra_repayment_share` de la dette restante), les études dans leur palier si `own_tier` (avec, si `borrow`, les actifs puis l'emprunt au besoin), la réserve d'épargne si `savings_reserve` (`savings_reserve_share` de la trésorerie d'après le logement, versée aux actifs), enfin le reste des demandes au prorata. Avec `prorata`, toutes les demandes sont réduites d'un même facteur sur la trésorerie, le manque de part vitale est complété par les actifs puis l'emprunt, et le service de la dette est payé sur ce qui reste ; il n'y a ni remboursement supplémentaire, ni palier des études, ni réserve d'épargne.
     options: {}
   enrollment:
     instructions:
       default: |-
         Décision : inscrire ou non un membre du foyer (`menu.member`) à la rentrée qui vient ; vous êtes le chef de ménage.
 
-        Dans la situation, `menu.entries` donne, pour chaque membre concerné, son âge et ses années d'études validées à la rentrée, s'il est inscrit aujourd'hui (`enrolled`), ses frais mensuels à la rentrée (`cost`) et la part de ces frais que l'allocation du mois couvrirait (`coverage`).
+        Dans la situation, `menu.entries` donne, pour chaque membre concerné, son âge et ses années d'études validées à la rentrée, s'il est inscrit aujourd'hui (`enrolled`), ses frais mensuels à la rentrée (`cost`) et la part de ces frais que l'allocation du mois couvrirait (`coverage`, de 0 à 1 : 0 si elle n'en couvrirait rien, 1 si elle les couvrirait en entier).
     options:
       enroll: "l'inscrire"
       not_enroll: "ne pas l'inscrire"

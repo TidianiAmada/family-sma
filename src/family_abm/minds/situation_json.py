@@ -22,7 +22,6 @@ de moins : aucun nom, aucune unité et aucune valeur n'y est ajouté.
 """
 
 import json
-import math
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
@@ -31,7 +30,7 @@ from enum import Enum
 from pydantic import BaseModel
 
 from family_abm.core.errors import DecisionError
-from family_abm.core.types import money_text, q
+from family_abm.core.types import json_number, money_text, q
 from family_abm.minds.mind import Situation
 
 
@@ -83,7 +82,7 @@ def _plain(value: object, path: str) -> object:
         case str() | int():
             return value
         case float():
-            return _number(value)
+            return json_number(value)
         case Decimal():
             return _amount(value, path)
         case Mapping():
@@ -104,14 +103,6 @@ def _key(key: object, path: str) -> str:
     if not isinstance(text, str):
         raise DecisionError(f"situation non sérialisable : clé {key!r} en {path or '/'}")
     return text
-
-
-def _number(value: float) -> float | int | str:
-    """Flottant en nombre JSON : un entier s'il en a la valeur (``-0.0`` compris), pour que deux
-    valeurs égales n'aient qu'une graphie ; un non fini en texte."""
-    if not math.isfinite(value):
-        return repr(float(value))
-    return int(value) if value.is_integer() else float(value)
 
 
 def _amount(value: Decimal, path: str) -> str:

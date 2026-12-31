@@ -456,11 +456,11 @@ Revenu acquis au pas t : `yl = w × hours × wc` si occupé, sinon 0.
 
 - Santé de référence : `h*(a) = 1 − η_old·max(0, a − 50)`.
 - Si non malade : `h ← h + ρ_h·(h*(a) − h)`.
-- Si malade et soigné (dépense de soins ≥ `c_care·severity`) : guérison avec probabilité `p_rec_T`, et `h ← h + γ_care·(h* − h)`. La dépense de soins est la dépense de santé au-delà de la routine, comparée aux prix du pas de la dépense : soigné si `x_SANTÉ − r_routine(a)·P ≥ c_care·severity·P` *(Amendement J51)*.
-- Si malade et non soigné : `h ← h − κ_U·severity` ; guérison spontanée avec probabilité `p_rec_U < p_rec_T`.
+- Si malade et soigné : guérison avec probabilité `p_rec_T`, et `h ← h + γ_care·(h* − h)`. Le malade est soigné si, au pas de la dépense, il n'a pas reporté ses soins (ODD v2 SM6.1, J80) et que sa dépense de santé couvre sa demande SANTÉ de ce pas : `x_SANTÉ ≥ r_SANTÉ`, l'exigence calculée à l'âge et aux prix du pas de la dépense (SM4). C'est la règle `x_SANTÉ − r_routine(a)·P ≥ c_care·severity·P` *(Amendement J51)*, prise à l'âge et aux prix du pas de la dépense, avec le seul arrondi de l'exigence. L'allocation n'accorde jamais plus que la demande et la bourse ne sert pas la santé : soigné équivaut à servi en entier *(Amendement J108 (2), T-133)*.
+- Si malade et non soigné, dont tout malade qui a reporté ses soins au pas de la dépense, quelle que soit sa dépense *(Amendement J108 (2))* : `h ← h − κ_U·severity` ; guérison spontanée avec probabilité `p_rec_U < p_rec_T`.
 - Malnutrition : si `s_ALIM < φ_sub`, `h ← h − κ_F·(φ_sub − s_ALIM)`.
 - `h` est borné à [0, 1].
-- La mise à jour du TEMPS 1.2 lit les dépenses du pas précédent, l'allocation du pas venant ensuite. Un épisode survenu à l'étape 0.2 du pas n'est ni soigné ni non soigné ce mois-ci : le foyer n'a pas encore pu payer de soins *(Amendement J50)*.
+- La mise à jour du TEMPS 1.2 lit les dépenses du pas précédent, l'allocation du pas venant ensuite. Un épisode survenu à l'étape 0.2 du pas n'est ni soigné ni non soigné ce mois-ci : le foyer n'a pas encore pu payer de soins *(Amendement J50)*. Elle lit aussi la demande de chaque membre au pas précédent, après sa décision de soins, que le foyer garde jusqu'au TEMPS 1.5 du pas courant ; au premier pas, sans aucune demande, personne n'est soigné, et un malade évalué sans demande à un autre pas arrête le run (erreur dure) *(Amendement J108 (2))*.
 - Capacité de travail : `wc = h × g(a)`, avec `g = 0` avant 15 ans, montée linéaire de 0,5 à 1 entre 15 et 18 ans, 1 de 18 à 55 ans, puis décroissance linéaire jusqu'à 0,3 à 75 ans.
 
 **Paramètres :** η_old, ρ_h, γ_care, κ_U, κ_F, p_rec_T, p_rec_U (FIXÉ ou DIRECT) ; c_care (DIRECT, coût moyen d'un épisode de soins).
@@ -475,7 +475,7 @@ Revenu acquis au pas t : `yl = w × hours × wc` si occupé, sinon 0.
 `e_k(a) = e0_k + (1 − e0_k)·min(1, a/a_ad)` pour a < 60, puis `e_k(a) = 1 − e_old·(a − 60)` au-delà.
 Les paramètres `e0_ALIM`, `e0_AUTRES`, `a_ad`, `e_old` sont **CALIBRÉS sur P3**. Les montants `r_k^ref` d'un adulte sont DIRECT (EHCVM, consommation par équivalent adulte).
 - EDUC : `r_EDUC` = coût de scolarité du niveau (DIRECT), si inscrit.
-- SANTÉ : `r_SANTÉ = r_routine(a) + [sick]·c_care·severity`.
+- SANTÉ : `r_SANTÉ = r_routine(a) + [sick]·c_care·severity`, aux prix du pas, arrondie une seule fois au centime *(J108 (2))*.
 
 **Satisfaction réalisée :** `s_k = min(1, x_k / r_k)` pour chaque besoin actif.
 **Part vitale :** `φ_sub·r_ALIM` + soins si malade.
@@ -655,7 +655,7 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 | **G5 EMPRUNT** | G1 en empruntant pour couvrir entièrement les paliers vital et éducation, dans la limite du crédit |
 | **G6 ÉPARGNE** | G1 en réservant `s_res·R` à l'épargne avant le palier « reste » |
 
-- Chaque gabarit est décliné selon `education_priority` ∈ {cadet d'abord, aîné d'abord, proportionnel}.
+- Chaque gabarit est décliné selon `education_priority` ∈ {cadet d'abord, aîné d'abord, proportionnel}. Avec un seul élève, la priorité est sans effet : il reçoit `min(disponible, frais)` quel que soit l'ordre, sans l'arrondi du prorata *(Amendement J108 (1), T-133)*.
 - Au **mois de rentrée** (octobre ⚑), chaque gabarit porte aussi la décision d'inscription de chaque membre de 6 à 25 ans. Par défaut : inscription si le coût passe dans le palier éducation du gabarit. *(Amendement J87, T-108 : c'est une décision à part du chef, une par membre concerné, prise le mois qui précède la rentrée après l'allocation ; « le coût passe » se lit sur l'allocation du mois rejouée avec les frais de tous les membres concernés, part couverte ≥ A_EDUC. Un membre en emploi ordinaire n'est pas concerné. ODD v2 SM6.1, SM13, SM21.)*
 - **Dans tous les gabarits**, si la trésorerie ne couvre pas le vital, le foyer puise dans ses actifs puis emprunte dans la limite du crédit (SM12). Au-delà, le vital est réduit au prorata. Cela garantit qu'un gabarit est toujours exécutable.
 - **Prorata du palier « reste »** : poids `w_i = 1` en V1 ; poids de négociation en V2 (ci-dessous).
@@ -674,7 +674,7 @@ PL10 et PL11 encodent l'arbitrage du sujet : « investir dans l'éducation du ca
 
 **Projection** *(Amendement J53)*. Le chef rejoue le gabarit évalué sur chacun des mois 0 … ⌊H_chef⌋ (+ 1, pondéré, J40) sous anticipations naïves : revenu mis en commun du dernier mois, mêmes demandes, intérêts, revenu des actifs, balayage du coussin (SM11). Les critères se lisent chaque mois : C1 = `min_i Σ_k min(accordé, vital) / Σ vital` ; C2 = coûts EDUC accordés / demandés ; C3 = dette projetée / (12 × revenu anticipé) ; C4 = `min_k (min(1, accordé_k / r_k) − A_k)` ≥ 0. Le mois 0 de la projection est le plan exécuté. Un emprunt répété se voit ainsi dans C3 et C5, et l'horizon H agit sur l'allocation dès la V1.
 
-**Exécution.** Paiement des créances, puis virement de l'allocation de chaque membre par catégorie, du compte `cash` du foyer vers le membre (écritures du Ledger), puis notification. Mise à jour de `ration_ratio_i = accordé_i / demandé_i`. Les parts au prorata sont arrondies au centime inférieur : la somme accordée ne dépasse jamais les ressources *(Amendement J53)*.
+**Exécution.** Paiement des créances, puis virement de l'allocation de chaque membre par catégorie, du compte `cash` du foyer vers le membre (écritures du Ledger), puis notification. Mise à jour de `ration_ratio_i = accordé_i / demandé_i`. Les parts au prorata sont arrondies au centime inférieur : la somme accordée ne dépasse jamais les ressources *(Amendement J53)*. Un palier des études à un seul élève n'est pas servi au prorata *(Amendement J108 (1))*.
 
 **[V2] Négociation.** Les poids du palier « reste » deviennent `w_i = 1 + θ_b·(yl_i / Σ yl adultes)` pour les adultes apporteurs. Les poids des enfants sont multipliés par `(1 + θ_m·part_mère)`, où `part_mère` est la part de la mère dans le revenu mis en commun : le revenu de la mère oriente la dépense vers les enfants (Lundberg & Pollak). θ_b et θ_m sont EXPLORÉS (E6).
 

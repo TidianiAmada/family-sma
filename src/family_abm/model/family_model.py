@@ -389,8 +389,8 @@ class FamilyModel(mesa.Model):
             household.perceive(
                 step, params, config.needs, config.profile_schedule.perception, price
             )
-            # 1.2 : dépenses du pas précédent, à ses prix ; constants jusqu'aux scénarios (L6)
-            self._log(household, household.update_health(params, config.needs, price))
+            # 1.2 : dépenses et demandes du pas précédent (J108 (2))
+            self._log(household, household.update_health(params, config.needs))
         # 1.5 : usage du temps, demande, puis soins, chaque sous-phase tous foyers confondus
         self._run_subphase(lambda h: h.time_use_points(params))  # avant la demande (J79)
         self._run_subphase(lambda h: h.demand_points(config.needs))

@@ -299,7 +299,9 @@ class HouseholdAgent(mesa.Agent):
         self.ledger = ledger
         self.trigger_settings = trigger_settings
         self.members: list[PersonAgent] = []
-        # demandes du TEMPS 1.5 du pas courant, dans l'ordre des membres (SM6.1)
+        # demandes du TEMPS 1.5, dans l'ordre des membres (SM6.1), après les décisions de soins ;
+        # gardées jusqu'au TEMPS 1.5 du pas suivant : le TEMPS 1.2 de ce pas les lit pour les
+        # soins (J108 (2))
         self.requests: list[DemandRecord] = []
         self.allocation: AllocationPlan | None = None  # allocation calculée au TEMPS 2
         self.allocated: AllocatedMonth | None = None  # ses entrées, rejouées pour l'inscription
@@ -313,7 +315,8 @@ class HouseholdAgent(mesa.Agent):
 
     @property
     def demands(self) -> tuple[MemberDemand, ...]:
-        """Montants demandés au pas courant, dans l'ordre des membres."""
+        """Montants demandés au dernier TEMPS 1.5, dans l'ordre des membres : ceux du pas
+        précédent jusqu'au TEMPS 1.5 du pas courant."""
         return tuple(request.demand for request in self.requests)
 
     def add_member(self, person: PersonAgent) -> None:
@@ -495,23 +498,35 @@ class HouseholdAgent(mesa.Agent):
                 ages=ages,
             )
 
-    def update_health(
-        self, params: EconomicParams, needs_config: Needs, spending_price_index: float
-    ) -> list[MemberEvent]:
+    def update_health(self, params: EconomicParams, needs_config: Needs) -> list[MemberEvent]:
         """1.2 : santé et capacité de travail d'après les dépenses du pas précédent (SM3,
-        J50 (3)). Soigné si la dépense de santé au-delà de la routine couvre
-        ``c_care·severity``, les deux aux prix du pas de la dépense (J51). Un tirage
-        ``health`` par membre et par pas."""
+        J50 (3)). Soigné si, au pas de la dépense, le malade n'a pas reporté ses soins et que sa
+        dépense de santé couvre sa demande SANTÉ de ce pas, à l'âge et aux prix de ce pas (J51,
+        J108 (2)) : la demande lue est celle du pas précédent, que ``requests`` garde jusqu'au
+        TEMPS 1.5 du pas courant. Un tirage ``health`` par membre et par pas.
+
+        Raises
+        ------
+        DecisionError
+            Malade évalué (épisode non nouveau) sans demande au pas précédent, alors que le
+            foyer en a : au premier pas seulement, sans aucune demande, il est non soigné.
+
+        Référence : ODD v1.0 SM3 ; J50 (3), J51, J108 (2).
+        """
+        last_requests = {request.person_id: request for request in self.requests}
         events: list[MemberEvent] = []
         for person in self.members:
             phys = person.phys
             recovery = float(person.streams["health"].random())
+            request = last_requests.get(person.person_id)
+            evaluated = phys.sick and not phys.new_episode
+            if evaluated and request is None and last_requests:
+                raise DecisionError(
+                    f"{self.household_id} : {person.person_id}, malade, sans demande au pas"
+                    " précédent (TEMPS 1.2, J108 (2))"
+                )
             treated = health.is_treated(
-                person.needs.consumption.get(NeedKind.HEALTH, ZERO),
-                routine=needs.routine_health(person.age_years, needs_config, spending_price_index),
-                severity=phys.severity,
-                care_cost=params.health.care_cost,
-                price_index=spending_price_index,
+                person.needs.consumption.get(NeedKind.HEALTH, ZERO), request
             )
             update = health.update_health(
                 phys.health,
@@ -733,7 +748,8 @@ class HouseholdAgent(mesa.Agent):
         rangées dans l'ordre des membres.
 
         Préparer ces points modifie l'état du foyer : les demandes et l'allocation du pas
-        précédent sont effacées. À appeler une seule fois par pas.
+        précédent sont effacées. À appeler une seule fois par pas, après la mise à jour de la
+        santé du TEMPS 1.2, qui lit ces demandes (J108 (2)).
 
         Raises
         ------

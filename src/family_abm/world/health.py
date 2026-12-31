@@ -5,8 +5,9 @@ nombre constant par pas : ``onset`` et ``severity`` à l'étape 0.2, ``recovery`
 
 - Santé de référence : ``h*(a) = 1 − η_old·max(0, a − decline_from)``.
 - Non malade : ``h ← h + ρ_h·(h* − h)``.
-- Malade et soigné (dépense de santé au-delà de la routine ≥ ``c_care·severity``, aux prix
-  du pas de la dépense, J51) : guérison avec ``p_rec_T`` et ``h ← h + γ_care·(h* − h)``.
+- Malade et soigné (au mois de la dépense, soins non reportés et dépense de santé qui couvre
+  la demande SANTÉ de ce mois, ``r_SANTÉ = q((r_routine(a) + c_care·severity)·P)`` ; J51,
+  J108 (2)) : guérison avec ``p_rec_T`` et ``h ← h + γ_care·(h* − h)``.
 - Malade et non soigné : ``h ← h − κ_U·severity`` ; guérison spontanée avec ``p_rec_U``.
 - Malnutrition : si ``s_ALIM < φ_sub``, ``h ← h − κ_F·(φ_sub − s_ALIM)``.
 - ``h`` borné à [0, 1] ; capacité de travail ``wc = h × g(a)``.
@@ -17,11 +18,10 @@ chiffré des soins d'un malade (``care_menu``), remis au décideur dans sa situa
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 
 from family_abm.config.schemas import HealthParams, Needs
 from family_abm.core.curves import piecewise_linear, step_lookup
-from family_abm.core.types import Money, PersonId, Status, q
+from family_abm.core.types import Money, NeedKind, PersonId, Status
 from family_abm.protocol.actions import CareOption
 from family_abm.world.allocation import DemandRecord, MemberDemand, with_care
 
@@ -58,12 +58,32 @@ def draw_onset(
     )
 
 
-def is_treated(
-    health_spent: Money, *, routine: Money, severity: float, care_cost: float, price_index: float
-) -> bool:
-    """Soigné si la dépense de santé au-delà de la routine couvre ``c_care·severity·P`` (J51)."""
-    threshold = q(Decimal(repr(care_cost * severity)) * Decimal(repr(price_index)))
-    return health_spent - routine >= threshold
+def is_treated(health_spent: Money, request: DemandRecord | None) -> bool:
+    """Soigné si, au mois de la dépense, le malade n'a pas reporté ses soins et que sa dépense
+    de santé couvre sa demande SANTÉ de ce mois (J51, J108 (2)).
+
+    Parameters
+    ----------
+    health_spent
+        Consommation de santé réalisée au mois de la dépense (FCFA), ``x_SANTÉ``.
+    request
+        Demande du membre au mois de la dépense, après sa décision de soins (``with_care``) ;
+        ``None`` s'il n'en a pas fait (premier pas).
+
+    Returns
+    -------
+    bool
+        Faux sans demande, pour un membre qui n'était pas malade ce mois-là, ou pour un malade
+        qui a reporté ses soins ; sinon ``x_SANTÉ ≥ r_SANTÉ``, la demande SANTÉ calculée à
+        l'âge et aux prix du mois de la dépense, arrondie une seule fois (SM4). L'allocation ne
+        dépasse jamais la demande et la bourse ne sert pas la santé : soigné équivaut à servi
+        en entier.
+
+    Référence : ODD v1.0 SM3 ; ODD v2 SM6.1 ; J51, J80, J108 (2).
+    """
+    if request is None or not request.basis.sick or request.basis.care_postponed:
+        return False
+    return health_spent >= request.demand.amounts[NeedKind.HEALTH]
 
 
 @dataclass(frozen=True, slots=True)

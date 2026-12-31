@@ -8,8 +8,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from family_abm.config.schemas import HealthParams, SimulationConfig
-from family_abm.world import health
+from family_abm.config.schemas import HealthParams, Needs, SimulationConfig
+from family_abm.core.types import NeedKind, q
+from family_abm.protocol.actions import CareOption, DemandAction, DemandLevel
+from family_abm.world import executor, health
+from family_abm.world.allocation import DemandBasis, DemandRecord, with_care
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARE = st.floats(min_value=0, max_value=1, allow_nan=False)
@@ -76,23 +79,38 @@ def test_severity_stays_in_configured_range(params: HealthParams, severity: floa
     assert 0 < params.severity.low <= onset.severity <= params.severity.high
 
 
-def test_care_is_spending_beyond_routine_at_current_prices(params: HealthParams) -> None:
-    """J51 : soigné si x_SANTÉ − r_routine·P ≥ c_care·severity·P."""
-    routine = Decimal("3000.00")
-    needed = Decimal("20000.00")  # 40 000 × 0,5
+def _spending(needs_config: Needs, *, sick: bool, health_due: str) -> DemandRecord:
+    """Demande d'un membre au mois de la dépense, avant sa décision de soins."""
+    requirements = {NeedKind.FOOD: q(1000), NeedKind.OTHER: q(500), NeedKind.HEALTH: q(health_due)}
+    basis = DemandBasis("h0000-p1", 30.0, requirements, sick=sick, price_index=1.0)
+    action = DemandAction(kind="demand", food=DemandLevel.NORM, other=DemandLevel.NORM)
+    return executor.execute_demand(action, basis, needs_config)
 
-    def treated(spent: Decimal, price: float = 1.0, routine_paid: Decimal = routine) -> bool:
-        return health.is_treated(
-            spent, routine=routine_paid, severity=0.5, care_cost=params.care_cost, price_index=price
-        )
 
-    assert treated(routine + needed)
-    assert not treated(routine + needed - Decimal("0.01"))
-    assert not treated(needed)  # la routine ne compte pas comme soin
-    assert not treated(routine + needed, price=1.1, routine_paid=Decimal("3300.00"))
-    assert treated(
-        Decimal("3300.00") + Decimal("22000.00"), price=1.1, routine_paid=Decimal("3300.00")
-    )
+def test_care_is_the_health_demand_of_the_spending_month_served_in_full(
+    baseline_config: SimulationConfig,
+) -> None:
+    """J51, J108 (2) : soigné si, au mois de la dépense, le malade n'a pas reporté ses soins et
+    que sa dépense de santé couvre sa demande SANTÉ de ce mois."""
+    needs_config = baseline_config.needs
+    record = _spending(needs_config, sick=True, health_due="23000.00")
+    due = record.demand.amounts[NeedKind.HEALTH]
+    assert due == Decimal("23000.00")
+    assert health.is_treated(due, record)
+    assert health.is_treated(due + Decimal("0.01"), record)
+    assert not health.is_treated(due - Decimal("0.01"), record)
+    assert not health.is_treated(due, None)  # sans demande : premier pas
+
+
+def test_postponed_or_healthy_spending_never_treats(baseline_config: SimulationConfig) -> None:
+    """« ``postpone`` non soigné » par construction, quelle que soit la dépense (J108 (2))."""
+    needs_config = baseline_config.needs
+    sick = _spending(needs_config, sick=True, health_due="23000.00")
+    postponed = with_care(sick, CareOption.POSTPONE, needs_config)
+    assert postponed.basis.care_postponed
+    assert not health.is_treated(Decimal("1000000.00"), postponed)
+    healthy = _spending(needs_config, sick=False, health_due="3000.00")
+    assert not health.is_treated(Decimal("1000000.00"), healthy)
 
 
 def test_healthy_person_converges_to_reference(params: HealthParams) -> None:

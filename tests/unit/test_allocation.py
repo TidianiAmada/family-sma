@@ -6,7 +6,7 @@ options sur l'horizon du chef est testée dans ``test_projection.py`` (J85)."""
 from decimal import Decimal
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 from tests.conftest import REFERENCE_STRUCTURES, reference_structure
 
@@ -25,6 +25,7 @@ PARAMS = AllocationParams(extra_repayment_share=0.1, savings_reserve_share=0.2, 
 PRIORITIES: tuple[EducationPriority, ...] = ("younger_first", "eldest_first", "proportional")
 KINDS = ("G1", "G2", "G3", "G4", "G5", "G6")
 ZERO = Decimal(0)
+CENTS = st.integers(min_value=0, max_value=3_000_000)
 
 
 def _demand(
@@ -343,3 +344,39 @@ def test_arrears_are_reduced_by_extra_repayment_and_bounded_by_debt(arrears: int
     plan = AllocationPlan(grants={}, service_paid=q(30), extra_repayment=q(40))
     assert world.next_arrears(q(arrears), q(100), plan, q(1000)) == q(max(0, arrears + 30))
     assert world.next_arrears(q(arrears), q(100), plan, q(10)) == q(min(10, arrears + 30))
+
+
+@example(kind="G1", cost=504_500, others=[100_000], extra=6, assets=0, room=0)
+@given(
+    kind=st.sampled_from(("G1", "G4", "G5", "G6")),
+    cost=st.integers(min_value=1, max_value=2_000_000),
+    others=st.lists(st.integers(min_value=0, max_value=500_000), max_size=3),
+    extra=CENTS,
+    assets=CENTS,
+    room=CENTS,
+)
+def test_priority_has_no_effect_with_a_single_pupil(
+    kind: str, cost: int, others: list[int], extra: int, assets: int, room: int
+) -> None:
+    """J108 (1) : la consigne de l'allocation dit que ``priority`` n'a d'effet qu'avec deux
+    élèves au moins ; avec un seul, les trois priorités donnent le même plan, sans l'arrondi
+    du prorata (frais de 5 045,00 et 0,06 disponible : 0,05 accordé avant T-133). Montants en
+    centimes."""
+
+    def money(cents: int) -> Decimal:
+        return q(Decimal(cents) / 100)
+
+    pupil = MemberDemand("pupil", 12.0, {F: q(500), E: money(cost)}, {F: q(300)})
+    demands = [pupil] + [
+        MemberDemand(f"m{i}", 30.0 + i, {F: money(f), OTHER: money(f)}, {F: money(f * 6 // 10)})
+        for i, f in enumerate(others)
+    ]
+    vital = sum((sum(d.vital.values(), ZERO) for d in demands), ZERO)
+    funding = Funding(vital + q(50) + money(extra), money(assets), money(room), q(1000), q(50))
+    plans = [
+        world.allocate(reference_structure(kind, priority), demands, funding, PARAMS)
+        for priority in PRIORITIES
+    ]
+    assert plans[0] == plans[1] == plans[2]
+    if kind == "G1":  # ni remboursement, ni emprunt, ni réserve : ``extra`` reste aux études
+        assert plans[0].grants["pupil"].get(E, ZERO) == min(money(extra), money(cost))

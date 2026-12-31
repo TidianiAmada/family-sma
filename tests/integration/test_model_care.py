@@ -16,25 +16,42 @@ Critères d'acceptation :
 - un plan de soins pour un autre malade que celui pour qui le décideur est consulté, une
   demande manquante au rang du malade ou une décision refusée sont des erreurs dures ;
 - « se soigner » ne change rien au monde : avec tous les soins décidés ainsi, le Ledger et les
-  autres décisions sont ceux d'un run sans décision de soins.
+  autres décisions sont ceux d'un run sans décision de soins ;
+- le malade est soigné au TEMPS 1.2 si et seulement si, au pas de la dépense, il n'a pas reporté
+  ses soins et que sa dépense de santé couvre sa demande SANTÉ de ce pas, quels que soient son
+  âge (passages de la routine à 5, 18 et 50 ans), les prix et les arrondis ; un report n'est
+  jamais soigné, même avec un ``c_care`` petit ; un malade évalué sans demande au pas précédent
+  est une erreur dure (J108 (2)).
 """
 
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 import pytest
-from tests.conftest import observed_model
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+from tests.conftest import CONFIG_DIR, observed_model
 
 from family_abm.agents.household import HouseholdAgent
 from family_abm.agents.person import PersonAgent
+from family_abm.config.loader import load_config
 from family_abm.config.schemas import DeliberationSettings, SimulationConfig
 from family_abm.core.errors import DecisionError
 from family_abm.core.types import DecisionDomain, DeliberationRegime, NeedKind
 from family_abm.minds.mind import CareSituation, Mind, Situation
 from family_abm.model.family_model import FamilyModel
-from family_abm.protocol.actions import CareAction, CareOption, Refusal, RefusalCode
+from family_abm.protocol.actions import (
+    CareAction,
+    CareOption,
+    DemandAction,
+    DemandLevel,
+    Refusal,
+    RefusalCode,
+)
 from family_abm.protocol.plans import Plan, Trigger, TriggerKind
 from family_abm.world import executor, health, needs
+from family_abm.world.allocation import DemandBasis, with_care
 
 FATHER, MOTHER, ADOLESCENT, CHILD = 0, 1, 3, 4  # positions dans le foyer stylisé (§5.1)
 STEPS = 24
@@ -319,3 +336,148 @@ def test_a_care_plan_for_another_patient_is_a_hard_error(
     _fall_sick(household.members[CHILD])
     with pytest.raises(DecisionError, match="plan de soins pour h0000-p0 au lieu de h0000-p4"):
         model.step()
+
+
+# --- soigné au TEMPS 1.2 : la demande SANTÉ du pas de la dépense, servie en entier (J108 (2))
+
+
+def _treated_by_the_update(household: HouseholdAgent, run: Callable[[], object]) -> list[bool]:
+    """``treated`` passé à la mise à jour SM3 de chaque membre pendant ``run``."""
+    seen: list[bool] = []
+    update_health = health.update_health
+
+    def spy(level: float, **kwargs: Any) -> health.HealthUpdate:
+        seen.append(bool(kwargs["treated"]))
+        return update_health(level, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(health, "update_health", spy)
+        run()
+    assert len(seen) == len(household.members)
+    return seen
+
+
+def test_a_patient_served_in_full_is_treated_when_his_routine_rises_at_50(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Consigne des soins : « ``seek`` le suppose soigné ». Servi en entier à 49 ans 11 mois, le
+    père est soigné au pas suivant, à 50 ans, bien que sa routine passe de 3 000 à 6 000 FCFA
+    (avant T-133, la routine était prise à l'âge du mois d'évaluation)."""
+    with FamilyModel(baseline_config) as model:
+        household = model.households[0]
+        father = household.members[FATHER]
+        father.age_months = 50 * 12 - 2  # l'étape 0.1 du pas 0 le porte à 49 ans 11 mois
+        _caring(father, _option(CareOption.SEEK))
+        _fall_sick(father, 0.2)
+        model.step()
+        record = household.requests[FATHER]
+        assert record.basis.sick and not record.basis.care_postponed
+        due = record.demand.amounts[NeedKind.HEALTH]
+        assert father.needs.consumption[NeedKind.HEALTH] == due
+        assert _treated_by_the_update(household, model.step)[FATHER] is True
+
+
+def _patient(
+    config: SimulationConfig,
+    model: FamilyModel,
+    age_months: int,
+    severity: float,
+    price: float,
+    option: CareOption,
+) -> tuple[HouseholdAgent, PersonAgent, Decimal]:
+    """La mère malade et sa seule demande du pas, avec la décision de soins ``option`` : au rang
+    0 de ``requests``, non au sien (1), pour que la lecture se fasse par membre et non par rang.
+    Rend sa demande SANTÉ."""
+    household = model.households[0]
+    mother = household.members[MOTHER]
+    mother.age_months = age_months
+    mother.phys.sick, mother.phys.severity, mother.phys.new_episode = True, severity, False
+    requirements = household.requirements_of(mother, config.needs, config.economic_params, price)
+    basis = DemandBasis(mother.person_id, mother.age_years, requirements, True, price)
+    action = DemandAction(kind="demand", food=DemandLevel.NORM, other=DemandLevel.NORM)
+    record = with_care(executor.execute_demand(action, basis, config.needs), option, config.needs)
+    household.requests = [record]
+    return household, mother, record.demand.amounts[NeedKind.HEALTH]
+
+
+def _next_update(config: SimulationConfig, household: HouseholdAgent, person: PersonAgent) -> bool:
+    def update() -> None:
+        person.grow_older()  # étape 0.1 du pas suivant
+        household.update_health(config.economic_params, config.needs)
+
+    return _treated_by_the_update(household, update)[household.members.index(person)]
+
+
+@settings(max_examples=60, deadline=None)
+@example(months=5 * 12 - 1, severity=0.2, price=1.0, short_cents=99_900)  # routine 3 000 → 2 000
+@example(months=18 * 12 - 1, severity=0.2, price=1.0, short_cents=0)  # routine 2 000 → 3 000
+@example(months=50 * 12 - 1, severity=0.2, price=1.0, short_cents=0)  # routine 3 000 → 6 000
+@given(
+    months=st.integers(min_value=0, max_value=80 * 12),
+    severity=st.floats(min_value=0.2, max_value=0.8),
+    price=st.sampled_from([1.0, 0.987654, 1.0337, 1.237]),
+    short_cents=st.integers(min_value=0, max_value=2000),
+)
+def test_seeking_care_is_treated_iff_the_health_demand_is_served_in_full(
+    baseline_config: SimulationConfig,
+    months: int,
+    severity: float,
+    price: float,
+    short_cents: int,
+) -> None:
+    """Consigne des soins : « Le malade n'est soigné que si l'allocation du foyer sert en entier
+    sa dépense de santé » ; ``short_cents`` centimes de moins que la demande SANTÉ. Au passage
+    de 5 ans, la règle d'avant T-133 soignait avec 999 FCFA de moins."""
+    config = baseline_config
+    with FamilyModel(config) as model:
+        household, mother, due = _patient(config, model, months, severity, price, CareOption.SEEK)
+        mother.needs.consumption = {
+            NeedKind.HEALTH: max(Decimal(0), due - Decimal(short_cents) / 100)
+        }
+        assert _next_update(config, household, mother) is (short_cents == 0)
+
+
+@pytest.mark.parametrize(
+    ("months", "severity", "price", "short_cents", "treated"),
+    [
+        # q(r·P) + q(c_care·gravité·P) = 11 259,25 < r_SANTÉ = 11 259,26 : soigné à tort avant
+        (30 * 12, 0.21, 0.987654, 1, False),
+        # q(c_care·gravité) = 14 384,01 > r_SANTÉ − routine = 14 384,00 : non soigné à tort avant
+        (10 * 12, 0.35960012500000005, 1.0, 0, True),
+    ],
+)
+def test_care_no_longer_depends_on_separate_roundings(
+    months: int, severity: float, price: float, short_cents: int, treated: bool
+) -> None:
+    """J108 (2) : la routine et le seuil n'ont plus d'arrondis séparés ; seul compte l'arrondi
+    de la demande SANTÉ. Les prix du monde sont ceux de la dépense."""
+    config = load_config(CONFIG_DIR, {"economic_params.prices.base_index": price})
+    with FamilyModel(config) as model:
+        household, mother, due = _patient(config, model, months, severity, price, CareOption.SEEK)
+        mother.needs.consumption = {NeedKind.HEALTH: due - Decimal(short_cents) / 100}
+        assert _next_update(config, household, mother) is treated
+
+
+def test_postponed_care_is_never_treated_even_when_the_routine_falls_at_5() -> None:
+    """Consigne des soins : « ``postpone`` non soigné », par construction et non par la marge
+    ``c_care·ξ_min`` > 1 000 FCFA : ici ``c_care`` = 4 000, valeur que la configuration admet, et
+    la routine de 5 ans est inférieure de 1 000 FCFA à celle du mois de la dépense."""
+    config = load_config(CONFIG_DIR, {"economic_params.health.care_cost": 4000.0})
+    with FamilyModel(config) as model:
+        household, mother, due = _patient(config, model, 5 * 12 - 1, 0.2, 1.0, CareOption.POSTPONE)
+        mother.needs.consumption = {NeedKind.HEALTH: due}
+        assert _next_update(config, household, mother) is False
+
+
+def test_a_patient_without_last_month_s_demand_is_a_hard_error(
+    baseline_config: SimulationConfig,
+) -> None:
+    """Le TEMPS 1.2 lit la demande de chaque malade évalué : une demande manquante, alors que le
+    foyer en a, est une erreur dure, non un « non soigné » silencieux (J108 (2))."""
+    config = baseline_config
+    with FamilyModel(config) as model:
+        household, mother, _ = _patient(config, model, 30 * 12, 0.3, 1.0, CareOption.SEEK)
+        father = household.members[FATHER]
+        _fall_sick(father, 0.3)
+        with pytest.raises(DecisionError, match=f"{father.person_id}, malade, sans demande"):
+            household.update_health(config.economic_params, config.needs)

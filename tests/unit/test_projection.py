@@ -236,6 +236,20 @@ def test_a_debt_without_income_is_infinite() -> None:
     assert month.debt_to_income == math.inf
 
 
+@pytest.mark.parametrize("cash", [Decimal("1080.77"), Decimal("1085.18"), Decimal("4000.00")])
+def test_one_pupil_gives_the_same_outlook_whatever_the_priority(cash: Decimal) -> None:
+    """J108 (1) : avec un seul élève, les projections des trois priorités sont identiques, et
+    le prompt n'en montre qu'une (J95 (4)) ; 1 080,77 donnait un centime d'écart avant T-133."""
+    demands = (
+        _demand(HEAD, 40, food=1000, vital=600, other=500),
+        _demand(TEEN, 15, food=800, vital=480, educ=5045, other=200),
+    )
+    outlooks = _outlooks(_view(demands, cash=cash))
+    for kind in ("G1", "G4", "G5", "G6"):
+        first, *others = (outlooks[f"{kind}/{p}"].months for p in get_args(EducationPriority))
+        assert all(months == first for months in others), kind
+
+
 def test_vital_coverage_names_only_members_with_a_vital_demand() -> None:
     demands = (*DEMANDS, _demand("h0000-p5", 1, food=0, vital=0))
     months = _outlooks(_view(demands, cash=720, credit_limit=0), months=1)[

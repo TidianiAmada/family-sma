@@ -12,13 +12,15 @@ actifs puis l'emprunt dans la limite du crédit, puis réduit au prorata) → se
 
 - ``tiers`` : remboursement supplémentaire ``ρ_x·(dette − service)`` si demandé → éducation
   dans son palier (ordre ``priority``, couverte au besoin par les actifs puis l'emprunt si
-  ``borrow``) ou dans le reste → réserve ``s_res·trésorerie`` si demandée → reste au prorata
+  ``borrow`` ; avec un seul élève, ``min(disponible, frais)`` quelle que soit la priorité,
+  J108 (1)) ou dans le reste → réserve ``s_res·trésorerie`` si demandée → reste au prorata
   des cibles (poids ``w_i = 1``) ;
 - ``prorata`` : toutes les cibles réduites d'un même facteur sur la trésorerie, puis le manque
   de vital complété par les actifs puis l'emprunt ; le service sur ce qui reste (J55).
 
 Les montants accordés au prorata sont arrondis au centime inférieur : la somme accordée ne
-dépasse jamais les ressources.
+dépasse jamais les ressources. Un palier des études à un seul élève n'est pas servi au prorata
+mais à hauteur de ``min(disponible, frais)``, comme par les ordres successifs (J108 (1)).
 """
 
 from collections.abc import Mapping, Sequence
@@ -334,14 +336,17 @@ def _tiered(
 
 def _own_tier_education(pot: _Pot, rule: EducationOwnTier, prepared: Tiers) -> None:
     """Palier de l'éducation, couvert au besoin par les actifs puis l'emprunt si ``borrow``,
-    servi dans l'ordre ``priority``."""
+    servi dans l'ordre ``priority``. Un seul élève n'a pas d'ordre : ``proportional`` le sert
+    alors comme les ordres successifs, sans l'arrondi du prorata, et les trois priorités
+    donnent le même plan (J108 (1))."""
     if rule.borrow:
         pot.raise_to(prepared.education.total)
+    several_pupils = len(prepared.younger_first) > 1
     match rule.priority:
-        case "proportional":
+        case "proportional" if several_pupils:
             pot.grant_share(prepared.education)
             return
-        case "younger_first":
+        case "proportional" | "younger_first":
             order = prepared.younger_first
         case "eldest_first":
             order = prepared.eldest_first

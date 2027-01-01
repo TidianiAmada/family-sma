@@ -7,7 +7,7 @@ provenance: PLACEHOLDER
 source: "Réglages de la machine, sans effet sur les réponses ; ordres de grandeur tirés de l'essai T-129 (docs/essais/essai_llm_T129.md, mesure 8 : 10,2 s pour un appel isolé d'allocation, 3,4 à 4,5 s pour les autres domaines)"
 
 server_url: "http://127.0.0.1:8000"   # serveur vLLM du noyau Kaggle (kaggle/start_vllm.sh)
-max_concurrency: 8                    # appels au serveur à la fois, au plus ; en phase 3 (le père seul), une délibération par sous-phase
+max_concurrency: 8                    # appels au serveur à la fois, au plus ; en phase 4 (les six), au plus six délibérations par sous-phase du foyer stylisé, une par membre concerné (J101 ⚑ (e) : à mesurer, T-139)
 request_timeout_s: 300.0              # délai d'un appel : une trentaine de fois l'appel isolé le plus long de l'essai
 ready_timeout_s: 1800.0               # attente du serveur avant le premier pas (chargement du modèle sur deux T4)
 ready_poll_s: 5.0                     # intervalle entre deux interrogations de /health

@@ -124,8 +124,13 @@ def _edit_meta(run: Path, **changes: Any) -> None:
 
 @pytest.fixture(scope="module")
 def config() -> SimulationConfig:
-    return load_config(
-        CONFIG_DIR, {"household.allocation.choice_set": "reference", "horizon_months": HORIZON}
+    return load_config(  # le père seul, comme le run de la phase 3 (J101 (1))
+        CONFIG_DIR,
+        {
+            "household.allocation.choice_set": "reference",
+            "horizon_months": HORIZON,
+            "household.stylized.llm_members": ["father"],
+        },
     )
 
 

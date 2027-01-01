@@ -1,4 +1,4 @@
-"""Noyau Kaggle de la phase 3 (T-130 ; feuille de route v3, §6 ; J101) : installe, lance, exporte.
+"""Noyau Kaggle (T-130, phase 3 ; feuille de route v3, §6 ; J101) : installe, lance, exporte.
 
 Lit, dans ``/kaggle/input``, le jeu de données privé du code (``family-sma.tar.gz.b64``, archive
 git d'un commit encodée en base64, que Kaggle ne décompresse pas, et ``COMMIT``, faits par
@@ -17,7 +17,8 @@ Le noyau ne porte aucune logique du modèle (CLAUDE.md) :
 3. il télécharge Qwen3-8B à la révision de ``config/inference.yaml`` et démarre le serveur
    (``start_vllm.sh``) ; la révision ne se vérifie pas par l'API (⚑ J101 (c)) ;
 4. il copie ``config/`` en bras A de M2, seul bras de ``LLMMind`` tant que l'auteur n'a pas
-   choisi le bras principal (J99 (2), ⚑ J92 (b), ⚑ J101 (b)) ;
+   choisi le bras principal (J99 (2), ⚑ J92 (b), ⚑ J101 (b)) ; les membres sur ``LLMMind``
+   sont ceux que la configuration désigne : le père seul en phase 3, les six depuis T-135 ;
 5. il lance ``python -m family_abm run --mind llm --journal record`` dans un sous-processus
    (le modèle refuse un pas depuis une boucle d'événements en cours, J96 (4)), et l'interrompt
    (SIGINT) avant la fin de la session : les pas achevés restent dans le journal du run, d'où la

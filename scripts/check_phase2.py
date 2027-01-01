@@ -4,8 +4,8 @@ Pour chaque graine et chaque régime : un run de ``LLMMind`` sur le LLM simulé,
 l'interface Python, puis rejoué par la commande ``run --mind llm --journal replay --source``,
 sans serveur. La configuration passe par ``run_config(mind=llm)``, comme pour la commande
 ``record`` (T-130), sur une copie de ``config/`` en bras A de M2 (``choice_set: reference`` ;
-J99 (2)), avec ``LLMMind`` pour les six membres, comme à la porte (J100) : depuis la phase 3,
-la configuration de référence ne le donne qu'au père (J101 (1)).
+J99 (2)), avec ``LLMMind`` pour les six membres, comme à la porte (J100), quelle que soit la
+désignation de la configuration (le père seul en phase 3, les six depuis T-135 ; J112 (2)).
 
 Critères :
 
@@ -32,6 +32,7 @@ pour chaque run, 1 sinon.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,8 +72,20 @@ def answer(request: LLMRequest) -> str:
     return json.dumps(content, ensure_ascii=False)
 
 
+FREE_CHOICE_SET, REFERENCE_CHOICE_SET = "choice_set: free", "choice_set: reference"
+# la désignation, une liste en style flux sur une ligne : « llm_members: [father, mother] »
+LLM_MEMBERS_LINE = re.compile(r"^( *)llm_members: \[[^\]\n]*\]", re.MULTILINE)
+
+
 def arm_a_config(source: Path, into: Path) -> Path:
-    """Copie de ``source`` en bras A de M2, avec ``LLMMind`` pour tous les membres (J100)."""
+    """Copie de ``source`` en bras A de M2, avec ``LLMMind`` pour tous les membres (J100).
+
+    Raises
+    ------
+    ValueError
+        Ligne ``choice_set: free`` ou ligne ``llm_members: [...]`` absente ou en double ;
+        désignation copiée qui n'est pas celle des membres.
+    """
     config = into / "config"
     if config.exists():
         shutil.rmtree(config)
@@ -80,14 +93,16 @@ def arm_a_config(source: Path, into: Path) -> Path:
     household = config / "household.yaml"
     text = household.read_bytes().decode()
     members = [member["key"] for member in yaml.safe_load(text)["stylized"]["members"]]
-    replaced = {
-        "choice_set: free": "choice_set: reference",
-        "llm_members: [father]": f"llm_members: [{', '.join(members)}]",
-    }
-    for old, new in replaced.items():
-        if text.count(old) != 1:
-            raise ValueError(f"{household} : {old} attendu une fois")
-        text = text.replace(old, new)
+    if text.count(FREE_CHOICE_SET) != 1:
+        raise ValueError(f"{household} : {FREE_CHOICE_SET} attendu une fois")
+    text = text.replace(FREE_CHOICE_SET, REFERENCE_CHOICE_SET)
+    # la désignation de la configuration (le père seul en phase 3, les six depuis T-135)
+    designation = f"llm_members: [{', '.join(members)}]"
+    text, found = LLM_MEMBERS_LINE.subn(lambda line: line[1] + designation, text)
+    if found != 1:
+        raise ValueError(f"{household} : llm_members: [...] attendu une fois, trouvé {found}")
+    if yaml.safe_load(text)["stylized"]["llm_members"] != members:
+        raise ValueError(f"{household} : désignation copiée autre que {members}")
     household.write_bytes(text.encode())
     return config
 

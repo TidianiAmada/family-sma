@@ -6,6 +6,8 @@ Critères d'acceptation :
   ``run.json`` nomme ; les autres, et tous dans un run du témoin, ont le témoin ; un run du
   témoin ne dépend pas de la désignation, et le premier pas d'un membre non désigné est celui
   du run du témoin ; une désignation inconnue, en double ou vide est refusée (J101 (1)) ;
+  la configuration de référence désigne les six, et le bébé, à K = 1, n'appelle pas le modèle
+  de langage sur 12 mois (T-135, J112) ; les tests de la reprise tournent avec les six ;
 - en ``record``, chaque pas achevé écrit ses appels dans le journal du run, même sans appel ;
   un pas en échec n'en écrit pas (J101 (7)) ;
 - un run coupé se reprend depuis ses pas achevés : les mêmes tables au bit près qu'un run
@@ -150,10 +152,25 @@ def config() -> SimulationConfig:
 
 @pytest.fixture(scope="module")
 def full(config: SimulationConfig, tmp_path_factory: pytest.TempPathFactory) -> RunSummary:
-    """Run de 12 mois enregistré d'une traite, le père seul sur ``LLMMind``."""
+    """Run de 12 mois enregistré d'une traite, les six sur ``LLMMind`` (configuration de
+    référence, T-135)."""
     return run_one(
         config, tmp_path_factory.mktemp("full"), mind=MindKind.LLM, journal=Record(_llm())
     )
+
+
+def _father_only(config: SimulationConfig) -> SimulationConfig:
+    """``config``, le père seul sur ``LLMMind`` (désignation de la phase 3, J101 (1))."""
+    stylized = config.household.stylized.model_copy(update={"llm_members": ("father",)})
+    household = config.household.model_copy(update={"stylized": stylized})
+    return config.model_copy(update={"household": household})
+
+
+@pytest.fixture(scope="module")
+def alone(config: SimulationConfig, tmp_path_factory: pytest.TempPathFactory) -> RunSummary:
+    """Run de 12 mois enregistré, le père seul sur ``LLMMind``."""
+    out = tmp_path_factory.mktemp("alone")
+    return run_one(_father_only(config), out, mind=MindKind.LLM, journal=Record(_llm()))
 
 
 @pytest.fixture(scope="module")
@@ -165,17 +182,32 @@ def witness(config: SimulationConfig, tmp_path_factory: pytest.TempPathFactory) 
 # --- esprit par membre
 
 
-def test_only_the_designated_member_has_llm_mind(
+def test_the_reference_configuration_gives_llm_mind_to_the_six(
     config: SimulationConfig, full: RunSummary
 ) -> None:
-    assert config.household.stylized.llm_members == ("father",)
-    assert _meta(full.run_dir)["inference"]["llm_members"] == ["father"]
+    """T-135, J111 (3) : les six, le bébé compris ; sur 12 mois, le bébé (K = 1) retient son
+    statu quo sans appel."""
+    keys = [member.key for member in config.household.stylized.members]
+    assert set(config.household.stylized.llm_members) == set(keys)
+    assert set(_meta(full.run_dir)["inference"]["llm_members"]) == set(keys)
     traces = _rows(full.run_dir, "mind_traces")
+    everyone = {f"h0000-p{index}" for index in range(len(keys))}
+    assert {t["person_id"] for t in traces} == everyone
+    assert {t["mind"] for t in traces} == {"llm"}
+    baby = f"h0000-p{keys.index('baby')}"
+    assert {t["reason"] for t in traces if t["person_id"] == baby} == {SINGLE_OPTION}
+    calls = {row["person_id"] for row in _rows(full.run_dir, "llm_calls")}
+    assert calls == everyone - {baby}
+
+
+def test_only_the_designated_member_has_llm_mind(alone: RunSummary) -> None:
+    assert _meta(alone.run_dir)["inference"]["llm_members"] == ["father"]
+    traces = _rows(alone.run_dir, "mind_traces")
     father = {t["person_id"] for t in traces if t["reason"] in LLM_REASONS}
     assert father == {"h0000-p0"}
     witnesses = {t["person_id"] for t in traces if t["reason"] not in LLM_REASONS}
     assert witnesses >= {f"h0000-p{index}" for index in range(1, 6)}
-    assert {row["person_id"] for row in _rows(full.run_dir, "llm_calls")} == {"h0000-p0"}
+    assert {row["person_id"] for row in _rows(alone.run_dir, "llm_calls")} == {"h0000-p0"}
 
 
 def test_a_witness_run_gives_the_witness_to_everyone(witness: RunSummary) -> None:
@@ -186,17 +218,14 @@ def test_a_witness_run_gives_the_witness_to_everyone(witness: RunSummary) -> Non
 def test_a_witness_run_does_not_depend_on_the_designation(
     config: SimulationConfig, witness: RunSummary, tmp_path: Path
 ) -> None:
-    members = tuple(member.key for member in config.household.stylized.members)
-    stylized = config.household.stylized.model_copy(update={"llm_members": members})
-    household = config.household.model_copy(update={"stylized": stylized})
-    everyone = run_one(config.model_copy(update={"household": household}), tmp_path)
+    father_only = run_one(_father_only(config), tmp_path)
     # la clé entre dans l'empreinte de la configuration
-    assert _meta(everyone.run_dir)["config_hash"] != _meta(witness.run_dir)["config_hash"]
-    _assert_same_tables(witness.run_dir, everyone.run_dir, tables=WITNESS_TABLES)
+    assert _meta(father_only.run_dir)["config_hash"] != _meta(witness.run_dir)["config_hash"]
+    _assert_same_tables(witness.run_dir, father_only.run_dir, tables=WITNESS_TABLES)
 
 
 def test_a_member_not_designated_starts_as_in_the_witness_run(
-    full: RunSummary, witness: RunSummary
+    alone: RunSummary, witness: RunSummary
 ) -> None:
     """Au premier pas, rien de ce que décide le père n'a encore joué : les traces des membres
     non désignés sont celles du run du témoin (mêmes tirages, même esprit)."""
@@ -206,8 +235,8 @@ def test_a_member_not_designated_starts_as_in_the_witness_run(
         kept = [r for r in rows if r["step"] == 0 and r["person_id"] != "h0000-p0"]
         return [{k: v for k, v in r.items() if k != "run_id"} for r in kept]
 
-    assert first_step(full)
-    assert first_step(full) == first_step(witness)
+    assert first_step(alone)
+    assert first_step(alone) == first_step(witness)
 
 
 @pytest.mark.parametrize(
@@ -478,7 +507,8 @@ def test_the_record_metadata_carry_infrastructure_and_hypotheses(
 
 @pytest.fixture
 def arm_a(tmp_path: Path) -> Path:
-    """Copie de ``config/`` en bras A de M2 (J99 (2)), le père seul sur ``LLMMind``."""
+    """Copie de ``config/`` en bras A de M2 (J99 (2)), ``LLMMind`` aux membres que la
+    configuration désigne (les six depuis T-135)."""
     config_dir = tmp_path / "config"
     shutil.copytree(CONFIG_DIR, config_dir)
     household = config_dir / "household.yaml"

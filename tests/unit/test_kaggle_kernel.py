@@ -115,7 +115,9 @@ def test_the_configuration_is_copied_in_arm_a(tmp_path: Path) -> None:
     config = kernel.arm_a(CONFIG_DIR, tmp_path / "config")
     loaded = load_config(config)
     assert loaded.household.allocation.choice_set == "reference"
-    assert loaded.household.stylized.llm_members == ("father",)
+    # le noyau garde la désignation de la configuration (T-135 : les six)
+    reference = load_config(CONFIG_DIR).household.stylized.llm_members
+    assert loaded.household.stylized.llm_members == reference
     assert (config / "infrastructure.yaml").is_file()
     with pytest.raises(SystemExit, match="attendu une fois"):
         kernel.arm_a(config, tmp_path / "again")

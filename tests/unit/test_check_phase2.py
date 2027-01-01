@@ -7,6 +7,7 @@ replis) ; les runs eux-mêmes sont ceux de ``tests/integration/test_llm_run.py``
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -76,6 +77,48 @@ def test_the_configuration_is_copied_in_arm_a(tmp_path: Path) -> None:
     assert stylized.llm_members == tuple(member.key for member in stylized.members)
     with pytest.raises(ValueError, match="choice_set: free"):
         check.arm_a_config(config, tmp_path / "again")
+
+
+REFERENCE_LINE = "  llm_members: [father, mother, eldest, adolescent, child, baby]\n"
+
+
+def _designated(tmp_path: Path, line: str) -> Path:
+    """Copie de ``config/`` dont la ligne de la désignation de référence devient ``line``."""
+    source = tmp_path / "source"
+    shutil.copytree(CONFIG_DIR, source)
+    household = source / "household.yaml"
+    text = household.read_bytes().decode()
+    assert text.count(REFERENCE_LINE) == 1
+    household.write_bytes(text.replace(REFERENCE_LINE, line).encode())
+    return source
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "  llm_members: [father]\n",
+        "  llm_members: [father, mother]\n",
+        "  llm_members: [father]  # phase 3\n",
+    ],
+)
+def test_arm_a_gives_llm_mind_to_everyone_whatever_the_designation(
+    tmp_path: Path, line: str
+) -> None:
+    """Le bras A ne dépend pas de la désignation de la configuration (phase 3 : le père seul ;
+    T-135 : les six) ; un commentaire en fin de ligne est gardé."""
+    config = check.arm_a_config(_designated(tmp_path, line), tmp_path / "out")
+    stylized = load_config(config).household.stylized
+    assert stylized.llm_members == tuple(member.key for member in stylized.members)
+    text = (config / "household.yaml").read_text(encoding="utf-8")
+    assert ("# phase 3" in text) == ("# phase 3" in line)
+
+
+@pytest.mark.parametrize("line", ["", "  llm_members:\n    - father\n"], ids=["absente", "en bloc"])
+def test_arm_a_requires_one_designation_on_one_line(tmp_path: Path, line: str) -> None:
+    source = _designated(tmp_path, line)
+    assert "llm_members: [" not in (source / "household.yaml").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="trouvé 0"):
+        check.arm_a_config(source, tmp_path / "out")
 
 
 def _table(directory: Path, name: str, rows: list[dict[str, Any]]) -> None:

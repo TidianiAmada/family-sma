@@ -15,7 +15,10 @@ Critères d'acceptation :
   vaut que pour un run ;
 - ``LLMMind`` est refusé hors du bras A de M2, et avec une hypothèse active (J99 (2)) ;
 - les traces sont dans l'ordre des requêtes, quel que soit l'ordre des réponses, y compris
-  dans un pas qui échoue (J96 ⚑ (c)).
+  dans un pas qui échoue (J96 ⚑ (c)) ;
+- T-135 : les six délibèrent avec ``LLMMind`` ; une liste d'une option ne donne pas d'appel,
+  et le bébé n'en fait aucun avant le pas 24 ; le run ne dépend ni de la borne de concurrence
+  ni de l'ordre des réponses (J101 ⚑ (e), J112).
 
 Le LLM simulé répond d'après le schéma de chaque requête : une option tirée de sa graine, et
 une réponse qui n'est pas du JSON pour une graine sur sept, d'où des reprises et des replis.
@@ -40,10 +43,16 @@ import yaml
 from tests.conftest import CONFIG_DIR
 
 from family_abm.__main__ import main
-from family_abm.config.loader import HYPOTHESES_FILE, load_config
+from family_abm.config.loader import (
+    HYPOTHESES_FILE,
+    INFRASTRUCTURE_FILE,
+    load_config,
+    load_infrastructure,
+)
 from family_abm.config.schemas import SimulationConfig
 from family_abm.core.errors import ConfigError, InferenceError, JournalError
 from family_abm.core.types import DecisionDomain, MindKind
+from family_abm.inference.client import bounded
 from family_abm.inference.journal import CallSink, Journal, LLMCall, LLMRequest, LLMResponse
 from family_abm.inference.mock import ScriptedLLM
 from family_abm.io.parquet import RUN_JSON, RUNS_DIR
@@ -69,6 +78,11 @@ TABLES = (
 ARM_A = {"household.allocation.choice_set": "reference"}
 ALL_MEMBERS = [member.key for member in load_config(CONFIG_DIR).household.stylized.members]
 PHASE_2 = {**ARM_A, "household.stylized.llm_members": ALL_MEMBERS}  # les six, comme J100
+BABY = f"h0000-p{ALL_MEMBERS.index('baby')}"
+# un an au départ, 13 mois au pas 0 (vieillissement, étape 0.1 de v1.0 §3), 3 ans au pas 23 :
+# aux ancres provisoires de K, K̃ > 1 à partir du pas 24 (J112 (4))
+FIRST_STEP_BABY_MAY_CALL = 24
+REFERENCE_BOUND = load_infrastructure(CONFIG_DIR / INFRASTRUCTURE_FILE).max_concurrency
 INVALID_EVERY = 7  # une graine sur sept donne une réponse qui n'est pas du JSON
 
 
@@ -93,10 +107,15 @@ def _meta(run: Path) -> dict[str, Any]:
     return loaded
 
 
-def _assert_same_tables(first: Path, second: Path) -> None:
+def _assert_same_tables(first: Path, second: Path, *, compare_latency: bool = True) -> None:
+    """Tables égales hors ``run_id`` ; sans ``compare_latency``, hors durées des appels,
+    mesurées à chaque appel enregistré."""
     for name in TABLES:
-        a = pq.read_table(first / f"{name}.parquet").drop_columns(["run_id"])
-        b = pq.read_table(second / f"{name}.parquet").drop_columns(["run_id"])
+        dropped = ["run_id"]
+        if name == "llm_calls" and not compare_latency:
+            dropped.append("latency_s")
+        a = pq.read_table(first / f"{name}.parquet").drop_columns(dropped)
+        b = pq.read_table(second / f"{name}.parquet").drop_columns(dropped)
         assert a.num_rows > 0, name
         assert a.equals(b), name
 
@@ -225,6 +244,33 @@ def test_the_recorded_run_replays_bit_identically(
     assert meta["inference"]["journal"] == "replay"
     assert meta["inference"]["source_run_id"] == recorded.run_id
     assert meta["deliberation"] == _meta(recorded.run_dir)["deliberation"]
+
+
+# --- esprits des six membres (T-135)
+
+
+@pytest.mark.slow
+def test_a_member_calls_the_llm_only_when_more_than_one_option_is_presented(
+    recorded: RunSummary,
+) -> None:
+    """T-135, J111 (3) : les six délibèrent avec ``LLMMind`` ; une liste d'une option est
+    retenue sans appel, et le bébé, à K = 1, n'appelle le modèle de langage qu'une fois K̃
+    au-dessus de 1."""
+    traces = pq.read_table(recorded.run_dir / "mind_traces.parquet").to_pylist()
+    calls = read_calls(recorded.run_dir)
+    everyone = {f"h0000-p{index}" for index in range(len(ALL_MEMBERS))}
+    assert {row["person_id"] for row in traces} == everyone
+    assert {call.context.person_id for call in calls} == everyone
+    for row in traces:
+        presented = json.loads(row["detail"])["presented"]
+        assert (row["reason"] == SINGLE_OPTION) == (len(presented) == 1)
+    early = [
+        row for row in traces if row["person_id"] == BABY and row["step"] < FIRST_STEP_BABY_MAY_CALL
+    ]
+    assert early
+    assert {row["reason"] for row in early} == {SINGLE_OPTION}
+    baby = [call.context.step for call in calls if call.context.person_id == BABY]
+    assert min(baby) >= FIRST_STEP_BABY_MAY_CALL
 
 
 def test_the_command_replays_a_recorded_run(short: RunSummary, tmp_path: Path) -> None:
@@ -472,6 +518,63 @@ def test_traces_follow_the_order_of_requests_whatever_the_order_of_answers(
         for _ in range(3):
             model.step()
     assert [(t.person_id, t.domain, t.member) for t in traces] == order
+
+
+class _LateServer:
+    """LLM simulé qui répond d'autant plus tard que le reste de la graine modulo 5 est petit ;
+    il compte les appels en cours et note les graines au départ et à la réponse."""
+
+    def __init__(self) -> None:
+        self._llm = _llm()
+        self.flying = self.peak = 0
+        self.started: list[int] = []
+        self.answered: list[int] = []
+
+    async def __call__(self, request: LLMRequest) -> LLMResponse:
+        self.flying += 1
+        self.peak = max(self.peak, self.flying)
+        self.started.append(request.seed)
+        try:
+            for _ in range(5 - request.seed % 5):
+                await asyncio.sleep(0)
+            return await self._llm(request)
+        finally:
+            self.flying -= 1
+            self.answered.append(request.seed)
+
+
+def _record_late(
+    config: SimulationConfig, out: Path, limit: int | None
+) -> tuple[RunSummary, _LateServer]:
+    """Run de 3 mois enregistré sur ``_LateServer``, au plus ``limit`` appels à la fois."""
+    server = _LateServer()
+    backend = server if limit is None else bounded(server, limit)
+    three = config.model_copy(update={"horizon_months": 3})
+    return run_one(three, out, mind=MindKind.LLM, journal=Record(backend)), server
+
+
+@pytest.fixture(scope="module")
+def natural_peak(config: SimulationConfig, tmp_path_factory: pytest.TempPathFactory) -> int:
+    """Appels simultanés au plus, sans borne : la concurrence propre au foyer."""
+    _, server = _record_late(config, tmp_path_factory.mktemp("unbounded"), None)
+    return server.peak
+
+
+@pytest.mark.parametrize("limit", [1, 2, REFERENCE_BOUND])
+def test_the_run_depends_neither_on_the_concurrency_bound_nor_on_the_order_of_answers(
+    config: SimulationConfig, tiny: RunSummary, tmp_path: Path, natural_peak: int, limit: int
+) -> None:
+    """J101 ⚑ (e), T-135 : les six délibèrent ensemble, ceux dont la liste a plus d'une option
+    appellent le serveur, au plus ``limit`` à la fois (la borne de
+    ``config/infrastructure.yaml`` comprise), et les réponses arrivent dans le désordre ; le
+    run est celui d'un serveur qui répond aussitôt, durées des appels exceptées."""
+    # au plus une délibération par membre concerné et par sous-phase (J112 (5))
+    assert 1 < natural_peak <= len(ALL_MEMBERS)
+    run, server = _record_late(config, tmp_path, limit)
+    assert server.peak == min(limit, natural_peak)
+    if limit > 1:
+        assert server.answered != server.started
+    _assert_same_tables(tiny.run_dir, run.run_dir, compare_latency=False)
 
 
 def test_traces_of_a_failed_step_follow_the_order_of_requests(config: SimulationConfig) -> None:

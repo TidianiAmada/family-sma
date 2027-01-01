@@ -1,6 +1,6 @@
 # Noyau Kaggle — runs de `LLMMind` sur un vrai modèle (T-130)
 
-Procédure de la feuille de route v3 (§6), avec les retours de l'essai T-129 et les choix de l'auteur de J101 : transport HTTP sans nouvel essai, reprise d'un run coupé par son journal, réglages d'infrastructure dans `config/infrastructure.yaml`, le père seul sur `LLMMind` (`household.stylized.llm_members`). Description du modèle : ODD v2, SM13 et SM18.
+Procédure de la feuille de route v3 (§6), avec les retours de l'essai T-129 et les choix de l'auteur de J101 : transport HTTP sans nouvel essai, reprise d'un run coupé par son journal, réglages d'infrastructure dans `config/infrastructure.yaml`, les membres sur `LLMMind` désignés par `household.stylized.llm_members` : le père seul en phase 3, les six depuis T-135. Description du modèle : ODD v2, SM13 et SM18.
 
 | Fichier | Rôle |
 |---|---|

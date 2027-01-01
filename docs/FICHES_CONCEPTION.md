@@ -133,3 +133,120 @@ Reprise intégrale de la feuille de route §19, Fiche 3. **Implémentation :** `
 - **QUESTION :** comment exporter l'explication d'une décision sans que le monde lise l'état mental d'un esprit (règle dure 7) ?
 - **ALTERNATIVES :** (a) `deliberate` rend le plan et sa trace ; journal gardé dans l'esprit et lu par `io/` (contraire à la règle 7, et sans borne en population).
 - **JUSTIFICATION :** un seul résultat pour le point polymorphe ; même patron que le journal de l'inférence (SM18) ; rien ne s'accumule dans les esprits. **IMPLÉMENTATION :** `minds/traces.py`, `model/traces.py` (T-115). **TEST :** l'empreinte des décisions des témoins, recalculée sur les traces, reste identique. **CHAPITRE :** 3, 5. **STATUT :** 【RECO】 (J72 (2)).
+
+## Fiche 15 — Couches cognitive et affective : le LLM évalue et raisonne, le monde garde les bornes, la dynamique et la modulation ; l'appraisal à règles devient le témoin affectif
+> **Statut (2026-12-29) :** proposition rédigée à la demande de l'auteur ; seul le point « l'appraisal à règles est le témoin affectif » est un choix de l'auteur (J97). Rien n'est implémenté : ODD v2 SM14 et SM15 restent à rédiger (phase 5). **Contradiction signalée :** l'option recommandée ci-dessous (B) contredit l'ODD v2 tel qu'il est écrit (§ « SM17 de la v1.0 n'a pas d'équivalent pour `LLMMind` : l'appraisal est produit et stocké par l'esprit, et le monde ne le lit pas ») ; l'auteur tranche (J97, question A1) avant toute rédaction de SM15.
+
+- **CHOIX :** dans l'architecture à agents LLM, la substitution porte sur le *contenu* des processus, pas sur leur *architecture*.
+  - **Cognitif.** Le LLM produit les plans, la réflexion sur l'expérience et la mise à jour des croyances ; il ne reçoit plus de paramètre de préférence temporelle (β-δ) : sa patience se *mesure* (fiche comportementale, phase 6). Le monde garde les bornes de l'échafaudage par âge (K, H, ι, R, M), où se joue la gradation cognitive (SQ1).
+  - **Affectif.** Le LLM produit un **appraisal structuré** (sortie JSON contrainte par un schéma, comme une action) : pertinence pour les buts, conformité aux buts, responsabilité, capacité à faire face, dimensions à fixer (D-18). Le **monde** tient la **dynamique** des émotions (une variable d'état par émotion, qui monte avec l'appraisal et décroît avec le temps) et la **modulation** (le stress raccourcit H et réduit K), appliquées de la même façon quel que soit l'esprit.
+  - **Témoin affectif.** L'appraisal à règles de la v1.0 (SM16, conservé dans `cognition/`) produit le même schéma. Comme pour la décision, LLM et témoin reçoivent les mêmes situations ; seule change la source de l'appraisal (choix de l'auteur, J97).
+- **QUESTION :** que remplace le LLM dans les couches cognitive et affective de la première architecture (V2, V3), et sur quelle base ? Sous-question 2 du mémoire : relier le « dur » (comptes, revenus) et le « mou » (pensées, émotions).
+- **ALTERNATIVES :**
+  - (A) **ODD v2 actuel** : appraisal produit et gardé dans l'esprit, jamais lu par le monde ; pas de modulation ; chaque esprit a sa propre affectivité, et la comparaison LLM / témoin mêle source de l'appraisal et effet de l'affect sur la décision.
+  - (B) **Recommandée** : appraisal émis comme une sortie, dynamique et modulation dans le monde, identiques pour les deux esprits.
+  - (C) **Émotion dite au LLM** dans sa situation (« vous êtes inquiet »), sans modulation par le monde : plus riche, mais l'effet passe par le texte et le LLM peut dramatiser ; gardée comme hypothèse testable à part, désactivée par défaut.
+  - (D) **Tout au LLM** : appraisal, intensité, durée et effet sur la décision laissés au modèle ; écartée, car l'intensité est le point faible mesuré (Tak & Gratch 2023) et la dynamique ne serait ni lisible ni testable.
+  - (E) **Ne rien modéliser de l'affect** (la v2 sans phase 5) : la sous-question 2 et la boucle B3 sortiraient du mémoire.
+- **LITTÉRATURE :**
+  - Architecture : Sumers, Yao, Narasimhan & Griffiths (2024), *Cognitive Architectures for Language Agents*, TMLR (le LLM au cœur d'une architecture à mémoires et actions internes) — vérifié ; Park et al. (2023), agents génératifs (mémoire, réflexion, plans) — à vérifier.
+  - Cognition : Binz & Schulz (2023), *Using cognitive psychology to understand GPT-3*, PNAS 120(6), e2218523120 — vérifié ; Binz et al. (2025), *A foundation model to predict and capture human cognition* (Centaur), Nature 644, 1002–1009 — vérifié (modèle ajusté sur Psych-101, 160 expériences de laboratoire).
+  - Appraisal par LLM : Tak & Gratch (2023), *Is GPT a computational model of emotion?*, ACII 2023 (concordance avec les appraisals humains ; faiblesse sur l'intensité et le coping) — vérifié ; Tak, Gratch & Scherer (2025), *Aware Yet Biased*, IEEE Trans. Affective Computing 16(4), 2871–2880 — vérifié ; Huang et al. (2024), EmotionBench, NeurIPS 2024 — vérifié ; Croissant, Frister, Schofield & McCall (2024), *An appraisal-based chain-of-emotion architecture for affective language model game agents*, PLOS ONE, doi:10.1371/journal.pone.0301033 — vérifié.
+  - Dynamique et modulation : Marsella & Gratch (2009), *EMA: A process model of appraisal dynamics*, Cognitive Systems Research 10(1), 70–90 — vérifié ; Mani et al. (2013), rareté et fonction cognitive, Science — à vérifier ; Smith & Lazarus (1990) — à vérifier.
+  - Limites : Wang, Morgenstern & Dickerson, *Large language models that replace human participants can harmfully misportray and flatten identity groups* (arXiv 2402.01908 ; version publiée à vérifier).
+- **JUSTIFICATION :**
+  1. C'est le partage déjà retenu pour la décision (fiche 11) : le monde calcule et borne, l'esprit évalue et choisit. Il garde les comptes vérifiables et rend chaque mécanisme désactivable.
+  2. Les preuves disponibles portent sur ce que le LLM sait faire (prédire l'appraisal qu'un humain ferait d'une situation) et sur ce qu'il fait mal (l'intensité, le coping) : on lui confie le premier, on garde le second explicite.
+  3. La gradation par l'âge reste dans des bornes explicites, mesurables et tenues par le monde, au lieu d'être confiée à une consigne de prompt.
+  4. **Décisif :** avec (B), le témoin affectif et le LLM passent par la même dynamique et la même modulation ; l'écart entre leurs trajectoires ne vient que de la source de l'appraisal. C'est la comparaison qui permet de tester la substitution au lieu de la postuler.
+- **HYPOTHÈSE IMPLICITE :** 【HYP】 l'appraisal qu'un LLM produit pour un membre d'un foyer sénégalais, à partir d'une situation écrite, est assez proche de celui qu'un humain ferait pour orienter la dynamique affective. Contredite si l'appraisal du LLM est instable entre graines ou formulations, insensible aux contrastes de situation (choc contre absence de choc), ou s'il diverge systématiquement du témoin dans le sens d'un biais documenté (Tak, Gratch & Scherer 2025). Sous (B), s'ajoute la forme fonctionnelle de la dynamique et de la modulation (fiche 8, déjà déclarée la plus fragile du modèle).
+- **IMPLÉMENTATION (prévue, rien n'est codé) :** schéma `protocol/appraisal.py` (sortie, comme `actions.py`) ; `minds/appraisal.py` (appraisal du LLM, gabarit dans `config/prompts/`) ; témoin : l'appraisal v1.0 de `cognition/` déplacé dans `baseline/` et adapté au schéma ; sous (B), `world/affect.py` (dynamique, modulation de H et K) et paramètres dans `config/affect.yaml` ; mémoire et réflexion : `minds/memory.py` (taille bornée par M). Phase 5 (feuille de route), après la phase 4 ; ODD v2 SM14, SM15 et, sous (B), un sous-modèle de dynamique et de modulation, rédigés avant le code (règle dure 9).
+- **TEST :** affect désactivé ⇒ trajectoires identiques au bit près à un run sans affect ; les deux esprits émettent un appraisal valide au schéma ; repli sur le témoin si l'appraisal du LLM est invalide ; décroissance de l'émotion sans nouvel appraisal ; modulation bornée (K ≥ 1, H ≥ 0) ; aucun montant dans l'appraisal.
+- **VALIDATION :** phase 6, fiche comportementale : stabilité de l'appraisal du LLM entre graines et formulations, sensibilité aux contrastes de situation, accord avec le témoin rapporté de façon descriptive. Phase 9 : expérience de la boucle affective B3 (successeur de E4) avec appraisal du LLM ou du témoin, affect activé ou non, mêmes graines ; aucun résultat prédit (règle dure 12). Piste à examiner : le module chocs et stratégies d'adaptation de l'EHCVM comme repère du coping, sous réserve des variables disponibles.
+- **LIMITES :** pas de donnée d'appraisal humain sénégalais pour valider directement l'appraisal du LLM ; le LLM ne ressent rien, il prédit un appraisal plausible ; risque d'aplatir l'hétérogénéité des foyers (Wang et al.) ; sous (B), la dynamique et la modulation restent des formes choisies, non estimées ; sous (A), l'effet de l'affect sur la décision ne serait pas identifiable.
+- **CHAPITRE :** 3 (architecture), 6 (méthode et validation), 8 et 9 (expériences).
+- **STATUT :** 【RECO】 (B) pour la place de la dynamique et de la modulation, à trancher (J97, A1) ; 【LIT】 pour les capacités et limites de l'appraisal par LLM ; choix de l'auteur pour le témoin affectif (J97). Ligne de matrice : SQ2 (M10 et la ligne de la boucle B3, à compléter par `architecte-gardien`).
+
+## Fiche 16 — Le travail domestique non rémunéré : une option d'usage du temps et un besoin de temps du foyer, mesurés dans un compte de temps à part
+> **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé, rien n'est décrit dans l'ODD. Origine : évaluation de l'implémentation face au sujet (§3, ligne « Maman : salaire ou travail non rémunéré »), qui relève ce point comme absent et non prévu. Ajouter ce composant suppose une ligne de `docs/MATRICE_QUESTION_MODELE.md` reliée à une expérience (règle « tout composant sans expérience associée sort »).
+
+- **CHOIX :** deux éléments, symétriques des besoins monétaires.
+  - **Côté foyer, un besoin de temps domestique** (heures par mois) calculé par le monde selon la composition : une base par foyer, plus des heures par jeune enfant (soins du bébé, garde) et par malade non soigné. Paramètres dans `config/needs.yaml` (`domestic_hours`).
+  - **Côté membres, une option d'usage du temps** `domestic` (et une variante `work_and_domestic` à temps partagé), ouverte selon l'**âge et le statut**, jamais selon le rôle (règle dure 1) : à partir d'un âge minimal, pour les occupés, chômeurs, inactifs et élèves (hors heures de classe). Le temps domestique ne rapporte aucun revenu.
+  - **Couverture.** Les heures non couvertes par les membres se traduisent soit par un achat de service (aide ménagère, au salaire informel de subsistance, écrit au journal comme une dépense), soit, si le foyer ne peut pas payer, par une **pénalité de santé** sur les membres dépendants (bébé, malade), calculée par le monde. Le choix de l'une ou l'autre, dans cet ordre, est une hypothèse du registre.
+  - **Mesure.** Le journal comptable reste monétaire (règle dure 4) : les heures domestiques vont dans une table à part, `time_accounts` (heures produites et reçues par âge et par sexe), valorisées au coût de remplacement pour l'analyse seulement. Les identités NTA monétaires sont inchangées.
+- **QUESTION :** comment représenter la mère « pourvoyeuse ou travailleuse non rémunérée » du sujet, et le temps que les membres donnent aux autres, sans fausser les comptes monétaires ni coder un rôle ?
+- **ALTERNATIVES :**
+  - (A) **Ne rien modéliser** : situation actuelle ; le temps domestique est invisible, et choisir « repos » ou « temps réduit » n'a aucune contrepartie, ce qui rend ces options peu crédibles pour un parent de jeunes enfants.
+  - (B) **Option sans besoin** : une option « travail domestique » sans effet ; personne n'a de raison de la choisir, sauf par le texte du prompt, ce qui ferait passer l'effet par le LLM seul et non par le monde.
+  - (C) **Production domestique monétisée dans le journal** (le temps comme revenu en nature) : contraire aux conventions NTA monétaires, et une source de confusion dans les identités I3–I5.
+  - (D) **Recommandée** : besoin de temps du foyer, option ouverte par l'âge et le statut, couverture par achat ou pénalité, compte de temps à part.
+  - (E) **Rôle domestique attribué à la mère** : contraire à la règle dure 1 et au propos du mémoire ; la répartition par sexe doit être un résultat, pas une règle.
+- **LITTÉRATURE :** comptes de transferts de temps adossés aux NTA (*National Time Transfer Accounts*) ; Donehower (2014, 2019), *Measuring the gendered economy* — à vérifier par `bibliothecaire` ; module emploi du temps de l'EHCVM, s'il existe dans les microdonnées — à vérifier.
+- **JUSTIFICATION :**
+  1. Le sujet le demande explicitement (§3), et le travail domestique est une part majeure des transferts entre générations dans la famille.
+  2. Un besoin calculé par le monde donne une raison de choisir l'option, la même pour le LLM et le témoin ; l'arbitrage salaire contre temps devient visible.
+  3. Le compte de temps à part garde le journal et les identités NTA intacts.
+  4. **Décisif :** l'option ouverte par l'âge et le statut laisse la répartition des tâches entre hommes et femmes **émerger** des décisions, ce qui en fait un résultat mesurable et non une hypothèse codée.
+- **HYPOTHÈSE IMPLICITE :** 【HYP】 la forme du besoin domestique (base plus heures par enfant et par malade) et l'ordre de couverture (achat, puis pénalité). Contredite si le profil de temps domestique simulé par âge et par sexe s'écarte nettement d'un emploi du temps observé, quand une telle donnée existe.
+- **IMPLÉMENTATION (prévue) :** `protocol/actions.py` (options `domestic`, `work_and_domestic`) ; `world/environment.py` (options ouvertes, issue) ; `world/needs.py` (besoin de temps) ; `world/executor.py` (achat de service) ; `world/health.py` (pénalité) ; `model/time_tables.py` et table `time_accounts` (`04_DATA_MODEL`, amendement) ; paramètres dans `config/needs.yaml` et `config/economic_params.yaml`. ODD : SM4 (besoins) et SM6.1 (usage du temps) amendés avant le code.
+- **TEST :** besoin nul ⇒ trajectoires identiques au bit près à aujourd'hui ; aucune option ouverte selon le rôle (test d'architecture de la règle 1) ; heures non couvertes ⇒ achat ou pénalité, jamais les deux ; aucune écriture monétaire pour une heure domestique ; somme des heures produites = somme des heures reçues.
+- **VALIDATION :** descriptive d'abord (profil de temps par âge et par sexe) ; validation si un emploi du temps observé est disponible ; P4 (ratio de revenu du travail femmes / hommes) devient interprétable à la lumière du temps domestique, sans jamais servir de cible.
+- **LIMITES :** pas de qualité du travail domestique ; pas de productivité différenciée ; valorisation au coût de remplacement discutable ; la donnée d'emploi du temps peut manquer.
+- **CHAPITRE :** 3 (agents), 4 (comptes NTA et compte de temps), 8 (résultats, inégalités de genre).
+- **STATUT :** 【RECO】 proposition (D), à valider ; phase proposée : 4 (avec les esprits des autres membres), ou 8 si l'auteur préfère attendre les données.
+
+## Fiche 17 — L'argent de poche : un transfert du foyer au mineur, que le mineur dépense lui-même
+> **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé. Origine : évaluation face au sujet (§3, ligne « Adolescent : argent de poche »). Composant à relier à une ligne de la matrice (SQ1 et SQ3).
+
+- **CHOIX :**
+  - **Qui décide du montant : le chef**, dans l'action d'allocation, par un **niveau** et non un montant (règle des actions sans montant, fiche 12) : `none`, `small`, `usual`, pour chaque mineur à partir d'un âge minimal (`pocket_money.min_age`, en configuration). Les montants par niveau sont des faits du monde (`config/economic_params.yaml`).
+  - **Qui le dépense : le mineur**, dans son domaine de demande, pour le poste « autres besoins » : il choisit de dépenser tout, une partie, ou de garder pour le mois suivant (niveaux de demande existants). L'impulsivité ι de l'échafaudage entre ici en jeu : c'est l'un des rares domaines où un adolescent fait un arbitrage présent / futur réel.
+  - **Écritures.** Caisse du foyer → caisse du mineur (transfert privé, τ⁺ du mineur, τ⁻ du foyer, attribué au chef par la règle d'attribution), puis caisse du mineur → marché (consommation Cf « autres » du mineur). Le solde non dépensé reste à son compte.
+- **QUESTION :** comment représenter l'« argent de poche » de l'adolescent du sujet, et donner à un mineur une décision économique propre qui fasse jouer sa cognition (impulsivité, horizon court) ?
+- **ALTERNATIVES :**
+  - (A) **Ne rien modéliser** (aujourd'hui) : la consommation « autres » du mineur est décidée par sa demande et payée par la caisse du foyer ; aucun transfert ne le distingue, et la gradation cognitive de l'adolescent ne s'exprime presque nulle part.
+  - (B) **Montant fixe versé par le monde** : simple, mais ce n'est plus une décision du foyer ; l'arbitrage du chef disparaît.
+  - (C) **Recommandée** : niveau décidé par le chef, dépense décidée par le mineur, deux écritures.
+  - (D) **Demande d'argent de poche par l'adolescent**, négociée avec le chef : plus riche, mais demande le protocole de messages (phase 4) ; c'est une extension naturelle de (C).
+- **LITTÉRATURE :** —, à compléter par `bibliothecaire` (argent de poche et socialisation économique des adolescents ; données sénégalaises à chercher). Impulsivité à l'adolescence : Steinberg, déjà source des ancres de ι.
+- **JUSTIFICATION :**
+  1. Le sujet le cite (§3).
+  2. Le transfert rend visible un flux intra-familial que la SQ3 doit mesurer, et qu'aujourd'hui la mesure ne distingue pas d'une consommation payée par le foyer.
+  3. Le montant reste un fait du monde, la décision reste typée : les comptes restent vérifiables.
+  4. **Décisif :** c'est une décision où la gradation cognitive (SQ1) devient observable chez l'adolescent : dépenser tout de suite ou garder, à comparer entre le LLM et le témoin et entre les âges.
+- **HYPOTHÈSE IMPLICITE :** 【HYP】 les niveaux et l'âge minimal ; l'argent de poche est un transfert du foyer, non un revenu du travail (Yl reste nul pour un élève). Contredite si les données d'enquête montrent des montants ou des âges très différents.
+- **IMPLÉMENTATION (prévue) :** `protocol/actions.py` (champ `pocket_money` de l'action `allocate`, niveaux par mineur) ; `world/allocation.py` et `world/executor.py` (palier de l'argent de poche, après le vital et avant le reste, ordre à fixer) ; `world/accounts.py` (compte de caisse du mineur, s'il n'existe pas) ; `baseline/` (règle du témoin pour le niveau et la dépense) ; projections de `world/projection.py` mises à jour. ODD : SM6.2 (allocation) et SM6.1 (demande) amendés avant le code.
+- **TEST :** niveau `none` partout ⇒ trajectoires identiques au bit près ; I1 et I2 verts (le transfert est interne au foyer) ; I3–I5 verts ; la matrice NTA montre un transfert chef → mineur égal aux versements ; aucun montant dans l'action.
+- **VALIDATION :** descriptive (part de l'argent de poche gardée selon l'âge, LLM contre témoin) ; P4 (transferts privés par âge) en validation, jamais en cible.
+- **LIMITES :** pas de revenu propre du mineur (petits travaux) ; pas d'usage différencié de l'argent (scolaire, loisirs) ; montants sans source tant que les données manquent.
+- **CHAPITRE :** 3 (agents, gradation), 4 (transferts intra-familiaux).
+- **STATUT :** 【RECO】 proposition (C), à valider ; phase proposée : 4 (avec l'esprit de l'adolescente), extension (D) avec la négociation.
+
+## Fiche 18 — Traits, tolérance au risque et valeurs dans la persona : des hypothèses du registre, tirées des données quand elles existent
+> **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé. Origine : évaluation face au sujet (§4.1, couche « Profil / Persona : traits de personnalité, tolérance au risque, valeurs »). Aujourd'hui, `LLMMind` n'a qu'un rôle générique (J95 (3)) ; les personas observées sont prévues en phases 7 et 8.
+
+- **CHOIX :** la persona d'un membre, remise au LLM dans un bloc à part du message système (ODD+LLM, bloc B), comprend trois parties.
+  - **Identité observée**, tirée des variables EHCVM du ménage (âge, sexe, études, statut, milieu, religion si disponible) : des faits, jamais des traits inférés.
+  - **Traits et préférences**, chacun **une hypothèse du registre** (`config/hypotheses.yaml`), avec sa source, son texte exact injecté et son interrupteur : tolérance au risque (trois niveaux), orientation vers l'avenir, normes de solidarité familiale. Par défaut, aucun n'est actif.
+  - **Consigne cognitive** liée à l'âge, déjà prévue par la gradation (phase 6).
+  - Pour le **témoin**, les traits se traduisent en paramètres de ses règles quand une correspondance existe (tolérance au risque → seuil de dette `debt_tolerance` ; orientation vers l'avenir → β), sinon ils sont sans effet ; la correspondance est déclarée.
+- **QUESTION :** comment donner aux esprits les traits et valeurs que demande le sujet sans injecter de stéréotypes ni rendre les résultats dépendants de choix de texte invérifiables ?
+- **ALTERNATIVES :**
+  - (A) **Rôle générique seul** (aujourd'hui) : neutre et reproductible, mais aucune hétérogénéité de préférences entre membres ou entre foyers.
+  - (B) **Personas rédigées librement** (« Moussa est prudent et pieux ») : riches, mais invérifiables et sujettes aux stéréotypes ; le risque d'aplatissement par le LLM (Wang et al.) devient maximal.
+  - (C) **Recommandée** : identité observée + traits comme hypothèses du registre, activables une à une.
+  - (D) **Traits tirés de mesures psychométriques** : aucune n'est disponible pour les ménages de l'EHCVM, à notre connaissance.
+- **LITTÉRATURE :** Argyle et al. (2023), « Out of one, many » (échantillons de silicium conditionnés par des variables démographiques) — à vérifier ; Wang, Morgenstern & Dickerson (limite d'aplatissement) — vérifié (arXiv 2402.01908) ; Downes et al. (2026), ODD+LLM (bloc persona) — déjà cité.
+- **JUSTIFICATION :**
+  1. Le sujet demande traits, tolérance au risque et valeurs (§4.1).
+  2. En séparant faits observés et hypothèses, chaque trait devient un facteur que l'on active, que l'on teste et dont on rapporte l'effet.
+  3. Le registre garde le texte exact injecté, condition de l'annexe ODD+LLM et de la reproductibilité.
+  4. **Décisif :** une hétérogénéité de préférences entre foyers est nécessaire pour la SQ4 (émergence, inégalités) ; elle doit être déclarée et testable, pas glissée dans un prompt.
+- **HYPOTHÈSE IMPLICITE :** 【HYP】 chaque trait actif ; et le fait qu'un LLM réagisse à un trait écrit de façon cohérente avec ce trait. Contredite si l'activation d'un trait ne change pas les décisions dans le sens attendu par sa définition (test de manipulation), ou si l'effet varie fortement selon la formulation.
+- **IMPLÉMENTATION (prévue) :** `minds/persona.py` (construction depuis les variables EHCVM et le registre) ; `config/hypotheses.yaml` (traits) ; `config/prompts/gabarits.yaml` (bloc persona) ; correspondances du témoin documentées dans `baseline/`. Phases 7 et 8.
+- **TEST :** aucun trait actif ⇒ prompts identiques à aujourd'hui (empreintes des gabarits) ; la persona ne contient que des variables observées et des textes du registre ; aucune variable de traitement d'une expérience n'est un trait.
+- **VALIDATION :** test de manipulation de chaque trait (phase 6) ; robustesse aux formulations ; sensibilité des patterns de validation à l'activation des traits, rapportée sans ajuster.
+- **LIMITES :** les traits restent des hypothèses ; pas de mesure de personnalité des ménages réels ; risque résiduel de stéréotype par le LLM même avec des faits observés.
+- **CHAPITRE :** 3 (agents), 6 (méthode : personas et hypothèses), 9 (population).
+- **STATUT :** 【RECO】 proposition (C), à valider ; phases 6 (tests de manipulation) puis 7 et 8.

@@ -1,5 +1,7 @@
 # 50 — Expériences : runner générique et fiches E1–E9, E-SA, scénarios contrefactuels
 
+> **Amendement J110 (2027-01-01).** Les scénarios contrefactuels (fiche CF) sont repris et étendus par `55_SPEC_SCENARIOS_POLITIQUES.md` (proposition, à valider) : surcouche datée de la configuration, leviers, payeur, effets isolés et combinés. Une fois `55` adoptée, la fiche CF ne régit plus que ce que `55` ne couvre pas. Les portes V1–V3 citées ici sont remplacées par les critères de passage de la feuille de route v3.
+
 > **Statut :** normatif pour `analysis/experiments.py`, `analysis/figures.py` et `config/experiments/*.yaml`.
 > Sources : feuille de route §11–§14, §18, §22 ; `03_CONFIG_SCHEMAS.md` §10–§12 ; `04_DATA_MODEL.md` ; `40_SPEC_VALIDATION_CALIBRATION.md`. Les sous-modèles invoqués sont spécifiés dans `10_SPEC_V1_ECONOMIC.md`, `20_SPEC_V2_COGNITIVE.md`, `30_SPEC_V3_AFFECTIVE_POPULATION.md`.
 >

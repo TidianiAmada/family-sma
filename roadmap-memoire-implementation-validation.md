@@ -218,11 +218,20 @@ T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranch�
 
 **État (2027-01-01).** Phase ouverte par la porte de la phase 3 (J106). Faits : T-132, corrections des gabarits et de la situation montrée choisies par l'auteur (J106 (6), J107) ; T-133, deux cas limites du monde que démentaient les nouveaux textes, corrigés (J108). Tickets inscrits le 2027-01-01, proposés (J109 ; section 9) : T-134, l'ODD de la phase (SM7, SM17, perception, témoin), après les décisions de l'auteur ; T-135, les esprits des autres membres ; T-138, les mesures déclarées d'avance ; le premier run de T-139, six esprits sous « chef arbitre », sans négociation ; puis T-136, les institutions, T-137, la négociation, et les runs de T-139 sous les quatre règles. Seule la règle « chef arbitre » rend vraies les consignes actuelles : les autres attendent leurs variantes (J107 ⚑ (a), dans T-136). Les critères de la mesure des corrections sont déclarés avant le premier run (J107 ⚑ (f), dans T-138).
 
+**Propositions à trancher avant T-134** (J110) : travail domestique non rémunéré, option ouverte par l'âge et le statut et besoin de temps du foyer (fiche 16, T-148) ; argent de poche, niveau décidé par le chef et dépense décidée par le mineur (fiche 17, T-149). S'ils sont retenus, ils entrent dans l'ODD de la phase (T-134) et dans la matrice.
+
 ### Phase 5 — Mémoire, réflexion, appraisal
 
 - `minds/memory.py` (récence, importance, pertinence), réflexion tous les 6 ou 12 mois selon l'âge, `minds/appraisal.py`.
 
-**Critères de sortie.** Les leçons de réflexion apparaissent dans les prompts suivants ; taux d'abandon d'intention sans déclencheur mesuré.
+- **Témoin affectif** : l'appraisal à règles de la v1.0 (conservé dans `cognition/`), au même schéma de sortie que l'appraisal de `LLMMind` (choix de l'auteur, J97 ; fiche 15).
+- *Avant la rédaction de SM14 et SM15 (règle dure 9)* : décision A1 de l'auteur sur la place de la dynamique des émotions et de la modulation de H et K ; l'option recommandée (fiche 15, B) exige de réviser la règle dure 7 ; dimensions de l'appraisal (D-18).
+
+**Critères de sortie.** Les leçons de réflexion apparaissent dans les prompts suivants ; taux d'abandon d'intention sans déclencheur mesuré. Appraisal du LLM et du témoin produits au même schéma, journalisés.
+
+### Piste parallèle proposée — Scénarios de politique (`specs/55`)
+
+*Proposée le 2026-12-28, à décider par l'auteur (P2, J110).* Le mécanisme ne dépend ni du LLM ni des données : scénarios datés, prix par besoin, transferts publics monétaires, subvention des soins par âge, comparaison appariée et plans factoriels, construits et testés avec le témoin (T-140 à T-145b), en parallèle des phases 4 et 5. Sinon, en phase 9. Les conclusions de politique attendent le calage et la validation.
 
 ### Phase 6 — Fiche comportementale et gradation cognitive
 
@@ -237,6 +246,7 @@ T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranch�
 
 - `world/kinship.py` : liens de parenté, `SOLLICITER` / `RÉPONDRE`, puis tontines.
 - Population de 20 à 100 foyers, avec des personas synthétiques tant que les microdonnées EHCVM ne sont pas disponibles.
+- *Proposé (fiche 18, J110)* : traits, tolérance au risque et normes dans la persona, chacun une hypothèse du registre, désactivée par défaut ; test de manipulation en phase 6 (T-161).
 
 **Critères de sortie.** Invariants verts sur les transferts entre foyers ; run de la population terminé sur Kaggle ou sur GPU loué.
 
@@ -244,7 +254,7 @@ T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranch�
 
 *Dépend de l'accès aux microdonnées EHCVM 2021-2022.*
 
-- Personas produites à partir des ménages réels.
+- Personas produites à partir des ménages réels. Données attendues et préparation : `specs/40` §4, `specs/75` §3 et §4 (propositions) ; variables à vérifier sur le questionnaire EHCVM (module chocs, emploi du temps).
 - Paires situation → stratégies depuis le module chocs ; un tiers des ménages réservé à la validation.
 - Ajustement fin LoRA de Qwen3-8B en 4 bits sur Kaggle ; service de l'adaptateur par vLLM.
 - Équation de gains estimée directement sur l'EHCVM (D-10) ; répartition de la consommation calée sur P1 à P3 (T-131, J90 ; décision D5).
@@ -256,7 +266,7 @@ T-120 (journal et LLM simulé) est fait (J93). Le 2026-12-29, l'auteur a tranch�
 - Gel daté des prompts, des hypothèses actives et de la répartition des patterns.
 - Validation à trois échelles : P11 (micro), P5, P6, P8, P9, P10 (foyer), P4 (population) ; P1 à P3, patterns de calibration (ODD v1.0 §1.4), y sont rapportés comme ajustement du calage *(précision de l'auteur du 2026-12-24, J90)*.
 - Tests propres au LLM : robustesse aux prompts, au modèle, aux personas ; cohérence temporelle ; fuite de connaissances.
-- Scénarios contrefactuels : chômage, maladie, allocation familiale, gratuité des soins, règle du foyer, densité du réseau.
+- Scénarios contrefactuels : chômage, maladie, allocation familiale, gratuité des soins, règle du foyer, densité du réseau ; *proposé (`specs/55`)* : gratuité de l'école et de l'université, bourse familiale, hausse du prix des denrées, suppression d'une subvention, effets isolés et combinés par plan factoriel, décomposition effet mécanique (témoin) et réponse des foyers (LLM).
 
 **Critères de sortie.** Rapport de résultats par expérience, résultats défavorables compris.
 
@@ -266,7 +276,7 @@ En continu à partir de la phase 1 : chapitres d'architecture (phases 1 à 5), m
 
 ### Hors périmètre jusqu'à la phase 9
 
-API FastAPI et interface React (specs `60_` et `70_`) : reportées. Population de 1 000 foyers : perspective, sauf si un GPU loué est disponible.
+API FastAPI et interface React (specs `60_` et `70_`) : reportées. Mode décideur et interprète des résultats (`specs/75`, proposition) : après la phase 9, sauf démonstrateur limité au témoin si l'auteur le décide (I2). Population de 1 000 foyers : perspective, sauf si un GPU loué est disponible.
 
 ---
 
@@ -370,5 +380,11 @@ Le noyau de l'essai (`kaggle/spike/kernel/run_kernel.py`) a servi de point de d�
 | T-138 | 4 | *Proposé (J109)* — Mesures de la phase 4, déclarées avant ses runs, avec `methodologiste-validation` : critères de la mesure des corrections de T-132 (J107 ⚑ (f) : même grille de relecture, marques par type, effets de bord ; aucun seuil ; jamais l'accord avec le témoin) ; `scripts/check_phase4.py` pour les critères de sortie (run complet sous chacune des quatre règles, transferts intra-foyer cohérents avec le Ledger et les NTA, journal des messages lisible), sur le modèle de `scripts/check_phase3.py` (J102) |
 | T-139 | 4 | *Proposé (J109)* — Runs de la phase 4 sur Kaggle, chacun avec l'accord de l'auteur : d'abord les six esprits sous « chef arbitre », sans négociation, qui relève l'effet des corrections de T-132 sur les critères de T-138 et le débit de plusieurs esprits (durée de session, J101 ⚑ (f)) ; puis un run sous chacune des quatre règles ; lecture des sorties ; porte de la phase 4 |
 | T-131 | 8 | *Choix de l'auteur (J90), décision D5 encore ouverte* — Équation de gains estimée directement sur l'EHCVM (DIRECT, ODD v1.0 D-10), hors de toute fonction de perte ; répartition de la consommation (échelle d'équivalence) calée avec `methodologiste-validation` sur les patterns de calibration P1 à P3 seulement ; puis `scripts/check_lcd.py` sur les graines 1000 à 1099, dans les deux régimes, et l'écart de la porte de la phase 1 (J73 (2)) rapporté tel quel, avant et après |
+| T-140 à T-147 | 3–4 ou 9 | *Proposés (`specs/55`, J110), réservés* — ODD du sous-modèle « scénarios de politique » (T-140) ; surcouche datée et `--scenario` (T-141) ; prix par besoin (T-142) ; transferts publics monétaires (T-143) ; subvention des soins par âge (T-144) ; comparaison appariée (T-145) ; composition et plans factoriels (T-145b) ; campagne de phase 9 (T-146) ; sourcing des politiques réelles (T-147). Rien avant la décision P2 de l'auteur |
+| T-148 | 4 | *Proposé (fiche 16, J110)* — Travail domestique non rémunéré : options `domestic` et `work_and_domestic` ouvertes par l'âge et le statut, besoin de temps du foyer, couverture par achat ou pénalité de santé, table `time_accounts` hors Ledger ; ODD SM4 et SM6.1 d'abord ; ligne de matrice à ouvrir |
+| T-149 | 4 | *Proposé (fiche 17, J110)* — Argent de poche : niveau décidé par le chef dans `allocate`, dépense décidée par le mineur, deux écritures (transfert privé puis consommation) ; ODD SM6.1 et SM6.2 d'abord ; ligne de matrice à ouvrir |
+| T-150 à T-160 | après 9 | *Proposés (`specs/75`, J110), réservés* — API des études et des données, calage, file de jobs à deux niveaux, quatre écrans du mode décideur, note PDF, interprète et son évaluation |
+| T-161 | 6–8 | *Proposé (fiche 18, J110)* — Traits, tolérance au risque et normes dans la persona, hypothèses du registre désactivées par défaut ; test de manipulation en phase 6 |
+| T-162 | 4 | *Proposé (J110)* — Skills de `.claude/skills/` mis à jour de l'architecture à agents LLM (reste de T-104) : plus de renvoi aux specs `02`, `03` ni aux portes V1–V3 |
 
 **Ordre (J73, révisé par la revue du 2026-12-20, J81 ; adopté par l'auteur, J82) :** T-118, T-128, T-125, T-127, T-108, T-124, T-126, porte de la phase 1 (franchie le 2026-12-24 avec un écart déclaré, J90), T-129 (exécuté, J92), puis T-120 (fait, J93). Les décisions J92 ⚑ (a) et (c), à prendre avant T-121 et T-122, sont prises (J94). T-124 et T-126 sortent de la liste si l'auteur refuse D2 ou D3 (`docs/REVUE_2026-12-20.md`).

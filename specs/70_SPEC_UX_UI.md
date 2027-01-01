@@ -1,5 +1,7 @@
 # 70 — Spécification UX/UI (frontend React, `web/`)
 
+> **Amendement J110 (2027-01-01).** Ce document décrit le mode chercheur. Le mode décideur (quatre écrans), le badge de confiance et l'interprète des résultats sont spécifiés dans `75_SPEC_INTERFACE_DECIDEURS.md` (proposition, à valider). Condition d'entrée : après la phase 9 de la feuille de route v3.
+
 > **Statut :** normatif pour la piste B (après la porte V1). Dépend de `04_DATA_MODEL.md` (colonnes) et `60_SPEC_API.md` (routes). Le frontend **ne calcule aucun indicateur** : il sélectionne, met en forme et trace des valeurs servies par l'API (S7). Toute moyenne, dispersion, variation ou écart affiché provient d'un champ de réponse.
 
 ---

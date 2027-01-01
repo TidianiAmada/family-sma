@@ -28,6 +28,8 @@
 | `50_SPEC_EXPERIMENTS.md` | Runner générique et fiches E1–E9, E-SA, scénarios contrefactuels | V1–V3 |
 | `60_SPEC_API.md` | Backend FastAPI (après porte V1) | plateforme |
 | `70_SPEC_UX_UI.md` | Interfaces React : tokens, écrans, composants, états | plateforme |
+| `55_SPEC_SCENARIOS_POLITIQUES.md` | Scénarios de politique publique, effets isolés et combinés, mesure NTA (proposition du 2026-12-28) | V3 feuille de route |
+| `75_SPEC_INTERFACE_DECIDEURS.md` | Mode décideur, interprète des résultats, données EHCVM et calage (proposition du 2026-12-28) | plateforme |
 | `90_TEST_STRATEGY_AND_GATES.md` | Stratégie de tests, non-régression, portes de passage | toutes |
 | `95_IMPLEMENTATION_PLAN.md` | Tickets ordonnés T-001…T-081 | toutes |
 | `odd/ODD_v0…v3` | Brouillons d'ODD (Grimm et al. 2020) par version | V0–V3 |

@@ -2,6 +2,7 @@
 
 > À copier à la racine du dépôt `family_abm/`. Claude Code lit ce fichier à chaque session.
 > Révisé le 2026-12-05 (T-100) : passage à l'architecture à agents LLM (rapport de pré-soutenance n° 2, feuille de route v3).
+> Révisé le 2027-01-01 (J110) : fin de la période de transition (ODD v2 en place), phases 2 et 3 faites, commandes `record` / `replay` et noyau Kaggle, propositions `specs/55` et `specs/75`, fiches 15 à 18.
 
 ## Le projet en une phrase
 
@@ -9,15 +10,15 @@ Simulation multi-agents (Python 3.12, Mesa 3) d'un foyer sénégalais de six per
 
 ## Où sont les spécifications
 
-**Période de transition.** L'architecture a changé le 2026-12-05 ; l'ODD v2 n'est pas encore écrit (ticket T-102). Le code de l'architecture explicite (lots L0–L4a, commit `f0da139`) est conservé sur la branche `backup/architecture-explicite` (journal J56). Jusqu'à l'adoption de l'ODD v2 :
+État au 2027-01-01 : portes des phases 1 (J90), 2 (J100) et 3 (J106) franchies ; phase 4 ouverte, tickets T-134 à T-139 proposés (J109). Le code de l'architecture explicite (lots L0–L4a, commit `f0da139`) reste sur la branche `backup/architecture-explicite` (J56).
 
-1. `roadmap-memoire-implementation-validation.md` (v3) — **référence de l'architecture** : décisions C1–C6, organisation du code, règles, phases et critères de passage, tickets T-100 et suivants.
-2. `odd/ODD_modele_famille_SMA.md` (v1.0) — **reste la référence pour le monde** : vieillissement, environnement, santé, besoins, perception, actions, épargne et dette, Ledger, invariants, NTA, population (SM1–SM5, SM11–SM15, SM20 de la v1.0). Ses sous-modèles de décision et de cognition (SM6–SM10, SM16–SM19) ne régissent plus que l'esprit témoin `RuleMind`.
-3. `odd/ODD_v2_squelette.md` (à créer, T-102) — monde en ODD, esprits et inférence en ODD+D et ODD+LLM. Une fois adopté, il devient la seule référence du modèle.
-4. `docs/DECISIONS.md` (J1–J…) — détails tranchés, dont les décisions du 2026-12-05.
-5. `specs/` — en lecture seule ; ne régit plus que ce que ni la feuille de route v3 ni l'ODD ne couvrent (schémas de sortie, stratégie de test). Les specs V2/V3 (`20`, `30`) et le plan `95` sont remplacés par la feuille de route v3. API et interface (`60`, `70`) : reportées après la phase 9.
+1. `roadmap-memoire-implementation-validation.md` (v3) — **phases, critères de passage, tickets** (section 9), risques, procédure Kaggle.
+2. `odd/ODD_v2_squelette.md` — **référence du modèle** : monde en ODD, esprits et inférence en ODD+D et ODD+LLM, décisions ouvertes en Annexe D. Pour un sous-modèle marqué « Repris v1.0 », le texte de `odd/ODD_modele_famille_SMA.md` (v1.0) fait foi ; les sous-modèles de décision et de cognition de la v1.0 ne régissent plus que le témoin `RuleMind`.
+3. `docs/DECISIONS.md` (J1–J…) — détails tranchés et propositions en attente (⚑).
+4. `docs/FICHES_CONCEPTION.md` — justification des choix (fiches 1 à 18). Les fiches 15 à 18 sont des **propositions** : n'en code rien avant la décision de l'auteur (J97 A1, J110).
+5. `specs/` — en lecture seule, sauf bandeaux d'amendement. Régissent encore : `04` (tables de sortie), `90` (stratégie de test). Remplacés par la feuille de route v3 : `20`, `30`, `95`. **Propositions non adoptées**, qui ne régissent rien tant que l'auteur ne les a pas validées : `55_SPEC_SCENARIOS_POLITIQUES.md` (scénarios de politique, effets isolés et combinés ; numéros T-140 à T-147 réservés) et `75_SPEC_INTERFACE_DECIDEURS.md` (mode décideur, interprète, données et calage ; T-150 à T-160 réservés). `50`, `60`, `70` : valables seulement pour ce que `55` et `75` ne couvrent pas, une fois celles-ci adoptées. API et interface : après la phase 9.
 
-Ordre de priorité pendant la transition : **feuille de route v3** (architecture) > **ODD v1.0** (monde) > `docs/DECISIONS.md` > `specs/`. Signale toute contradiction à l'utilisateur au lieu de choisir silencieusement.
+Ordre de priorité : **feuille de route v3** > **ODD v2** (et v1.0 pour les sous-modèles repris) > `docs/DECISIONS.md` > fiches de conception > `specs/`. Signale toute contradiction à l'utilisateur au lieu de choisir silencieusement.
 
 ## Règles dures (un écart = arrêt et question à l'utilisateur)
 
@@ -27,10 +28,10 @@ Ordre de priorité pendant la transition : **feuille de route v3** (architecture
 4. **Le `Ledger` est la seule source de vérité monétaire.** Toute variation de valeur = une écriture double entrée. **Aucune sortie de LLM n'écrit un montant** : les esprits émettent des actions typées, et seul `world/executor.py` les traduit en écritures.
 5. **Les invariants échouent durement** (`InvariantViolation`), jamais d'avertissement. Ne jamais affaiblir un ε ni désactiver un invariant pour faire passer un test.
 6. **`nta/` est en lecture seule.** Aucun module de `world/`, `minds/`, `inference/`, `baseline/`, `protocol/` n'importe `nta/` ou `analysis/`. `nta/accounts.py` et `nta/imputation.py` ne s'importent pas mutuellement.
-7. **Le monde ne lit jamais l'état mental d'un esprit.** L'appraisal, les croyances, désirs et intentions sont produits et stockés par l'esprit ; le monde ne reçoit que des plans, des actions typées et des messages de négociation. Les traces des esprits passent par un collecteur injecté à leur construction (`minds/traces.py`), que seuls `model/` et `io/` lisent (J72).
+7. **Le monde ne lit jamais l'état mental d'un esprit.** L'appraisal, les croyances, désirs et intentions sont produits et stockés par l'esprit ; le monde ne reçoit que des plans, des actions typées et des messages de négociation. Les traces des esprits passent par un collecteur injecté à leur construction (`minds/traces.py`), que seuls `model/` et `io/` lisent (J72). ⚑ Décision ouverte A1 (J97, fiche 15) : l'option recommandée ferait émettre l'appraisal comme une sortie typée que le monde lit (dynamique des émotions, modulation de H et K). Elle exigerait de réviser cette règle ; tant que l'auteur n'a pas tranché, la règle s'applique telle quelle.
 8. **Tout aléa passe par `RngStreams`** (sous-flux nommés). Chaque requête LLM reçoit une graine tirée du flux `inference`. **En mode `replay`, même seed → trajectoire identique au bit près.**
 9. **ODD d'abord.** Aucun sous-modèle n'est codé avant d'être décrit dans l'ODD (v1.0 pour le monde, v2 pour les esprits et l'inférence, avec ODD+D et ODD+LLM). Quand le code diverge de l'ODD, on corrige l'ODD **dans le même commit** (en le signalant à l'auteur, qui en est le seul arbitre).
-10. **Portes.** Ne commence pas une phase tant que les critères de passage de la précédente (feuille de route v3, section 5) ne sont pas verts. Pas de code API/frontend avant la phase 9.
+10. **Portes.** Ne commence pas une phase tant que les critères de passage de la précédente (feuille de route v3, section 5) ne sont pas verts. Pas de code API/frontend avant la phase 9, ni du mode décideur, ni de l'interprète des résultats (`specs/75`).
 11. **Calibration/validation séparées.** La répartition des patterns P1–P11 n'est révisée que par l'auteur, chaque révision datée dans `docs/DECISIONS.md`. Ne jamais mettre un pattern de rôle `validation` dans une fonction de perte ni dans le choix des personas, des hypothèses ou des prompts. **Prompts et hypothèses actives sont gelés et datés avant tout run de validation.**
 12. **Ne pas prédire les résultats.** N'écris jamais dans la doc, les commentaires ou les messages un résultat attendu pour une expérience non exécutée, y compris la comparaison `LLMMind` / `RuleMind`. Rapporte les résultats négatifs tels quels.
 13. **Le moteur reste exécutable seul**, sans API, frontend ni base : `run --mind rule` et `run --mind llm --journal replay` tournent sans réseau ni GPU.
@@ -57,15 +58,18 @@ uv run pytest -q                          # tous les tests
 uv run pytest tests/invariants -q         # invariants
 uv run lint-imports                       # contrats de couches
 uv run mypy src/
-uv run python -m family_abm run --scenario baseline --seed 42 --mind rule   # un run (T-118, J83)
+uv run python -m family_abm run --scenario baseline --seed 42 --mind rule   # un run du témoin (T-118, J83)
 uv run python -m family_abm run --seeds 1000-1099 --regime on_trigger      # un run par graine
-# À venir : figures (phase 6) ; esprit LLM et journal (phase 2) :
-# uv run python -m family_abm figures --all
-# uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal record
-# uv run python -m family_abm run --scenario baseline --seed 42 --mind llm --journal replay
+uv run python -m family_abm run --seed 42 --mind llm --journal record --server <URL>   # enregistrer (serveur vLLM, T-130)
+uv run python -m family_abm run --mind llm --journal record --resume <run coupé>       # reprendre un run coupé
+uv run python -m family_abm run --mind llm --journal replay --source <run enregistré>  # rejouer sans réseau ni GPU
+uv run python scripts/check_phase3.py <run>   # mesures de sortie d'une phase (check_phase2, check_phase3 ; check_phase4 : T-138)
+uv run python scripts/check_lcd.py            # signe du LCD par âge (écart de la porte 1, J90)
+# Kaggle : kaggle/README.md (noyau run_simulation.py, start_vllm.sh, archive du code par bundle.py)
+# À venir : --scenario autre que baseline (specs/55, si adoptée) ; figures (phase 6)
 ```
 
-Sorties d'un run : `<output.dir>/runs/run_id=<ULID>/` avec `run.json` (métadonnées, compte des délibérations par domaine), `config.resolved.yaml` et les tables Parquet (`ledger`, `events`, `mind_traces`, `plans`, `nta_*`).
+Sorties d'un run : `<output.dir>/runs/run_id=<ULID>/` avec `run.json` (métadonnées, compte des délibérations par domaine), `config.resolved.yaml` et les tables Parquet (`ledger`, `events`, `mind_traces`, `plans`, `llm_calls`, `nta_*`).
 
 ## Personas (`.claude/agents/`) — quand les appeler
 
@@ -81,7 +85,7 @@ Sorties d'un run : `<output.dir>/runs/run_id=<ULID>/` avec `run.json` (métadonn
 | `relecteur-code` | qualité du code (lisibilité, typage, erreurs, performance, asynchrone) | fin de ticket, avant commit significatif |
 | `ingenieur-interface` | API FastAPI et interface React (piste B) | reporté après la phase 9 |
 
-Les fichiers de `.claude/agents/` décrivent l'architecture à agents LLM depuis le 2026-12-19 (T-104). Les skills de `.claude/skills/` citent encore en partie l'architecture précédente (specs `02`, `03`, portes V1/V2/V3) : la feuille de route v3 et l'ODD v2 priment.
+Les fichiers de `.claude/agents/` décrivent l'architecture à agents LLM depuis le 2026-12-19 (T-104). Les skills de `.claude/skills/` citent encore en partie l'architecture précédente (specs `02`, `03`, portes V1/V2/V3 ; ticket T-162 proposé) : la feuille de route v3 et l'ODD v2 priment.
 
 ## Skills (`.claude/skills/`)
 
@@ -107,3 +111,5 @@ Règles de qualité de référence : `docs/REGLES_VALIDATION.md` (RV-01 à RV-20
 - Le taux de repli sur `RuleMind` dépasse 1 % des décisions, ou un run rejoué ne redonne pas la même trajectoire.
 - Tu es tenté de modifier un prompt ou une hypothèse après leur gel, ou d'ajouter du texte de prompt dans `src/`.
 - Tu es tenté d'ajouter un composant absent de la matrice `docs/MATRICE_QUESTION_MODELE.md` (« tout composant sans expérience associée sort »).
+- Un ticket s'appuie sur `specs/55`, `specs/75` ou sur les fiches 15 à 18 alors que l'auteur ne les a pas adoptés.
+- Le budget de GPU de Kaggle (quota hebdomadaire) ne suffit pas pour les runs prévus d'une phase : demande avant de réduire le plan.

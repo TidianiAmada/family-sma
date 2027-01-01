@@ -246,7 +246,7 @@ def test_a_run_outside_the_record_command_or_beyond_the_father_is_not_complete(
     (run / RESOLVED_CONFIG).write_text(yaml.safe_dump(resolved), encoding="utf-8")
     report = check.measure(run, [], HORIZON)
     assert not report["criteria"]["complete"]
-    assert any("et non au père seul" in alert for alert in report["alerts"])
+    assert any("et non à ['father']" in alert for alert in report["alerts"])
 
 
 def test_a_resumed_run_is_measured_over_its_chain(

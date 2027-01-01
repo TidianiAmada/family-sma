@@ -33,6 +33,10 @@ où chercher les runs coupés. Écrit ``<résultats>/phase3_measures.json``. Cod
 les critères tiennent sans arrêt ; 3 si un arrêt est demandé (les critères se lisent dans le
 rapport) ; 1 si un critère est en écart, sans arrêt ; 2 pour une entrée absente, illisible, non
 conforme ou d'un autre esprit.
+
+``scripts/check_phase4.py`` et ``scripts/phase4_reading.py`` réutilisent ses fonctions (chaîne
+de reprise, taux, rejeu, lecture des tables) : une modification demande de relancer aussi leurs
+tests.
 """
 
 import argparse
@@ -103,7 +107,7 @@ def _optional_json(path: Path) -> Any:
         return {"illisible": f"{path} ({error})"}
 
 
-def _table(run: Path, name: str, columns: list[str] | None = None) -> list[dict[str, Any]]:
+def read_table(run: Path, name: str, columns: list[str] | None = None) -> list[dict[str, Any]]:
     path = run / f"{name}.parquet"
     try:
         rows: list[dict[str, Any]] = pq.read_table(path, columns=columns).to_pylist()
@@ -158,7 +162,7 @@ def _server_calls(run: Path, first: int) -> int:
     """Appels envoyés au serveur pendant une session : ceux de sa propre table ``llm_calls``
     à partir du pas ``first``, pas en échec compris (les pas antérieurs sont relus). Lève
     ``InputError`` si la table manque ou ne se lit pas."""
-    steps = _table(run, "llm_calls", ["step"])
+    steps = read_table(run, "llm_calls", ["step"])
     return sum(1 for row in steps if row["step"] >= first)
 
 
@@ -291,7 +295,7 @@ def trace_counts(run: Path) -> dict[str, Any] | None:
         return None
     faults: Counter[str] = Counter()
     two_levels = seen = 0
-    for trace in _table(run, "mind_traces", ["reason", "detail"]):
+    for trace in read_table(run, "mind_traces", ["reason", "detail"]):
         if trace["reason"] not in (LLM_CHOICE, RULE_FALLBACK):
             continue
         seen += 1
@@ -377,9 +381,14 @@ def criteria(
 
 
 def warnings(
-    meta: dict[str, Any], members: list[str], found: dict[str, Any], chain: list[dict[str, Any]]
+    meta: dict[str, Any],
+    members: list[str],
+    found: dict[str, Any],
+    chain: list[dict[str, Any]],
+    expected_members: list[str] | None = PHASE3_MEMBERS,
 ) -> tuple[list[str], list[str]]:
-    """Arrêts (question à l'auteur) et alertes, sans effet sur les critères."""
+    """Arrêts (question à l'auteur) et alertes, sans effet sur les critères.
+    ``expected_members`` : désignation attendue, dont l'écart donne une alerte (None : aucune)."""
     stops: list[str] = []
     alerts: list[str] = []
     rate = found["fallback_rate"]
@@ -398,8 +407,8 @@ def warnings(
         alerts.append("commit du code inconnu pour une session")
     if len(commits - {None}) > 1:
         alerts.append(f"commits différents d'une session à l'autre : {sorted(commits - {None})}")
-    if members != PHASE3_MEMBERS:
-        alerts.append(f"LLMMind donné à {members}, et non au père seul")
+    if expected_members is not None and members != expected_members:
+        alerts.append(f"LLMMind donné à {members}, et non à {expected_members}")
     if (meta.get("inference") or {}).get("infrastructure") is None:
         alerts.append("run hors de la commande record : pas de réglages d'infrastructure")
     for entry in chain:
@@ -438,7 +447,7 @@ def _measure(run: Path, search: Sequence[Path], horizon: int) -> dict[str, Any]:
     members = resolved["household"]["stylized"].get("llm_members")
     if members is None:
         raise InputError(f"{run} : household.stylized.llm_members absent (run antérieur à T-130)")
-    calls = _table(run, "llm_calls")
+    calls = read_table(run, "llm_calls")
     chain, whole = sessions(run, meta, search)
     found = measures(meta, calls, chain, whole, trace_counts(run), resolved["inference"]["retries"])
     stops, alerts = warnings(meta, members, found, chain)
@@ -559,7 +568,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("out", type=Path, help="répertoire des résultats de la mesure")
     parser.add_argument("--sessions", type=Path, nargs="*", default=[], help="runs coupés")
     parser.add_argument("--horizon", type=int, default=HORIZON, help="pas attendus")
-    parser.add_argument("--no-replay", action="store_true", help="sans le rejeu (diagnostic : arrêt)")
+    parser.add_argument(
+        "--no-replay", action="store_true", help="sans le rejeu (diagnostic : arrêt)"
+    )
     args = parser.parse_args(argv)
     run, out = args.run.resolve(), args.out.resolve()  # le rejeu part d'un autre répertoire
     replayed_dir = out / "replayed"

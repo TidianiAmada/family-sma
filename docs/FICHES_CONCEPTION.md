@@ -168,7 +168,7 @@ Reprise intégrale de la feuille de route §19, Fiche 3. **Implémentation :** `
 - **STATUT :** 【RECO】 (B) pour la place de la dynamique et de la modulation, à trancher (J97, A1) ; 【LIT】 pour les capacités et limites de l'appraisal par LLM ; choix de l'auteur pour le témoin affectif (J97). Ligne de matrice : SQ2 (M10 et la ligne de la boucle B3, à compléter par `architecte-gardien`).
 
 ## Fiche 16 — Le travail domestique non rémunéré : une option d'usage du temps et un besoin de temps du foyer, mesurés dans un compte de temps à part
-> **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé, rien n'est décrit dans l'ODD. Origine : évaluation de l'implémentation face au sujet (§3, ligne « Maman : salaire ou travail non rémunéré »), qui relève ce point comme absent et non prévu. Ajouter ce composant suppose une ligne de `docs/MATRICE_QUESTION_MODELE.md` reliée à une expérience (règle « tout composant sans expérience associée sort »).
+> **Statut (2027-01-01) :** reportée par l'auteur à la phase 8, avec les microdonnées de l'EHCVM (J111 (5)) ; rien n'est codé ni décrit dans l'ODD. **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé, rien n'est décrit dans l'ODD. Origine : évaluation de l'implémentation face au sujet (§3, ligne « Maman : salaire ou travail non rémunéré »), qui relève ce point comme absent et non prévu. Ajouter ce composant suppose une ligne de `docs/MATRICE_QUESTION_MODELE.md` reliée à une expérience (règle « tout composant sans expérience associée sort »).
 
 - **CHOIX :** deux éléments, symétriques des besoins monétaires.
   - **Côté foyer, un besoin de temps domestique** (heures par mois) calculé par le monde selon la composition : une base par foyer, plus des heures par jeune enfant (soins du bébé, garde) et par malade non soigné. Paramètres dans `config/needs.yaml` (`domestic_hours`).
@@ -197,7 +197,7 @@ Reprise intégrale de la feuille de route §19, Fiche 3. **Implémentation :** `
 - **STATUT :** 【RECO】 proposition (D), à valider ; phase proposée : 4 (avec les esprits des autres membres), ou 8 si l'auteur préfère attendre les données.
 
 ## Fiche 17 — L'argent de poche : un transfert du foyer au mineur, que le mineur dépense lui-même
-> **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé. Origine : évaluation face au sujet (§3, ligne « Adolescent : argent de poche »). Composant à relier à une ligne de la matrice (SQ1 et SQ3).
+> **Statut (2027-01-01) :** options C et D retenues par l'auteur (J111 (6)) ; mise en œuvre changée (J111 (12), (13)) : le niveau est une décision à part (domaine `pocket_money`), après l'allocation, versée sur la trésorerie restante, et la dépense une décision du bénéficiaire (domaine `spending`), qui remplace pour lui le complément automatique de la bourse ; l'ODD v2 (SM6, SM7, SM13, SM17, SM21) fait foi, et ce qui suit ne vaut plus que pour la motivation ; rien n'est codé (T-149). **Statut (2026-12-29) :** proposition, à valider par l'auteur ; rien n'est codé. Origine : évaluation face au sujet (§3, ligne « Adolescent : argent de poche »). Composant à relier à une ligne de la matrice (SQ1 et SQ3).
 
 - **CHOIX :**
   - **Qui décide du montant : le chef**, dans l'action d'allocation, par un **niveau** et non un montant (règle des actions sans montant, fiche 12) : `none`, `small`, `usual`, pour chaque mineur à partir d'un âge minimal (`pocket_money.min_age`, en configuration). Les montants par niveau sont des faits du monde (`config/economic_params.yaml`).
